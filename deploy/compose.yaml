@@ -1,0 +1,14 @@
+# Hub image.
+# network_mode: host is required so a later mDNS advertisement can multicast
+# on the LAN. Published ports are ignored in this mode. The process listens
+# on FERNANZEIGER_BIND.
+
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      FERNANZEIGER_BIND: "0.0.0.0:8787"

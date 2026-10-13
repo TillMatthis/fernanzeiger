@@ -1,0 +1,52 @@
+# GitHub Actions workflow.
+# This repository is hosted on Origin. Origin runs this file only after an
+# Actions-compatible CI app (Depot or Buildkite) is installed on the codebase.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: fmt
+        working-directory: hub
+        run: cargo fmt --check
+      - name: clippy
+        working-directory: hub
+        run: cargo clippy --workspace --locked -- -D warnings
+      - name: test
+        working-directory: hub
+        run: cargo test --workspace --locked
+
+  frame-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+      - name: lint, unit tests, debug APK
+        working-directory: frame-app
+        run: ./gradlew lint testDebugUnitTest assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frame-debug-apk
+          path: frame-app/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

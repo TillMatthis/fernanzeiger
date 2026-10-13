@@ -1,0 +1,8 @@
+.git
+.github
+frame-app
+docs
+protocol
+**/.gradle
+**/build
+**/target
