@@ -1,4 +1,4 @@
-package de.fernanzeiger.frame
+package de.tillmaessen.fernanzeiger
 
 /** Strings drawn on the panel. */
 object FrameLabels {

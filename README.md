@@ -10,7 +10,7 @@ The frame dials the hub. The hub does not connect to the panel. There is no logi
 | --- | --- |
 | `hub/` | Rust workspace. `core` holds entities, `proto` the JSON envelope, `ha` a Home Assistant client placeholder, `server` the axum binary. |
 | `frame-app/` | Android app, minSdk 23. A fullscreen canvas shows the name and `not connected`. OkHttp is the only network library. |
-| `protocol/` | Versioned JSON (`t`, `v`, `seq`) and an empty `fixtures/` directory. |
+| `protocol/` | Version 1 messages: the README, a JSON Schema, and golden fixtures. |
 | `deploy/` | Hub image and Compose file. Host networking is there for mDNS. |
 | `docs/` | Architecture and how to contribute. |
 

@@ -1,0 +1,11 @@
+{
+  "t": "theme",
+  "v": 1,
+  "seq": 6,
+  "body": {
+    "id": "default",
+    "background": "#121612",
+    "foreground": "#e8f0e6",
+    "accent": "#c4d4bc"
+  }
+}

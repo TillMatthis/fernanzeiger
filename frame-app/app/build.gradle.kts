@@ -4,12 +4,12 @@ plugins {
 }
 
 android {
-    namespace = "de.fernanzeiger.frame"
+    namespace = "de.tillmaessen.fernanzeiger"
     compileSdk = 35
     buildToolsVersion = "34.0.0"
 
     defaultConfig {
-        applicationId = "de.fernanzeiger.frame"
+        applicationId = "de.tillmaessen.fernanzeiger"
         minSdk = 23
         targetSdk = 35
         versionCode = 1
@@ -33,7 +33,16 @@ android {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    systemProperty(
+        "fernanzeiger.fixtures",
+        rootProject.file("../protocol/fixtures").absolutePath,
+    )
+}
+
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Android provides org.json on device. The Maven jar is what JVM unit tests run against.
+    testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,4 +1,4 @@
-package de.fernanzeiger.frame
+package de.tillmaessen.fernanzeiger
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

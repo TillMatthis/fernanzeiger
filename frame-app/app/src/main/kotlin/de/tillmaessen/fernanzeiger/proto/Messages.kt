@@ -1,0 +1,164 @@
+package de.tillmaessen.fernanzeiger.proto
+
+class ProtocolException(message: String) : IllegalArgumentException(message)
+
+const val PROTOCOL_VERSION = 1
+const val CALL_SERVICE = "call_service"
+
+enum class EntityKind(val wire: String) {
+    Light("light"),
+    Switch("switch"),
+    Sensor("sensor"),
+    BinarySensor("binary_sensor"),
+    Climate("climate"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): EntityKind = entries.wire(value, "entity kind")
+    }
+}
+
+enum class AlertLevel(val wire: String) {
+    Info("info"),
+    Nudge("nudge"),
+    Urgent("urgent"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): AlertLevel = entries.wire(value, "alert level")
+    }
+}
+
+enum class NightMode(val wire: String) {
+    Auto("auto"),
+    On("on"),
+    Off("off"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): NightMode = entries.wire(value, "night_mode")
+    }
+}
+
+enum class ErrorCode(val wire: String) {
+    VersionMismatch("version_mismatch"),
+    InconsistentVersion("inconsistent_version"),
+    ReservedSeq("reserved_seq"),
+    Malformed("malformed"),
+    UnknownType("unknown_type"),
+    UnknownCommand("unknown_command"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): ErrorCode = entries.wire(value, "error code")
+    }
+}
+
+data class Screen(val width: Int, val height: Int)
+
+data class EntityState(
+    val id: String,
+    val kind: EntityKind,
+    val name: String,
+    val state: String,
+)
+
+data class Layout(val id: String)
+
+sealed class Message {
+    abstract val t: String
+
+    data class Hello(
+        val frameId: String,
+        val appVersion: String,
+        val protocolVersion: Int,
+        val screen: Screen,
+    ) : Message() {
+        override val t: String = "hello"
+    }
+
+    data class Command(
+        val requestId: String,
+        val name: String,
+        val entityId: String,
+        val service: String,
+        val data: Map<String, JsonValue>,
+    ) : Message() {
+        override val t: String = "command"
+    }
+
+    data class Snapshot(
+        val entities: List<EntityState>,
+        val layout: Layout,
+    ) : Message() {
+        override val t: String = "snapshot"
+    }
+
+    data class EntityDelta(
+        val entities: List<EntityState>,
+    ) : Message() {
+        override val t: String = "entity_delta"
+    }
+
+    data class Ack(
+        val requestId: String,
+        val ok: Boolean,
+        val error: String? = null,
+    ) : Message() {
+        override val t: String = "ack"
+    }
+
+    data class Alert(
+        val level: AlertLevel,
+        val title: String,
+        val text: String,
+        val ttlMs: Long? = null,
+    ) : Message() {
+        override val t: String = "alert"
+    }
+
+    data class Config(
+        val nightMode: NightMode,
+    ) : Message() {
+        override val t: String = "config"
+    }
+
+    data class Theme(
+        val id: String,
+        val background: String,
+        val foreground: String,
+        val accent: String,
+    ) : Message() {
+        override val t: String = "theme"
+    }
+
+    data class Error(
+        val code: ErrorCode,
+        val text: String,
+        val peerV: Int? = null,
+    ) : Message() {
+        override val t: String = "error"
+    }
+}
+
+data class Envelope(
+    val v: Int,
+    val seq: Long,
+    val message: Message,
+) {
+    val t: String get() = message.t
+}
+
+private fun <E> List<E>.wire(value: String, label: String): E where E : Enum<E> {
+    val match = firstOrNull { entry ->
+        val wire = when (entry) {
+            is EntityKind -> entry.wire
+            is AlertLevel -> entry.wire
+            is NightMode -> entry.wire
+            is ErrorCode -> entry.wire
+            else -> throw ProtocolException("not a wire enum")
+        }
+        wire == value
+    }
+    return match ?: throw ProtocolException("unknown $label $value")
+}

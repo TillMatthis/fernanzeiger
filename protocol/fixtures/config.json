@@ -1,0 +1,8 @@
+{
+  "t": "config",
+  "v": 1,
+  "seq": 5,
+  "body": {
+    "night_mode": "auto"
+  }
+}

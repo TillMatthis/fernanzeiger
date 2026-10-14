@@ -1,4 +1,4 @@
-package de.fernanzeiger.frame
+package de.tillmaessen.fernanzeiger
 
 import android.app.Activity
 import android.os.Bundle

@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_core::EntityStore;
-use fernanzeiger_proto::PROTOCOL_VERSION;
+use fernanzeiger_proto::{accept_inbound, Accept, PROTOCOL_VERSION};
 use serde_json::{json, Value};
 
 // Keep the hyper-util pin (see the workspace manifest) in the crate graph.
@@ -19,6 +19,14 @@ use hyper_util as _;
 #[derive(Clone)]
 pub struct AppState {
     pub entities: EntityStore,
+}
+
+/// Classify one inbound frame message.
+///
+/// [`Accept::Reject`] is the envelope to write back. The WebSocket task is not
+/// built yet; this is the decision it will make before any state change.
+pub fn accept_frame_message(raw: &str, outbound_seq: u64) -> Accept {
+    accept_inbound(raw, outbound_seq)
 }
 
 pub fn app() -> Router {
@@ -65,5 +73,39 @@ mod tests {
         assert_eq!(body["service"], "fernanzeiger-hub");
         assert_eq!(body["protocol"], PROTOCOL_VERSION);
         assert_eq!(body["entities"], 0);
+    }
+
+    #[test]
+    fn mismatched_version_is_an_error_reply() {
+        let accept = accept_frame_message(r#"{"t":"hello","v":9,"seq":1}"#, 1);
+        let Accept::Reject(envelope) = accept else {
+            panic!("v9 must be rejected");
+        };
+        assert_eq!(envelope.t, "error");
+        assert_eq!(envelope.v, PROTOCOL_VERSION);
+        assert_eq!(envelope.seq, 1);
+        let body = envelope.body.expect("error body");
+        assert_eq!(body["code"], "version_mismatch");
+        assert_eq!(body["peer_v"], 9);
+    }
+
+    #[test]
+    fn store_kinds_match_protocol_kinds() {
+        use fernanzeiger_core::EntityKind as StoreKind;
+        use fernanzeiger_proto::EntityKind as WireKind;
+
+        let pairs = [
+            (StoreKind::Light, WireKind::Light),
+            (StoreKind::Switch, WireKind::Switch),
+            (StoreKind::Sensor, WireKind::Sensor),
+            (StoreKind::BinarySensor, WireKind::BinarySensor),
+            (StoreKind::Climate, WireKind::Climate),
+        ];
+        for (store, wire) in pairs {
+            assert_eq!(
+                serde_json::Value::String(store.as_wire_name().to_string()),
+                serde_json::to_value(wire).unwrap()
+            );
+        }
     }
 }

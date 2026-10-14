@@ -1,0 +1,338 @@
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::envelope::{Decoded, Envelope};
+use crate::messages::{
+    Ack, Alert, Command, EntityState, ErrorBody, ErrorCode, Hello, Message, Theme, CALL_SERVICE,
+};
+use crate::PROTOCOL_VERSION;
+
+/// Text of the hub's `version_mismatch` reply. The golden fixture uses this sentence.
+pub const VERSION_MISMATCH_TEXT: &str = "unsupported protocol version";
+
+const INCONSISTENT_VERSION_TEXT: &str = "hello protocol_version does not match envelope v";
+const RESERVED_SEQ_TEXT: &str = "seq 0 is reserved";
+
+/// What the hub does with one inbound text frame. No socket is opened here.
+#[derive(Debug, Clone, PartialEq)]
+#[must_use]
+pub enum Accept {
+    /// The message is v1 and well formed. The hub may apply it.
+    Message(Decoded),
+    /// Do not apply the input. Send this envelope instead.
+    Reject(Envelope),
+}
+
+struct Reason {
+    code: ErrorCode,
+    text: String,
+    peer_v: Option<u32>,
+}
+
+impl Reason {
+    fn malformed(text: impl Into<String>) -> Self {
+        Self {
+            code: ErrorCode::Malformed,
+            text: text.into(),
+            peer_v: None,
+        }
+    }
+}
+
+/// Parse one frame message.
+///
+/// `outbound_seq` is the hub's next sequence number, used only when the result
+/// is [`Accept::Reject`]. It starts at 1. `0` is a programming error.
+pub fn accept_inbound(raw: &str, outbound_seq: u64) -> Accept {
+    assert!(outbound_seq >= 1, "outbound seq starts at 1");
+
+    let value: Value = match serde_json::from_str(raw) {
+        Ok(value) => value,
+        Err(err) => return reject(outbound_seq, Reason::malformed(err.to_string())),
+    };
+
+    if let Some(reason) = version_problem(&value) {
+        return reject(outbound_seq, reason);
+    }
+
+    let envelope: Envelope = match serde_json::from_value(value) {
+        Ok(envelope) => envelope,
+        Err(err) => return reject(outbound_seq, Reason::malformed(err.to_string())),
+    };
+
+    if envelope.seq == 0 {
+        return reject(
+            outbound_seq,
+            Reason {
+                code: ErrorCode::ReservedSeq,
+                text: RESERVED_SEQ_TEXT.to_string(),
+                peer_v: None,
+            },
+        );
+    }
+
+    match decode(envelope) {
+        Ok(decoded) => Accept::Message(decoded),
+        Err(reason) => reject(outbound_seq, reason),
+    }
+}
+
+fn version_problem(value: &Value) -> Option<Reason> {
+    let obj = value.as_object()?;
+    let peer = obj.get("v")?;
+    let mismatch = Reason {
+        code: ErrorCode::VersionMismatch,
+        text: VERSION_MISMATCH_TEXT.to_string(),
+        peer_v: None,
+    };
+    match peer {
+        Value::Number(number) => match number.as_u64() {
+            Some(version) if version == u64::from(PROTOCOL_VERSION) => None,
+            Some(version) => Some(Reason {
+                peer_v: u32::try_from(version).ok(),
+                ..mismatch
+            }),
+            None => Some(mismatch),
+        },
+        _ => Some(mismatch),
+    }
+}
+
+fn reject(outbound_seq: u64, reason: Reason) -> Accept {
+    let decoded = Decoded::error(
+        outbound_seq,
+        ErrorBody {
+            code: reason.code,
+            text: reason.text,
+            peer_v: reason.peer_v,
+        },
+    );
+    Accept::Reject(decoded.to_envelope())
+}
+
+fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
+    let Some(body) = envelope.body else {
+        return Err(Reason::malformed(format!(
+            "missing body for {}",
+            envelope.t
+        )));
+    };
+    deny_null_field(&body, null_fields(envelope.t.as_str()))?;
+    let message = match envelope.t.as_str() {
+        "hello" => Message::Hello(parse(body)?),
+        "command" => Message::Command(parse(body)?),
+        "snapshot" => Message::Snapshot(parse(body)?),
+        "entity_delta" => Message::EntityDelta(parse(body)?),
+        "ack" => Message::Ack(parse(body)?),
+        "alert" => Message::Alert(parse(body)?),
+        "config" => Message::Config(parse(body)?),
+        "theme" => Message::Theme(parse(body)?),
+        "error" => Message::Error(parse(body)?),
+        other => {
+            return Err(Reason {
+                code: ErrorCode::UnknownType,
+                text: format!("unknown message type {other}"),
+                peer_v: None,
+            });
+        }
+    };
+    validate(&message, envelope.v)?;
+    Ok(Decoded {
+        v: envelope.v,
+        seq: envelope.seq,
+        message,
+    })
+}
+
+fn null_fields(message_type: &str) -> &'static [&'static str] {
+    match message_type {
+        "ack" => &["error"],
+        "alert" => &["ttl_ms"],
+        "error" => &["peer_v"],
+        _ => &[],
+    }
+}
+
+fn deny_null_field(body: &Value, fields: &[&str]) -> Result<(), Reason> {
+    for field in fields {
+        if matches!(body.get(*field), Some(Value::Null)) {
+            return Err(Reason::malformed(format!(
+                "{field} must be omitted, not null"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn parse<T: DeserializeOwned>(body: Value) -> Result<T, Reason> {
+    serde_json::from_value(body).map_err(|err| Reason::malformed(err.to_string()))
+}
+
+fn validate(message: &Message, version: u32) -> Result<(), Reason> {
+    match message {
+        Message::Hello(hello) => validate_hello(hello, version),
+        Message::Command(command) => validate_command(command),
+        Message::Snapshot(snapshot) => {
+            validate_entities(&snapshot.entities)?;
+            nonempty("layout.id", &snapshot.layout.id)
+        }
+        Message::EntityDelta(delta) => validate_entities(&delta.entities),
+        Message::Ack(ack) => validate_ack(ack),
+        Message::Alert(alert) => validate_alert(alert),
+        Message::Config(_) => Ok(()),
+        Message::Theme(theme) => validate_theme(theme),
+        Message::Error(error) => nonempty("text", &error.text),
+    }
+}
+
+fn validate_hello(hello: &Hello, version: u32) -> Result<(), Reason> {
+    nonempty("frame_id", &hello.frame_id)?;
+    nonempty("app_version", &hello.app_version)?;
+    if hello.screen.width == 0 || hello.screen.height == 0 {
+        return Err(Reason::malformed("screen size must be positive"));
+    }
+    if hello.protocol_version != version {
+        return Err(Reason {
+            code: ErrorCode::InconsistentVersion,
+            text: INCONSISTENT_VERSION_TEXT.to_string(),
+            peer_v: Some(hello.protocol_version),
+        });
+    }
+    Ok(())
+}
+
+fn validate_command(command: &Command) -> Result<(), Reason> {
+    nonempty("request_id", &command.request_id)?;
+    nonempty("entity_id", &command.entity_id)?;
+    nonempty("service", &command.service)?;
+    if command.name != CALL_SERVICE {
+        return Err(Reason {
+            code: ErrorCode::UnknownCommand,
+            text: format!("unknown command {}", command.name),
+            peer_v: None,
+        });
+    }
+    if !command.data.is_object() {
+        return Err(Reason::malformed("command data must be an object"));
+    }
+    Ok(())
+}
+
+fn validate_entities(entities: &[EntityState]) -> Result<(), Reason> {
+    for entity in entities {
+        nonempty("id", &entity.id)?;
+        nonempty("name", &entity.name)?;
+    }
+    Ok(())
+}
+
+fn validate_ack(ack: &Ack) -> Result<(), Reason> {
+    nonempty("request_id", &ack.request_id)?;
+    match (ack.ok, ack.error.as_deref()) {
+        (true, None) => Ok(()),
+        (false, Some(text)) if !text.is_empty() => Ok(()),
+        (true, Some(_)) => Err(Reason::malformed(
+            "ack error must be omitted when ok is true",
+        )),
+        (false, _) => Err(Reason::malformed("ack error is required when ok is false")),
+    }
+}
+
+fn validate_alert(alert: &Alert) -> Result<(), Reason> {
+    nonempty("title", &alert.title)?;
+    nonempty("text", &alert.text)
+}
+
+fn validate_theme(theme: &Theme) -> Result<(), Reason> {
+    nonempty("id", &theme.id)?;
+    hex_color("background", &theme.background)?;
+    hex_color("foreground", &theme.foreground)?;
+    hex_color("accent", &theme.accent)
+}
+
+fn nonempty(field: &str, value: &str) -> Result<(), Reason> {
+    if value.is_empty() {
+        Err(Reason::malformed(format!("{field} is empty")))
+    } else {
+        Ok(())
+    }
+}
+
+fn hex_color(field: &str, value: &str) -> Result<(), Reason> {
+    let Some(hex) = value.strip_prefix('#') else {
+        return Err(Reason::malformed(format!(
+            "{field} must be a #rrggbb color"
+        )));
+    };
+    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(Reason::malformed(format!(
+            "{field} must be a #rrggbb color"
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn hello(version: u32, seq: u64, protocol_version: u32) -> String {
+        json!({
+            "t": "hello",
+            "v": version,
+            "seq": seq,
+            "body": {
+                "frame_id": "panel-kitchen",
+                "app_version": "0.1.0",
+                "protocol_version": protocol_version,
+                "screen": { "width": 1280, "height": 800 }
+            }
+        })
+        .to_string()
+    }
+
+    fn reject_body(accept: Accept) -> Value {
+        match accept {
+            Accept::Reject(envelope) => envelope.body.expect("error body"),
+            Accept::Message(_) => panic!("expected a reject"),
+        }
+    }
+
+    #[test]
+    fn version_mismatch_ignores_the_body() {
+        let accept = accept_inbound(r#"{"t":"hello","v":2,"seq":1}"#, 1);
+        let body = reject_body(accept);
+        assert_eq!(body["code"], "version_mismatch");
+        assert_eq!(body["text"], VERSION_MISMATCH_TEXT);
+        assert_eq!(body["peer_v"], 2);
+    }
+
+    #[test]
+    fn fractional_version_has_no_peer_v() {
+        let body = reject_body(accept_inbound(r#"{"v":1.5}"#, 1));
+        assert_eq!(body["code"], "version_mismatch");
+        assert!(body.get("peer_v").is_none());
+    }
+
+    #[test]
+    fn reserved_seq_is_rejected() {
+        let body = reject_body(accept_inbound(&hello(1, 0, 1), 4));
+        assert_eq!(body["code"], "reserved_seq");
+    }
+
+    #[test]
+    fn hello_body_version_must_match_the_envelope() {
+        let body = reject_body(accept_inbound(&hello(1, 1, 2), 1));
+        assert_eq!(body["code"], "inconsistent_version");
+        assert_eq!(body["peer_v"], 2);
+    }
+
+    #[test]
+    fn unknown_command_is_rejected() {
+        let raw = r#"{"t":"command","v":1,"seq":1,"body":{"request_id":"req-1","name":"explode","entity_id":"light.kitchen","service":"light.turn_on","data":{}}}"#;
+        let body = reject_body(accept_inbound(raw, 1));
+        assert_eq!(body["code"], "unknown_command");
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "t": "alert",
+  "v": 1,
+  "seq": 4,
+  "body": {
+    "level": "nudge",
+    "title": "Front door",
+    "text": "The doorbell rang",
+    "ttl_ms": 15000
+  }
+}

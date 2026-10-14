@@ -1,0 +1,18 @@
+{
+  "t": "snapshot",
+  "v": 1,
+  "seq": 1,
+  "body": {
+    "entities": [
+      {
+        "id": "light.kitchen",
+        "kind": "light",
+        "name": "Kitchen",
+        "state": "off"
+      }
+    ],
+    "layout": {
+      "id": "default"
+    }
+  }
+}

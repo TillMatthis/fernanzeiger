@@ -1,0 +1,109 @@
+package de.tillmaessen.fernanzeiger.proto
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ProtocolFixtureTest {
+    @Test
+    fun everyFixtureParsesAndRoundTrips() {
+        val dir = File(System.getProperty("fernanzeiger.fixtures") ?: error("fernanzeiger.fixtures is unset"))
+        val found = dir.listFiles { file -> file.isFile && file.extension == "json" }
+            ?.map { it.name }
+            ?.toSet()
+            ?: error("fixtures missing at ${dir.absolutePath}")
+        assertEquals(EXPECTED, found)
+
+        for (name in found.sorted()) {
+            val raw = File(dir, name).readText()
+            val parsed = ProtocolJson.parse(raw)
+            val again = ProtocolJson.parse(ProtocolJson.toJson(parsed).toString())
+            assertEquals(name, parsed, again)
+            assertEquals(1, parsed.v)
+            assertTrue(parsed.seq >= 1L)
+            assertEquals(name.removeSuffix(".json"), parsed.t)
+            assertFixture(name, parsed)
+        }
+    }
+
+    @Test
+    fun parserRejectsADifferentVersion() {
+        val raw = """{"t":"hello","v":2,"seq":1,"body":{}}"""
+        val error = runCatching { ProtocolJson.parse(raw) }.exceptionOrNull()
+        assertTrue(error is ProtocolException)
+        assertTrue(error?.message?.contains("unsupported protocol version") == true)
+    }
+
+    private fun assertFixture(name: String, envelope: Envelope) {
+        when (name) {
+            "hello.json" -> {
+                val hello = envelope.message as Message.Hello
+                assertEquals("panel-kitchen", hello.frameId)
+                assertEquals("0.1.0", hello.appVersion)
+                assertEquals(1, hello.protocolVersion)
+                assertEquals(Screen(1280, 800), hello.screen)
+            }
+            "command.json" -> {
+                val command = envelope.message as Message.Command
+                assertEquals("req-1", command.requestId)
+                assertEquals(CALL_SERVICE, command.name)
+                assertEquals("light.kitchen", command.entityId)
+                assertEquals("light.turn_on", command.service)
+                assertEquals(JsonValue.Num(40), command.data["brightness_pct"])
+            }
+            "snapshot.json" -> {
+                val snapshot = envelope.message as Message.Snapshot
+                assertEquals("default", snapshot.layout.id)
+                assertEquals("off", snapshot.entities.single().state)
+                assertEquals(EntityKind.Light, snapshot.entities.single().kind)
+            }
+            "entity_delta.json" -> {
+                val delta = envelope.message as Message.EntityDelta
+                assertEquals("on", delta.entities.single().state)
+            }
+            "ack.json" -> {
+                val ack = envelope.message as Message.Ack
+                assertEquals("req-1", ack.requestId)
+                assertEquals(false, ack.ok)
+                assertEquals("entity unavailable", ack.error)
+            }
+            "alert.json" -> {
+                val alert = envelope.message as Message.Alert
+                assertEquals(AlertLevel.Nudge, alert.level)
+                assertEquals("Front door", alert.title)
+                assertEquals(15_000L, alert.ttlMs)
+            }
+            "config.json" -> {
+                val config = envelope.message as Message.Config
+                assertEquals(NightMode.Auto, config.nightMode)
+            }
+            "theme.json" -> {
+                val theme = envelope.message as Message.Theme
+                assertEquals("default", theme.id)
+                assertEquals("#121612", theme.background)
+            }
+            "error.json" -> {
+                val error = envelope.message as Message.Error
+                assertEquals(ErrorCode.VersionMismatch, error.code)
+                assertEquals("unsupported protocol version", error.text)
+                assertEquals(2, error.peerV)
+            }
+            else -> error("unexpected fixture $name")
+        }
+    }
+
+    companion object {
+        private val EXPECTED = setOf(
+            "ack.json",
+            "alert.json",
+            "command.json",
+            "config.json",
+            "entity_delta.json",
+            "error.json",
+            "hello.json",
+            "snapshot.json",
+            "theme.json",
+        )
+    }
+}

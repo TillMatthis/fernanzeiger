@@ -1,4 +1,4 @@
-package de.fernanzeiger.frame
+package de.tillmaessen.fernanzeiger
 
 import okhttp3.OkHttpClient
 

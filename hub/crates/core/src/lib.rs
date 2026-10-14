@@ -18,6 +18,7 @@ impl EntityId {
     }
 }
 
+/// Same set the protocol spells in snake_case (`binary_sensor`, and so on).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntityKind {
     Light,
@@ -25,6 +26,18 @@ pub enum EntityKind {
     Sensor,
     BinarySensor,
     Climate,
+}
+
+impl EntityKind {
+    pub fn as_wire_name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Switch => "switch",
+            Self::Sensor => "sensor",
+            Self::BinarySensor => "binary_sensor",
+            Self::Climate => "climate",
+        }
+    }
 }
 
 /// One device the hub currently knows about.

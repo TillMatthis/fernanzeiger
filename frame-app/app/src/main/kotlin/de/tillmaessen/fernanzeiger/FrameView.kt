@@ -1,4 +1,4 @@
-package de.fernanzeiger.frame
+package de.tillmaessen.fernanzeiger
 
 import android.content.Context
 import android.graphics.Canvas
