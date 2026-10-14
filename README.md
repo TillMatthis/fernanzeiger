@@ -46,6 +46,21 @@ cd frame-app
 
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The target panel is 1280×800, landscape, 32-bit ARM.
 
+### Microphone check (debug APK)
+
+Double-tap the canvas, or start the activity with the boolean extra `mic_test`. The panel records about 4 seconds (microphone, 16 kHz, mono, PCM16) and draws the result. Logcat tag `FernMic` prints whether `AudioRecord` initialized, plus RMS and peak as fractions of full scale.
+
+targetSdk 35 requires a runtime grant. The activity requests `RECORD_AUDIO`. On a device without a dialog, grant it from adb:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell pm grant de.tillmaessen.fernanzeiger android.permission.RECORD_AUDIO
+adb shell am start -n de.tillmaessen.fernanzeiger/.FrameActivity --ez mic_test true
+adb logcat -s FernMic
+```
+
+The launch activity is `de.tillmaessen.fernanzeiger.FrameActivity`. A release build ignores the double-tap and the extra.
+
 ## Deploy
 
 ```bash

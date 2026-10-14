@@ -17,6 +17,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 - Android frame placeholder that draws the app name and a not-connected state.
 - Protocol notes, deploy files, and a CI workflow.
 - Protocol v1 message types, JSON Schema, and golden fixtures, with Rust and Kotlin models.
+- Debug frame build: double-tap or `am start --ez mic_test true` records about 4 seconds and logs RMS and peak under `FernMic`.
 
 ### Changed
 

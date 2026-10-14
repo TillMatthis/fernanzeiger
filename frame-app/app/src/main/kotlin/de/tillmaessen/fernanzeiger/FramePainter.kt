@@ -19,7 +19,14 @@ internal class FramePainter(view: View) {
         textSize = sp(view, 22f)
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, status: LinkStatus, entityCount: Int) {
+    fun draw(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        status: LinkStatus,
+        entityCount: Int,
+        micLine: String,
+    ) {
         canvas.drawColor(Color.BLACK)
         val cx = width / 2f
         val cy = height / 2f
@@ -32,6 +39,14 @@ internal class FramePainter(view: View) {
             statusY + statusPaint.textSize * 1.4f,
             statusPaint,
         )
+        if (micLine.isNotEmpty()) {
+            canvas.drawText(
+                micLine,
+                cx,
+                statusY + statusPaint.textSize * 2.8f,
+                statusPaint,
+            )
+        }
     }
 
     private fun sp(view: View, value: Float): Float {
