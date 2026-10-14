@@ -17,6 +17,7 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.Toast
 import de.tillmaessen.fernanzeiger.proto.Screen
+import java.io.File
 
 /** Landscape panel. The frame discovers the hub, or dials a saved URL. */
 class FrameActivity : Activity() {
@@ -25,6 +26,8 @@ class FrameActivity : Activity() {
     private var frame: FrameView? = null
     private var micStop = false
     private var micRunning = false
+    private var requestedSource = "MIC"
+    private var requestedChannels = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +38,7 @@ class FrameActivity : Activity() {
             showHubDialog()
             true
         }
-        view.onDoubleTap = { startMicTest() }
+        view.onDoubleTap = { startMicTest(rawSource = null, rawChannels = 1) }
         frame = view
         setContentView(view)
         openLink()
@@ -151,19 +154,36 @@ class FrameActivity : Activity() {
     }
 
     private fun maybeStartMicFromIntent(source: Intent?) {
-        if (source?.getBooleanExtra(MicLevels.EXTRA, false) == true) {
-            startMicTest()
+        val incoming = source ?: return
+        if (!incoming.getBooleanExtra(MicLevels.EXTRA, false)) {
+            return
         }
+        val rawSource = if (incoming.hasExtra(MicLevels.EXTRA_SOURCE)) {
+            incoming.getStringExtra(MicLevels.EXTRA_SOURCE)
+        } else {
+            null
+        }
+        val rawChannels = incoming.getIntExtra(MicLevels.EXTRA_CHANNELS, 1)
+        startMicTest(rawSource, rawChannels)
     }
 
-    /** Debug builds only. Double-tap and the `mic_test` intent extra both land here. */
-    private fun startMicTest() {
+    /**
+     * Debug builds only. Double-tap uses the default mic, mono. The intent extras
+     * `mic_source` and `mic_channels` select another source. The choice is kept
+     * across the permission dialog and is not reused by a later double-tap.
+     */
+    private fun startMicTest(rawSource: String?, rawChannels: Int) {
         if (!isDebugBuild()) {
             return
         }
         if (micRunning) {
             return
         }
+        if (!MicLevels.isKnownSource(rawSource)) {
+            Log.i(MicLevels.TAG, "unknown mic_source=$rawSource; using MIC")
+        }
+        requestedSource = MicLevels.normalizeSource(rawSource)
+        requestedChannels = MicLevels.normalizeChannels(rawChannels)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION_REQUEST)
             return
@@ -177,11 +197,17 @@ class FrameActivity : Activity() {
         }
         micRunning = true
         micStop = false
+        val source = requestedSource
+        val channels = requestedChannels
         showMic("recording")
-        Log.i(MicLevels.TAG, "recording ${MicLevels.DURATION_MS}ms ${MicLevels.SAMPLE_RATE_HZ}Hz mono pcm16")
+        Log.i(
+            MicLevels.TAG,
+            "recording ${MicLevels.DURATION_MS}ms ${MicLevels.SAMPLE_RATE_HZ}Hz $source channels=$channels pcm16",
+        )
         val appContext = applicationContext
+        val wavFile = getExternalFilesDir(null)?.let { dir -> File(dir, "mic_test.wav") }
         Thread({
-            val line = MicRecorder.record(appContext) { !micStop }
+            val line = MicRecorder.record(appContext, source, channels, wavFile) { !micStop }
             runOnUiThread {
                 micRunning = false
                 if (!isDestroyed) {
@@ -196,7 +222,7 @@ class FrameActivity : Activity() {
     }
 
     private fun publishDenied(): String {
-        val line = "initialized=false permission=denied"
+        val line = MicLevels.denied(requestedSource, requestedChannels)
         Log.i(MicLevels.TAG, line)
         return line
     }

@@ -7,55 +7,74 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import java.io.File
+import java.io.IOException
 
 /**
- * Debug recording: microphone, 16 kHz, mono, PCM16, about four seconds.
+ * Debug recording: 16 kHz PCM16 for about four seconds.
  *
- * Call only after [Manifest.permission.RECORD_AUDIO] is granted. The result is
- * also written to logcat under [MicLevels.TAG].
+ * [sourceName] is one of MIC, VOICE_RECOGNITION, CAMCORDER, VOICE_COMMUNICATION,
+ * or DEFAULT. [channels] is 1 or 2. Call only after
+ * [Manifest.permission.RECORD_AUDIO] is granted. The AC levels and the WAV path
+ * are written to logcat under [MicLevels.TAG].
  */
 object MicRecorder {
-    fun record(context: Context, stillRunning: () -> Boolean = { true }): String {
+    fun record(
+        context: Context,
+        sourceName: String = "MIC",
+        channels: Int = 1,
+        wavFile: File? = null,
+        stillRunning: () -> Boolean = { true },
+    ): String {
+        val source = MicLevels.normalizeSource(sourceName)
+        val channelCount = MicLevels.normalizeChannels(channels)
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return publish("initialized=false permission=denied")
+            return publish(MicLevels.denied(source, channelCount))
         }
-        return recordGranted(context, stillRunning)
+        return recordGranted(context, source, channelCount, wavFile, stillRunning)
     }
 
-    private fun recordGranted(context: Context, stillRunning: () -> Boolean): String {
+    private fun recordGranted(
+        context: Context,
+        source: String,
+        channelCount: Int,
+        wavFile: File?,
+        stillRunning: () -> Boolean,
+    ): String {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return publish("initialized=false permission=denied")
+            return publish(MicLevels.denied(source, channelCount))
         }
+        val mask = channelMask(channelCount)
         val minBuffer = AudioRecord.getMinBufferSize(
             MicLevels.SAMPLE_RATE_HZ,
-            AudioFormat.CHANNEL_IN_MONO,
+            mask,
             AudioFormat.ENCODING_PCM_16BIT,
         )
         if (minBuffer <= 0) {
-            return publish(MicLevels.format(initialized = false, levels = null))
+            return fail(source, channelCount)
         }
-        val bufferBytes = maxOf(minBuffer, MicLevels.SAMPLE_RATE_HZ * 2)
+        val bufferBytes = maxOf(minBuffer, MicLevels.SAMPLE_RATE_HZ * channelCount * 2)
         val recorder = try {
             AudioRecord(
-                MediaRecorder.AudioSource.MIC,
+                audioSource(source),
                 MicLevels.SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_IN_MONO,
+                mask,
                 AudioFormat.ENCODING_PCM_16BIT,
                 bufferBytes,
             )
         } catch (_: IllegalArgumentException) {
-            return publish(MicLevels.format(initialized = false, levels = null))
+            return fail(source, channelCount)
         }
         try {
             if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                return publish(MicLevels.format(initialized = false, levels = null))
+                return fail(source, channelCount)
             }
-            val pcm = ShortArray(MicLevels.sampleCount)
+            val pcm = ShortArray(MicLevels.recordedSamples(channelCount))
             var filled = 0
             try {
                 recorder.startRecording()
             } catch (_: IllegalStateException) {
-                return publish(MicLevels.format(initialized = false, levels = null))
+                return fail(source, channelCount)
             }
             while (filled < pcm.size && stillRunning()) {
                 val read = recorder.read(pcm, filled, pcm.size - filled)
@@ -64,8 +83,11 @@ object MicRecorder {
                 }
                 filled += read
             }
-            val levels = MicLevels.measure(pcm, filled)
-            return publish(MicLevels.format(initialized = true, levels = levels))
+            val levels = MicLevels.measure(pcm, filled, channelCount)
+            val wavPath = saveWav(wavFile, pcm, filled, channelCount)
+            Log.i(MicLevels.TAG, MicLevels.format(true, levels, source, channelCount))
+            Log.i(MicLevels.TAG, "wav=$wavPath")
+            return MicLevels.display(true, levels, source, channelCount)
         } finally {
             if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                 try {
@@ -76,6 +98,38 @@ object MicRecorder {
             }
             recorder.release()
         }
+    }
+
+    private fun saveWav(file: File?, pcm: ShortArray, length: Int, channels: Int): String {
+        if (file == null) {
+            return "unavailable"
+        }
+        return try {
+            file.parentFile?.mkdirs()
+            MicWav.write(file, pcm, length, channels, MicLevels.SAMPLE_RATE_HZ)
+            file.absolutePath
+        } catch (_: IOException) {
+            "unavailable"
+        }
+    }
+
+    private fun audioSource(name: String): Int {
+        return when (name) {
+            "VOICE_RECOGNITION" -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+            "CAMCORDER" -> MediaRecorder.AudioSource.CAMCORDER
+            "VOICE_COMMUNICATION" -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            "DEFAULT" -> MediaRecorder.AudioSource.DEFAULT
+            else -> MediaRecorder.AudioSource.MIC
+        }
+    }
+
+    private fun channelMask(channels: Int): Int {
+        return if (channels == 2) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
+    }
+
+    private fun fail(source: String, channels: Int): String {
+        Log.i(MicLevels.TAG, MicLevels.format(false, null, source, channels))
+        return MicLevels.display(false, null, source, channels)
     }
 
     private fun publish(line: String): String {

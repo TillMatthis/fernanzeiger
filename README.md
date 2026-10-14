@@ -48,18 +48,24 @@ The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The target panel i
 
 ### Microphone check (debug APK)
 
-Double-tap the canvas, or start the activity with the boolean extra `mic_test`. The panel records about 4 seconds (microphone, 16 kHz, mono, PCM16) and draws the result. Logcat tag `FernMic` prints whether `AudioRecord` initialized, plus RMS and peak as fractions of full scale.
+Double-tap the canvas, or start the activity with the boolean extra `mic_test`. The panel records about 4 seconds at 16 kHz, PCM16. A double-tap uses `MIC` and one channel. Two more extras select the capture path:
+
+- `mic_source`: `MIC`, `VOICE_RECOGNITION`, `CAMCORDER`, `VOICE_COMMUNICATION`, or `DEFAULT`. Anything else is logged and falls back to `MIC`.
+- `mic_channels`: `1` or `2`.
+
+The codec sits about 1–2% of full scale away from zero, so RMS and peak are computed after subtracting the DC mean. Logcat tag `FernMic` prints `mean`, `ac_rms`, `ac_peak`, and a per-500 ms `ac_peak` list, plus whether `AudioRecord` initialized. The canvas shows the short line (mean and the two AC levels). The raw samples, offset included, are written to the app external files directory. The log prints that path, typically `/sdcard/Android/data/de.tillmaessen.fernanzeiger/files/mic_test.wav`.
 
 targetSdk 35 requires a runtime grant. The activity requests `RECORD_AUDIO`. On a device without a dialog, grant it from adb:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant de.tillmaessen.fernanzeiger android.permission.RECORD_AUDIO
-adb shell am start -n de.tillmaessen.fernanzeiger/.FrameActivity --ez mic_test true
+adb shell am start -n de.tillmaessen.fernanzeiger/.FrameActivity --ez mic_test true --es mic_source VOICE_RECOGNITION --ei mic_channels 1
 adb logcat -s FernMic
+adb pull /sdcard/Android/data/de.tillmaessen.fernanzeiger/files/mic_test.wav
 ```
 
-The launch activity is `de.tillmaessen.fernanzeiger.FrameActivity`. A release build ignores the double-tap and the extra.
+The launch activity is `de.tillmaessen.fernanzeiger.FrameActivity`. A release build ignores the double-tap and the extras.
 
 ## Deploy
 
