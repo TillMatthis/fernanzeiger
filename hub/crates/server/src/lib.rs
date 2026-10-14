@@ -1,17 +1,24 @@
 //! HTTP entrypoint for the hub.
 //!
-//! Not built yet: the frame WebSocket (`/frame`), the JSON API (`/api`), and
-//! MCP. Those will call [`fernanzeiger_core`]. mDNS advertisement needs host
-//! networking and is also later.
+//! `/frame` is the panel WebSocket. `/api`, MCP, and mDNS are later.
+//! mDNS advertisement needs host networking.
 
 #![forbid(unsafe_code)]
 
+mod session;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::State;
+use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_core::EntityStore;
 use fernanzeiger_proto::{accept_inbound, Accept, PROTOCOL_VERSION};
 use serde_json::{json, Value};
+use tokio::net::TcpListener;
 
 // Keep the hyper-util pin (see the workspace manifest) in the crate graph.
 use hyper_util as _;
@@ -19,12 +26,13 @@ use hyper_util as _;
 #[derive(Clone)]
 pub struct AppState {
     pub entities: EntityStore,
+    frames: Arc<AtomicUsize>,
 }
 
 /// Classify one inbound frame message.
 ///
-/// [`Accept::Reject`] is the envelope to write back. The WebSocket task is not
-/// built yet; this is the decision it will make before any state change.
+/// [`Accept::Reject`] is the envelope to write back. The session closes after
+/// the fatal codes in [`fernanzeiger_proto::ErrorCode::closes_session`].
 pub fn accept_frame_message(raw: &str, outbound_seq: u64) -> Accept {
     accept_inbound(raw, outbound_seq)
 }
@@ -32,9 +40,21 @@ pub fn accept_frame_message(raw: &str, outbound_seq: u64) -> Accept {
 pub fn app() -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/frame", get(frame_socket))
         .with_state(AppState {
             entities: EntityStore::new(),
+            frames: Arc::new(AtomicUsize::new(0)),
         })
+}
+
+/// Serve `app()` on an already-bound listener.
+pub async fn serve_on(listener: TcpListener) -> std::io::Result<()> {
+    axum::serve(listener, app()).await
+}
+
+async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
+    let frames = Arc::clone(&state.frames);
+    ws.on_upgrade(move |socket| session::run(socket, frames))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -43,6 +63,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "service": "fernanzeiger-hub",
         "protocol": PROTOCOL_VERSION,
         "entities": state.entities.len(),
+        "frames": state.frames.load(Ordering::Relaxed),
     }))
 }
 
@@ -73,6 +94,7 @@ mod tests {
         assert_eq!(body["service"], "fernanzeiger-hub");
         assert_eq!(body["protocol"], PROTOCOL_VERSION);
         assert_eq!(body["entities"], 0);
+        assert_eq!(body["frames"], 0);
     }
 
     #[test]

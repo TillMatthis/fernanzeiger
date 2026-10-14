@@ -19,12 +19,19 @@ internal class FramePainter(view: View) {
         textSize = sp(view, 22f)
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, status: LinkStatus) {
+    fun draw(canvas: Canvas, width: Int, height: Int, status: LinkStatus, entityCount: Int) {
         canvas.drawColor(Color.BLACK)
         val cx = width / 2f
         val cy = height / 2f
+        val statusY = cy + titlePaint.textSize * 0.35f
         canvas.drawText(FrameLabels.APP_NAME, cx, cy - statusPaint.textSize, titlePaint)
-        canvas.drawText(status.label, cx, cy + titlePaint.textSize * 0.35f, statusPaint)
+        canvas.drawText(status.label, cx, statusY, statusPaint)
+        canvas.drawText(
+            FrameLabels.entities(entityCount),
+            cx,
+            statusY + statusPaint.textSize * 1.4f,
+            statusPaint,
+        )
     }
 
     private fun sp(view: View, value: Float): Float {

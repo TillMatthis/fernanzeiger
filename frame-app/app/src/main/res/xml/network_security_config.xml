@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v1 is a trusted LAN or tailnet. domain-config does not match IP literals,
+  and the hub is often a raw address, so cleartext is the base config.
+  targetSdk 35 would otherwise block ws://.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="InsecureBaseConfiguration">
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

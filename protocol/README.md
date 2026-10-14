@@ -4,7 +4,7 @@ Fernanzeiger messages are UTF-8 JSON objects, one per WebSocket text frame.
 This document is the behavior. [`schema/v1.schema.json`](schema/v1.schema.json) is the structure.
 [`fixtures/`](fixtures/) holds one golden example per message type. The Rust model is `hub/crates/proto`. The frame model is `de.tillmaessen.fernanzeiger.proto` and uses `org.json`.
 
-The socket is not implemented yet. `accept_inbound` in the proto crate is the decision the hub will make before it changes state, and `Reject` is the envelope it will write back.
+The hub serves this protocol on `GET /frame`. `accept_inbound` is the frame-to-hub check. `Reject` is the envelope the hub writes back. `decode_message` (and `ProtocolJson.parse` on the frame) accept both directions so fixtures round-trip. `ProtocolJson.parseFromHub` is what the frame applies.
 
 ## Envelope
 
@@ -19,7 +19,7 @@ The socket is not implemented yet. `accept_inbound` in the proto crate is the de
 
 Unknown fields are rejected in v1. A later version can ignore them. Typos should fail now, while there is one implementation on each side.
 
-There is no timestamp, auth token, or sender id on the envelope. The frame id is learned from `hello`. A command and its `ack` are correlated by `request_id`, not by `seq`: those two messages travel in opposite directions, so they never share a counter. `seq` is only for order, and later for detecting gaps. Gap checks are not done yet.
+There is no timestamp, auth token, or sender id on the envelope. The frame id is learned from `hello`. A command and its `ack` are correlated by `request_id`, not by `seq`: those two messages travel in opposite directions, so they never share a counter. `seq` is only for order. Each direction has its own `SeqGate`.
 
 ```json
 {"t":"hello","v":1,"seq":1,"body":{}}
@@ -37,7 +37,7 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `command` | frame → hub | `request_id`, `name`, `entity_id`, `service`, `data`. v1 allows one name: `call_service`. `data` is an object and may be `{}`. |
 | `snapshot` | hub → frame | `entities` (full list, possibly empty) and `layout`. |
 | `entity_delta` | hub → frame | `entities` that changed since the last snapshot or delta. |
-| `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. |
+| `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. `ack.json` is the failure shape. `ack_ok.json` is the success shape. |
 | `alert` | hub → frame | `level` (`info`, `nudge`, `urgent`), `title`, `text`, optional `ttl_ms`. Omitted ttl means the frame's default. `0` means until dismissed. |
 | `config` | hub → frame | Placeholder. `night_mode`: `auto`, `on`, or `off`. |
 | `theme` | hub → frame | Placeholder. `id` plus `#rrggbb` `background`, `foreground`, and `accent`. |
@@ -64,8 +64,11 @@ The hub speaks version 1 only.
 
 3. A missing `v`, or any other envelope the hub cannot read, is `malformed`, not a version mismatch.
 4. If the envelope is v1 but `hello.protocol_version` disagrees, the hub replies `inconsistent_version` with `peer_v` set to the body value and does not register the frame.
-5. `seq` 0 is `reserved_seq`. Other `error` codes are `unknown_type` and `unknown_command`.
+5. `seq` 0 is `reserved_seq`. The socket stays open. This is checked after direction, so a hub-to-frame message with `seq` 0 is `wrong_direction`.
+6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `theme`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello` and `command` the same way.
+7. After a message is accepted, `SeqGate` requires the next `seq` to be exactly one higher than the last accepted value, starting at 1. A gap or a replay is `seq_gap`. The gate does not advance. `0` never reaches the gate.
+8. `malformed`, `unknown_type`, and `unknown_command` are replied to and the socket stays open.
 
-The frame treats `version_mismatch` and `inconsistent_version` as the end of the session: show `text`, and do not reconnect claiming the same version. `ProtocolJson.parse` on the frame accepts only v1, which is what the frame speaks and what these replies are.
+The hub then closes the WebSocket after `version_mismatch`, `inconsistent_version`, `wrong_direction`, or `seq_gap`.
 
-Direction (who may send which `t`) is a convention until the socket exists. The checks above do not yet know which peer is the frame.
+The frame treats `version_mismatch` and `inconsistent_version` as the end of the session and does not reconnect claiming the same version. A dropped socket, `seq_gap`, or `wrong_direction` starts a new connection whose counters begin at 1. `ProtocolJson.parse` accepts only v1.

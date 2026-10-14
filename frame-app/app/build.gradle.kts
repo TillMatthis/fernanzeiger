@@ -44,5 +44,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Android provides org.json on device. The Maven jar is what JVM unit tests run against.
     testImplementation("org.json:json:20240303")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("junit:junit:4.13.2")
 }

@@ -22,9 +22,25 @@ class ProtocolFixtureTest {
             assertEquals(name, parsed, again)
             assertEquals(1, parsed.v)
             assertTrue(parsed.seq >= 1L)
-            assertEquals(name.removeSuffix(".json"), parsed.t)
+            val expectedType = if (name == "ack_ok.json") "ack" else name.removeSuffix(".json")
+            assertEquals(expectedType, parsed.t)
+            if (name == "hello.json" || name == "command.json") {
+                val rejected = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
+                assertTrue(rejected is ProtocolException)
+                assertEquals("wrong_direction", rejected?.message)
+            } else {
+                assertEquals(parsed, ProtocolJson.parseFromHub(raw))
+            }
             assertFixture(name, parsed)
         }
+    }
+
+    @Test
+    fun parseFromHubRejectsFrameTrafficBeforeTheBody() {
+        val raw = """{"t":"hello","v":1,"seq":1,"body":null}"""
+        val error = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
+        assertTrue(error is ProtocolException)
+        assertEquals("wrong_direction", error?.message)
     }
 
     @Test
@@ -68,6 +84,12 @@ class ProtocolFixtureTest {
                 assertEquals(false, ack.ok)
                 assertEquals("entity unavailable", ack.error)
             }
+            "ack_ok.json" -> {
+                val ack = envelope.message as Message.Ack
+                assertEquals("req-1", ack.requestId)
+                assertEquals(true, ack.ok)
+                assertEquals(null, ack.error)
+            }
             "alert.json" -> {
                 val alert = envelope.message as Message.Alert
                 assertEquals(AlertLevel.Nudge, alert.level)
@@ -96,6 +118,7 @@ class ProtocolFixtureTest {
     companion object {
         private val EXPECTED = setOf(
             "ack.json",
+            "ack_ok.json",
             "alert.json",
             "command.json",
             "config.json",

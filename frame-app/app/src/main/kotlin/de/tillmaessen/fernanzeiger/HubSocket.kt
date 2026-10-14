@@ -1,16 +1,194 @@
 package de.tillmaessen.fernanzeiger
 
+import de.tillmaessen.fernanzeiger.proto.Envelope
+import de.tillmaessen.fernanzeiger.proto.ErrorCode
+import de.tillmaessen.fernanzeiger.proto.Message
+import de.tillmaessen.fernanzeiger.proto.PROTOCOL_VERSION
+import de.tillmaessen.fernanzeiger.proto.ProtocolException
+import de.tillmaessen.fernanzeiger.proto.ProtocolJson
+import de.tillmaessen.fernanzeiger.proto.Screen
+import de.tillmaessen.fernanzeiger.proto.SeqGate
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
 /**
- * Outbound connection to the hub.
+ * Outbound WebSocket to the hub.
  *
- * OkHttp is the only network stack this app uses. The socket is not opened yet.
+ * OkHttp callbacks are handed to [post] and ignored when a newer [connect]
+ * has started. [schedule] is the reconnect timer. Both are the main thread
+ * in the activity.
  */
 class HubSocket(
-    private val client: OkHttpClient = OkHttpClient(),
+    private val url: String = HubSettings.HUB_URL,
+    private val client: OkHttpClient = HubSettings.newClient(),
+    private val frameId: String = HubSettings.FRAME_ID,
+    private val appVersion: String = HubSettings.APP_VERSION,
+    private val screen: Screen = Screen(HubSettings.SCREEN_WIDTH, HubSettings.SCREEN_HEIGHT),
+    private val post: (Runnable) -> Unit,
+    private val schedule: (Long, Runnable) -> Unit,
+    private val backoff: ReconnectBackoff = ReconnectBackoff(),
 ) {
-    fun status(): LinkStatus = LinkStatus.NotConnected
+    var onUpdate: ((LinkStatus, Int) -> Unit)? = null
 
-    fun isIdle(): Boolean = client.connectionPool.connectionCount() == 0
+    var status: LinkStatus = LinkStatus.Disconnected
+        private set
+
+    var entityCount: Int = 0
+        private set
+
+    private var generation = 0
+    private var socket: WebSocket? = null
+    private var userClosed = false
+    private var hold = false
+    private var inbound = SeqGate()
+    private var outbound = SeqGate()
+
+    fun connect() {
+        val previous = socket
+        val gen = ++generation
+        userClosed = false
+        hold = false
+        inbound = SeqGate()
+        outbound = SeqGate()
+        socket = null
+        previous?.close(NORMAL_CLOSE, null)
+        publish(LinkStatus.Connecting, 0)
+        val request = Request.Builder().url(url).build()
+        socket = client.newWebSocket(request, listener(gen))
+    }
+
+    fun close() {
+        userClosed = true
+        hold = true
+        generation += 1
+        val current = socket
+        socket = null
+        current?.close(NORMAL_CLOSE, "bye")
+        publish(LinkStatus.Disconnected, 0)
+    }
+
+    fun isIdle(): Boolean = socket == null && client.connectionPool.connectionCount() == 0
+
+    private fun listener(gen: Int): WebSocketListener {
+        var settled = false
+        return object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                dispatch(gen) {
+                    backoff.reset()
+                    val hello = Envelope(
+                        v = PROTOCOL_VERSION,
+                        seq = outbound.issue(),
+                        message = Message.Hello(
+                            frameId = frameId,
+                            appVersion = appVersion,
+                            protocolVersion = PROTOCOL_VERSION,
+                            screen = screen,
+                        ),
+                    )
+                    val sent = webSocket.send(ProtocolJson.toJson(hello).toString())
+                    if (!sent) {
+                        settle(webSocket, reconnect = true)
+                        return@dispatch
+                    }
+                    socket = webSocket
+                    publish(LinkStatus.Connected, 0)
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                dispatch(gen) { onText(webSocket, text) }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+                dispatch(gen) { settle(webSocket, reconnect = !hold && !userClosed) }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                dispatch(gen) { settle(webSocket, reconnect = !hold && !userClosed) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                dispatch(gen) { settle(webSocket, reconnect = !hold && !userClosed) }
+            }
+
+            private fun onText(webSocket: WebSocket, text: String) {
+                val envelope = try {
+                    ProtocolJson.parseFromHub(text)
+                } catch (err: ProtocolException) {
+                    when {
+                        err.message?.contains("unsupported protocol version") == true -> {
+                            hold = true
+                            webSocket.close(NORMAL_CLOSE, "version")
+                            settle(webSocket, reconnect = false)
+                        }
+                        err.message == "wrong_direction" -> {
+                            webSocket.close(NORMAL_CLOSE, "wrong_direction")
+                            settle(webSocket, reconnect = true)
+                        }
+                    }
+                    return
+                }
+                if (!inbound.observe(envelope.seq)) {
+                    webSocket.close(NORMAL_CLOSE, "seq_gap")
+                    settle(webSocket, reconnect = true)
+                    return
+                }
+                when (val message = envelope.message) {
+                    is Message.Snapshot -> publish(LinkStatus.Connected, message.entities.size)
+                    is Message.Error -> if (
+                        message.code == ErrorCode.VersionMismatch ||
+                        message.code == ErrorCode.InconsistentVersion
+                    ) {
+                        hold = true
+                        webSocket.close(NORMAL_CLOSE, message.code.wire)
+                        settle(webSocket, reconnect = false)
+                    }
+                    else -> Unit
+                }
+            }
+
+            private fun settle(webSocket: WebSocket, reconnect: Boolean) {
+                if (settled || gen != generation) {
+                    return
+                }
+                settled = true
+                if (socket === webSocket || socket == null) {
+                    socket = null
+                }
+                publish(LinkStatus.Disconnected, 0)
+                if (!reconnect) {
+                    return
+                }
+                val delay = backoff.nextDelayMs()
+                schedule(delay, Runnable {
+                    if (generation == gen && !userClosed && !hold) {
+                        connect()
+                    }
+                })
+            }
+        }
+    }
+
+    private fun dispatch(gen: Int, block: () -> Unit) {
+        post(Runnable {
+            if (gen != generation) {
+                return@Runnable
+            }
+            block()
+        })
+    }
+
+    private fun publish(next: LinkStatus, count: Int) {
+        status = next
+        entityCount = count
+        onUpdate?.invoke(next, count)
+    }
+
+    private companion object {
+        const val NORMAL_CLOSE = 1000
+    }
 }

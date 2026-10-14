@@ -6,7 +6,7 @@
 
 use std::env;
 
-use fernanzeiger_server::app;
+use fernanzeiger_server::serve_on;
 use tokio::net::TcpListener;
 
 const DEFAULT_BIND: &str = "0.0.0.0:8787";
@@ -18,7 +18,5 @@ async fn main() {
         .await
         .unwrap_or_else(|err| panic!("failed to bind {bind}: {err}"));
     eprintln!("fernanzeiger-hub listening on {bind}");
-    axum::serve(listener, app())
-        .await
-        .expect("http server exited");
+    serve_on(listener).await.expect("http server exited");
 }

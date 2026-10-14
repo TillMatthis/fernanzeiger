@@ -12,6 +12,7 @@ pub const VERSION_MISMATCH_TEXT: &str = "unsupported protocol version";
 
 const INCONSISTENT_VERSION_TEXT: &str = "hello protocol_version does not match envelope v";
 const RESERVED_SEQ_TEXT: &str = "seq 0 is reserved";
+const WRONG_DIRECTION_TEXT: &str = "message type is not allowed on this socket";
 
 /// What the hub does with one inbound text frame. No socket is opened here.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,27 +40,40 @@ impl Reason {
     }
 }
 
-/// Parse one frame message.
+/// Parse one frame-to-hub message.
 ///
-/// `outbound_seq` is the hub's next sequence number, used only when the result
-/// is [`Accept::Reject`]. It starts at 1. `0` is a programming error.
+/// Hub-to-frame types are [`ErrorCode::WrongDirection`] even when the body is
+/// junk. `outbound_seq` is the hub's next sequence number, used only when the
+/// result is [`Accept::Reject`]. It starts at 1. `0` is a programming error.
+/// Sequence gaps are a session concern ([`crate::SeqGate`]), not this function.
 pub fn accept_inbound(raw: &str, outbound_seq: u64) -> Accept {
     assert!(outbound_seq >= 1, "outbound seq starts at 1");
-
-    let value: Value = match serde_json::from_str(raw) {
-        Ok(value) => value,
-        Err(err) => return reject(outbound_seq, Reason::malformed(err.to_string())),
-    };
-
-    if let Some(reason) = version_problem(&value) {
-        return reject(outbound_seq, reason);
+    match prepare(raw) {
+        Ok(envelope) => accept_envelope(envelope, outbound_seq),
+        Err(reason) => reject(outbound_seq, reason),
     }
+}
 
-    let envelope: Envelope = match serde_json::from_value(value) {
-        Ok(envelope) => envelope,
-        Err(err) => return reject(outbound_seq, Reason::malformed(err.to_string())),
-    };
+/// Structural decode of either direction. Fixture round-trips use this.
+pub fn decode_message(raw: &str) -> Result<Decoded, String> {
+    let envelope = prepare(raw).map_err(|reason| reason.text)?;
+    if envelope.seq == 0 {
+        return Err(RESERVED_SEQ_TEXT.to_string());
+    }
+    decode(envelope).map_err(|reason| reason.text)
+}
 
+fn accept_envelope(envelope: Envelope, outbound_seq: u64) -> Accept {
+    if is_hub_to_frame(envelope.t.as_str()) {
+        return reject(
+            outbound_seq,
+            Reason {
+                code: ErrorCode::WrongDirection,
+                text: WRONG_DIRECTION_TEXT.to_string(),
+                peer_v: None,
+            },
+        );
+    }
     if envelope.seq == 0 {
         return reject(
             outbound_seq,
@@ -70,11 +84,28 @@ pub fn accept_inbound(raw: &str, outbound_seq: u64) -> Accept {
             },
         );
     }
-
     match decode(envelope) {
         Ok(decoded) => Accept::Message(decoded),
         Err(reason) => reject(outbound_seq, reason),
     }
+}
+
+fn prepare(raw: &str) -> Result<Envelope, Reason> {
+    let value: Value = match serde_json::from_str(raw) {
+        Ok(value) => value,
+        Err(err) => return Err(Reason::malformed(err.to_string())),
+    };
+    if let Some(reason) = version_problem(&value) {
+        return Err(reason);
+    }
+    serde_json::from_value(value).map_err(|err| Reason::malformed(err.to_string()))
+}
+
+fn is_hub_to_frame(message_type: &str) -> bool {
+    matches!(
+        message_type,
+        "snapshot" | "entity_delta" | "ack" | "alert" | "config" | "theme" | "error"
+    )
 }
 
 fn version_problem(value: &Value) -> Option<Reason> {
@@ -327,6 +358,21 @@ mod tests {
         let body = reject_body(accept_inbound(&hello(1, 1, 2), 1));
         assert_eq!(body["code"], "inconsistent_version");
         assert_eq!(body["peer_v"], 2);
+    }
+
+    #[test]
+    fn hub_to_frame_is_wrong_direction_before_the_body() {
+        let raw = r#"{"t":"snapshot","v":1,"seq":1,"body":"nope"}"#;
+        let body = reject_body(accept_inbound(raw, 1));
+        assert_eq!(body["code"], "wrong_direction");
+        assert_eq!(body["text"], WRONG_DIRECTION_TEXT);
+    }
+
+    #[test]
+    fn direction_is_checked_before_reserved_seq() {
+        let raw = r#"{"t":"ack","v":1,"seq":0}"#;
+        let body = reject_body(accept_inbound(raw, 1));
+        assert_eq!(body["code"], "wrong_direction");
     }
 
     #[test]

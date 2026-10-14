@@ -3,11 +3,12 @@
 use std::fs;
 use std::path::PathBuf;
 
-use fernanzeiger_proto::{accept_inbound, Accept, Message, CALL_SERVICE};
+use fernanzeiger_proto::{accept_inbound, decode_message, Accept, Message, CALL_SERVICE};
 use serde_json::Value;
 
 const FIXTURES: &[&str] = &[
     "ack.json",
+    "ack_ok.json",
     "alert.json",
     "command.json",
     "config.json",
@@ -39,15 +40,10 @@ fn every_fixture_round_trips() {
     for name in FIXTURES {
         let text = fs::read_to_string(fixtures_dir().join(name)).unwrap();
         let original: Value = serde_json::from_str(&text).unwrap();
-        let Accept::Message(decoded) = accept_inbound(&text, 1) else {
-            panic!("{name} was rejected");
-        };
+        let decoded = decode_message(&text).unwrap_or_else(|err| panic!("{name}: {err}"));
         let encoded = serde_json::to_value(decoded.to_envelope()).unwrap();
         assert_eq!(encoded, original, "{name}");
-        assert_eq!(
-            decoded.message.type_name(),
-            name.strip_suffix(".json").unwrap()
-        );
+        assert_eq!(decoded.message.type_name(), fixture_type(name), "{name}");
     }
 }
 
@@ -75,4 +71,27 @@ fn command_fixture_is_call_service() {
     assert_eq!(command.name, CALL_SERVICE);
     assert_eq!(command.entity_id, "light.kitchen");
     assert_eq!(command.data["brightness_pct"], 40);
+}
+
+#[test]
+fn hub_inbound_rejects_hub_to_frame_fixtures() {
+    for name in FIXTURES {
+        let text = fs::read_to_string(fixtures_dir().join(name)).unwrap();
+        let from_frame = matches!(*name, "hello.json" | "command.json");
+        match accept_inbound(&text, 1) {
+            Accept::Message(_) => assert!(from_frame, "{name} should be frame-to-hub"),
+            Accept::Reject(envelope) => {
+                assert!(!from_frame, "{name} should be accepted");
+                let body = envelope.body.expect("error body");
+                assert_eq!(body["code"], "wrong_direction");
+            }
+        }
+    }
+}
+
+fn fixture_type(name: &str) -> &str {
+    match name {
+        "ack_ok.json" => "ack",
+        other => other.strip_suffix(".json").expect("json fixture"),
+    }
 }

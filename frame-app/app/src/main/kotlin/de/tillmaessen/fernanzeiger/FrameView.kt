@@ -9,24 +9,34 @@ import android.view.View
 class FrameView(context: Context) : View(context) {
     private val painter = FramePainter(this)
 
-    var linkStatus: LinkStatus = LinkStatus.NotConnected
+    var linkStatus: LinkStatus = LinkStatus.Disconnected
         set(value) {
             field = value
-            contentDescription = spokenLabel(value)
-            invalidate()
+            refreshDescription()
+        }
+
+    var entityCount: Int = 0
+        set(value) {
+            field = value
+            refreshDescription()
         }
 
     init {
         setBackgroundColor(Color.BLACK)
-        contentDescription = spokenLabel(linkStatus)
+        contentDescription = spokenLabel()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        painter.draw(canvas, width, height, linkStatus)
+        painter.draw(canvas, width, height, linkStatus, entityCount)
     }
 
-    private fun spokenLabel(status: LinkStatus): String {
-        return "${FrameLabels.APP_NAME}. ${status.label}"
+    private fun refreshDescription() {
+        contentDescription = spokenLabel()
+        invalidate()
+    }
+
+    private fun spokenLabel(): String {
+        return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${FrameLabels.entities(entityCount)}"
     }
 }

@@ -26,6 +26,27 @@ object ProtocolJson {
         return Envelope(v = version, seq = seq, message = message)
     }
 
+    /**
+     * A message the hub sent. `hello` and `command` are `wrong_direction`
+     * before the body is read. [parse] stays structural so fixtures round-trip.
+     */
+    fun parseFromHub(raw: String): Envelope {
+        val root = try {
+            JSONObject(raw)
+        } catch (err: Exception) {
+            throw ProtocolException(err.message ?: "malformed JSON")
+        }
+        val version = root.requireInt("v")
+        if (version != PROTOCOL_VERSION) {
+            throw ProtocolException("unsupported protocol version $version")
+        }
+        val type = root.requireText("t")
+        if (type == "hello" || type == "command") {
+            throw ProtocolException("wrong_direction")
+        }
+        return parse(raw)
+    }
+
     fun toJson(envelope: Envelope): JSONObject {
         if (envelope.v != PROTOCOL_VERSION) {
             throw ProtocolException("unsupported protocol version ${envelope.v}")

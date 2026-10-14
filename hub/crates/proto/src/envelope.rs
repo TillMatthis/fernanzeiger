@@ -35,7 +35,7 @@ impl Decoded {
         }
     }
 
-    pub(crate) fn error(seq: u64, body: crate::messages::ErrorBody) -> Self {
+    pub fn error(seq: u64, body: crate::messages::ErrorBody) -> Self {
         Self {
             v: PROTOCOL_VERSION,
             seq,

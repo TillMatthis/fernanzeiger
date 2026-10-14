@@ -18,7 +18,7 @@ authors = ["Till Maessen"]
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "io-util"] }
 axum = "0.7"
 tower = { version = "0.5", features = ["util"] }
 # 0.1.21 needs Rust 1.85 (edition 2024). axum 0.7 accepts ^0.1.3.

@@ -166,7 +166,9 @@
             "reserved_seq",
             "malformed",
             "unknown_type",
-            "unknown_command"
+            "unknown_command",
+            "wrong_direction",
+            "seq_gap"
           ]
         },
         "text": { "$ref": "#/$defs/nonEmpty" },

@@ -127,6 +127,20 @@ pub enum ErrorCode {
     Malformed,
     UnknownType,
     UnknownCommand,
+    WrongDirection,
+    SeqGap,
+}
+
+impl ErrorCode {
+    /// The hub closes the frame socket after sending these.
+    ///
+    /// `malformed`, `unknown_type`, `unknown_command`, and `reserved_seq` stay open.
+    pub fn closes_session(self) -> bool {
+        matches!(
+            self,
+            Self::VersionMismatch | Self::InconsistentVersion | Self::WrongDirection | Self::SeqGap
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -183,4 +197,21 @@ impl Message {
 
 fn as_json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).expect("protocol value is json")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorCode;
+
+    #[test]
+    fn only_four_codes_close_the_session() {
+        assert!(ErrorCode::VersionMismatch.closes_session());
+        assert!(ErrorCode::InconsistentVersion.closes_session());
+        assert!(ErrorCode::WrongDirection.closes_session());
+        assert!(ErrorCode::SeqGap.closes_session());
+        assert!(!ErrorCode::Malformed.closes_session());
+        assert!(!ErrorCode::ReservedSeq.closes_session());
+        assert!(!ErrorCode::UnknownType.closes_session());
+        assert!(!ErrorCode::UnknownCommand.closes_session());
+    }
 }

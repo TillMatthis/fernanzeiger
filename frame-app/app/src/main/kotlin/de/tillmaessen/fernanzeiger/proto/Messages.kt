@@ -47,6 +47,8 @@ enum class ErrorCode(val wire: String) {
     Malformed("malformed"),
     UnknownType("unknown_type"),
     UnknownCommand("unknown_command"),
+    WrongDirection("wrong_direction"),
+    SeqGap("seq_gap"),
     ;
 
     companion object {
