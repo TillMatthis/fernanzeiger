@@ -25,7 +25,6 @@ internal class FramePainter(view: View) {
         height: Int,
         status: LinkStatus,
         entityCount: Int,
-        micLine: String,
     ) {
         canvas.drawColor(Color.BLACK)
         val cx = width / 2f
@@ -39,14 +38,6 @@ internal class FramePainter(view: View) {
             statusY + statusPaint.textSize * 1.4f,
             statusPaint,
         )
-        if (micLine.isNotEmpty()) {
-            canvas.drawText(
-                micLine,
-                cx,
-                statusY + statusPaint.textSize * 2.8f,
-                statusPaint,
-            )
-        }
     }
 
     private fun sp(view: View, value: Float): Float {

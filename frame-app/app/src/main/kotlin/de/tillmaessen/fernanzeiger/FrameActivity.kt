@@ -1,33 +1,23 @@
 package de.tillmaessen.fernanzeiger
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.net.nsd.NsdManager
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.Toast
 import de.tillmaessen.fernanzeiger.proto.Screen
-import java.io.File
 
 /** Landscape panel. The frame discovers the hub, or dials a saved URL. */
 class FrameActivity : Activity() {
     private var hub: HubSocket? = null
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
-    private var micStop = false
-    private var micRunning = false
-    private var requestedSource = "MIC"
-    private var requestedChannels = 1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,43 +28,17 @@ class FrameActivity : Activity() {
             showHubDialog()
             true
         }
-        view.onDoubleTap = { startMicTest(rawSource = null, rawChannels = 1) }
         frame = view
         setContentView(view)
         openLink()
-        maybeStartMicFromIntent(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        maybeStartMicFromIntent(intent)
     }
 
     override fun onDestroy() {
-        micStop = true
         discovery?.stop()
         discovery = null
         hub?.close()
         hub = null
         super.onDestroy()
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray,
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != MIC_PERMISSION_REQUEST) {
-            return
-        }
-        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            recordMic()
-        } else {
-            showMic(publishDenied())
-        }
     }
 
     private fun openLink() {
@@ -153,84 +117,6 @@ class FrameActivity : Activity() {
         }
     }
 
-    private fun maybeStartMicFromIntent(source: Intent?) {
-        val incoming = source ?: return
-        if (!incoming.getBooleanExtra(MicLevels.EXTRA, false)) {
-            return
-        }
-        val rawSource = if (incoming.hasExtra(MicLevels.EXTRA_SOURCE)) {
-            incoming.getStringExtra(MicLevels.EXTRA_SOURCE)
-        } else {
-            null
-        }
-        val rawChannels = incoming.getIntExtra(MicLevels.EXTRA_CHANNELS, 1)
-        startMicTest(rawSource, rawChannels)
-    }
-
-    /**
-     * Debug builds only. Double-tap uses the default mic, mono. The intent extras
-     * `mic_source` and `mic_channels` select another source. The choice is kept
-     * across the permission dialog and is not reused by a later double-tap.
-     */
-    private fun startMicTest(rawSource: String?, rawChannels: Int) {
-        if (!isDebugBuild()) {
-            return
-        }
-        if (micRunning) {
-            return
-        }
-        if (!MicLevels.isKnownSource(rawSource)) {
-            Log.i(MicLevels.TAG, "unknown mic_source=$rawSource; using MIC")
-        }
-        requestedSource = MicLevels.normalizeSource(rawSource)
-        requestedChannels = MicLevels.normalizeChannels(rawChannels)
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION_REQUEST)
-            return
-        }
-        recordMic()
-    }
-
-    private fun recordMic() {
-        if (micRunning) {
-            return
-        }
-        micRunning = true
-        micStop = false
-        val source = requestedSource
-        val channels = requestedChannels
-        showMic("recording")
-        Log.i(
-            MicLevels.TAG,
-            "recording ${MicLevels.DURATION_MS}ms ${MicLevels.SAMPLE_RATE_HZ}Hz $source channels=$channels pcm16",
-        )
-        val appContext = applicationContext
-        val wavFile = getExternalFilesDir(null)?.let { dir -> File(dir, "mic_test.wav") }
-        Thread({
-            val line = MicRecorder.record(appContext, source, channels, wavFile) { !micStop }
-            runOnUiThread {
-                micRunning = false
-                if (!isDestroyed) {
-                    showMic(line)
-                }
-            }
-        }, MicLevels.TAG).start()
-    }
-
-    private fun showMic(line: String) {
-        frame?.micLine = line
-    }
-
-    private fun publishDenied(): String {
-        val line = MicLevels.denied(requestedSource, requestedChannels)
-        Log.i(MicLevels.TAG, line)
-        return line
-    }
-
-    private fun isDebugBuild(): Boolean {
-        return (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    }
-
     @Suppress("DEPRECATION")
     private fun enterImmersiveMode() {
         // WindowInsetsController is API 30. API 23 still uses these flags.
@@ -242,9 +128,5 @@ class FrameActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 or View.SYSTEM_UI_FLAG_FULLSCREEN
             )
-    }
-
-    private companion object {
-        const val MIC_PERMISSION_REQUEST = 41
     }
 }
