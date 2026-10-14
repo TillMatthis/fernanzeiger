@@ -11,10 +11,13 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.Toast
+import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.proto.Screen
 
 /** Landscape panel. The frame discovers the hub, or dials a saved URL. */
 class FrameActivity : Activity() {
+    private val board = TileBoard()
+    private val throttle = SliderThrottle()
     private var hub: HubSocket? = null
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
@@ -27,6 +30,35 @@ class FrameActivity : Activity() {
         view.setOnLongClickListener {
             showHubDialog()
             true
+        }
+        view.onToggle = { id ->
+            send(board.toggle(id))
+            showTiles()
+        }
+        view.onDragStart = { id ->
+            throttle.reset()
+            board.beginDrag(id)
+            showTiles()
+        }
+        view.onDragCancel = { id ->
+            board.endDrag(id)
+            throttle.reset()
+            showTiles()
+        }
+        view.onBrightness = { id, value, release ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (!release) {
+                board.preview(id, value)
+                val sample = throttle.onMove(now, value)
+                if (sample != null) {
+                    send(board.commitBrightness(id, sample))
+                }
+            } else {
+                board.endDrag(id)
+                send(board.commitBrightness(id, throttle.onRelease(now, value)))
+                throttle.reset()
+            }
+            showTiles()
         }
         frame = view
         setContentView(view)
@@ -48,9 +80,28 @@ class FrameActivity : Activity() {
         val view = frame ?: return
         val socket = newHub("")
         hub = socket
-        socket.onUpdate = { status, count ->
+        socket.onUpdate = { status, _ ->
+            if (status != LinkStatus.Connected) {
+                board.dropPending()
+            }
             view.linkStatus = status
-            view.entityCount = count
+            showTiles()
+        }
+        socket.onConfig = { config ->
+            board.applyConfig(config.tiles)
+            showTiles()
+        }
+        socket.onSnapshot = { entities ->
+            board.applySnapshot(entities)
+            showTiles()
+        }
+        socket.onDelta = { entities ->
+            board.applyDelta(entities)
+            showTiles()
+        }
+        socket.onAck = { ack ->
+            board.onAck(ack.requestId, ack.ok)
+            showTiles()
         }
         val manual = HubPrefs.read(this).trim()
         if (manual.isNotEmpty()) {
@@ -94,6 +145,17 @@ class FrameActivity : Activity() {
             dialog.dismiss()
             openLink()
         }
+    }
+
+    private fun send(command: Message.Command?) {
+        val message = command ?: return
+        if (hub?.sendCommand(message) != true) {
+            board.onAck(message.requestId, ok = false)
+        }
+    }
+
+    private fun showTiles() {
+        frame?.tiles = board.tiles()
     }
 
     private fun newHub(url: String): HubSocket {

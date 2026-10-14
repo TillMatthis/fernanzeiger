@@ -14,6 +14,8 @@ pub struct HaEntity {
     pub domain: String,
     pub name: String,
     pub state: String,
+    /// `brightness` attribute, 0–255, when Home Assistant sent one.
+    pub brightness: Option<u8>,
 }
 
 /// What changed in one Home Assistant event.
@@ -150,7 +152,25 @@ fn project(id: &str, entity: &Compressed) -> Option<HaEntity> {
         domain: domain.to_string(),
         name,
         state: entity.state.clone(),
+        brightness: brightness_of(&entity.attributes),
     })
+}
+
+fn brightness_of(attributes: &serde_json::Map<String, Value>) -> Option<u8> {
+    let value = attributes.get("brightness")?;
+    let number = value
+        .as_u64()
+        .or_else(|| value.as_i64().filter(|n| *n >= 0).map(|n| n as u64))
+        .or_else(|| {
+            value.as_f64().and_then(|n| {
+                if n.is_finite() && n >= 0.0 {
+                    Some(n as u64)
+                } else {
+                    None
+                }
+            })
+        })?;
+    u8::try_from(number).ok()
 }
 
 fn is_panel_domain(domain: &str) -> bool {
@@ -190,6 +210,7 @@ mod tests {
         assert_eq!(entities[0].domain, "light");
         assert_eq!(entities[0].name, "Kitchen");
         assert_eq!(entities[0].state, "on");
+        assert_eq!(entities[0].brightness, None);
     }
 
     #[test]
@@ -214,6 +235,7 @@ mod tests {
         assert_eq!(upserts.len(), 1);
         assert_eq!(upserts[0].state, "off");
         assert_eq!(upserts[0].name, "light.kitchen");
+        assert_eq!(upserts[0].brightness, Some(10));
 
         let removed = book.apply_event(&json!({ "r": ["light.kitchen", "person.till"] }), false);
         let HaNotice::Update { upserts, removes } = removed else {

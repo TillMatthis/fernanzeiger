@@ -109,12 +109,17 @@ async fn hello_gets_an_empty_snapshot_when_home_assistant_is_not_configured() {
     assert_eq!(snapshot["seq"], 1);
     assert_eq!(snapshot["body"]["entities"], json!([]));
     assert_eq!(snapshot["body"]["layout"]["id"], "default");
+    let config = next_text(&mut socket).await;
+    assert_eq!(config["t"], "config");
+    assert_eq!(config["seq"], 2);
+    assert_eq!(config["body"]["night_mode"], "auto");
+    assert_eq!(config["body"]["tiles"], json!([]));
     assert_eq!(health(addr).await["frames"], 1);
 
     socket.send(Message::Text(command(2))).await.unwrap();
     let ack = next_text(&mut socket).await;
     assert_eq!(ack["t"], "ack");
-    assert_eq!(ack["seq"], 2);
+    assert_eq!(ack["seq"], 3);
     assert_eq!(ack["body"]["request_id"], "req-9");
     assert_eq!(ack["body"]["ok"], false);
     assert_eq!(ack["body"]["error"], "home_assistant_not_configured");
@@ -173,12 +178,14 @@ async fn a_sequence_gap_closes_the_socket() {
     socket.send(Message::Text(hello(1))).await.unwrap();
     let snapshot = next_text(&mut socket).await;
     assert_eq!(snapshot["t"], "snapshot");
+    let config = next_text(&mut socket).await;
+    assert_eq!(config["t"], "config");
 
     socket.send(Message::Text(hello(3))).await.unwrap();
     let error = next_text(&mut socket).await;
     assert_eq!(error["t"], "error");
     assert_eq!(error["body"]["code"], "seq_gap");
-    assert_eq!(error["seq"], 2);
+    assert_eq!(error["seq"], 3);
     expect_close(&mut socket).await;
 }
 
@@ -206,6 +213,8 @@ async fn a_service_without_a_domain_is_rejected() {
     let mut socket = connect(addr).await;
     socket.send(Message::Text(hello(1))).await.unwrap();
     let _ = next_text(&mut socket).await;
+    let config = next_text(&mut socket).await;
+    assert_eq!(config["t"], "config");
     socket
         .send(Message::Text(
             json!({

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod catalog;
+mod layout;
 mod mdns;
 mod session;
 
@@ -17,7 +18,7 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use fernanzeiger_proto::{accept_inbound, Accept, PROTOCOL_VERSION};
+use fernanzeiger_proto::{accept_inbound, Accept, Config, PROTOCOL_VERSION};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
@@ -25,6 +26,7 @@ use tokio::net::TcpListener;
 use hyper_util as _;
 
 pub use fernanzeiger_ha::HaConfig;
+pub use layout::{empty_layout, load_layout};
 pub use mdns::advertise;
 
 #[derive(Clone)]
@@ -32,6 +34,7 @@ pub struct AppState {
     catalog: catalog::Catalog,
     frames: Arc<AtomicUsize>,
     ha: Option<fernanzeiger_ha::HaHandle>,
+    layout: Config,
 }
 
 impl AppState {
@@ -41,7 +44,13 @@ impl AppState {
             catalog: catalog::Catalog::new(),
             frames: Arc::new(AtomicUsize::new(0)),
             ha: None,
+            layout: layout::empty_layout(),
         }
+    }
+
+    /// Replace the tile list sent after each `hello`.
+    pub fn set_layout(&mut self, layout: Config) {
+        self.layout = layout;
     }
 
     /// Spawn the Home Assistant client and feed its entities into the catalog.
@@ -89,7 +98,8 @@ async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> im
     let frames = Arc::clone(&state.frames);
     let catalog = state.catalog.clone();
     let ha = state.ha.clone();
-    ws.on_upgrade(move |socket| session::run(socket, frames, catalog, ha))
+    let layout = state.layout.clone();
+    ws.on_upgrade(move |socket| session::run(socket, frames, catalog, ha, layout))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

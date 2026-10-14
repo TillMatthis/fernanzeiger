@@ -155,6 +155,8 @@ async fn snapshot_and_command_follow_home_assistant() {
     assert_eq!(entities[1]["id"], "sensor.hall");
     assert_eq!(entities[1]["kind"], "sensor");
     assert!(entities.iter().all(|entity| entity["id"] != "person.till"));
+    let config = next_text(&mut socket).await;
+    assert_eq!(config["t"], "config");
 
     socket
         .send(Message::Text(

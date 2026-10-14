@@ -3,7 +3,8 @@ use serde_json::Value;
 
 use crate::envelope::{Decoded, Envelope};
 use crate::messages::{
-    Ack, Alert, Command, EntityState, ErrorBody, ErrorCode, Hello, Message, Theme, CALL_SERVICE,
+    Ack, Alert, Command, Config, EntityState, ErrorBody, ErrorCode, Hello, Message, Theme,
+    CALL_SERVICE,
 };
 use crate::PROTOCOL_VERSION;
 
@@ -149,6 +150,9 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         )));
     };
     deny_null_field(&body, null_fields(envelope.t.as_str()))?;
+    if matches!(envelope.t.as_str(), "snapshot" | "entity_delta") {
+        deny_nested_null(&body, "entities", "brightness")?;
+    }
     let message = match envelope.t.as_str() {
         "hello" => Message::Hello(parse(body)?),
         "command" => Message::Command(parse(body)?),
@@ -179,9 +183,24 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
     match message_type {
         "ack" => &["error"],
         "alert" => &["ttl_ms"],
+        "config" => &["tiles"],
         "error" => &["peer_v"],
         _ => &[],
     }
+}
+
+fn deny_nested_null(body: &Value, array: &str, field: &str) -> Result<(), Reason> {
+    let Some(items) = body.get(array).and_then(Value::as_array) else {
+        return Ok(());
+    };
+    for item in items {
+        if matches!(item.get(field), Some(Value::Null)) {
+            return Err(Reason::malformed(format!(
+                "{field} must be omitted, not null"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn deny_null_field(body: &Value, fields: &[&str]) -> Result<(), Reason> {
@@ -210,7 +229,7 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
         Message::EntityDelta(delta) => validate_entities(&delta.entities),
         Message::Ack(ack) => validate_ack(ack),
         Message::Alert(alert) => validate_alert(alert),
-        Message::Config(_) => Ok(()),
+        Message::Config(config) => validate_config(config),
         Message::Theme(theme) => validate_theme(theme),
         Message::Error(error) => nonempty("text", &error.text),
     }
@@ -272,6 +291,14 @@ fn validate_ack(ack: &Ack) -> Result<(), Reason> {
 fn validate_alert(alert: &Alert) -> Result<(), Reason> {
     nonempty("title", &alert.title)?;
     nonempty("text", &alert.text)
+}
+
+fn validate_config(config: &Config) -> Result<(), Reason> {
+    for tile in &config.tiles {
+        nonempty("entity_id", &tile.entity_id)?;
+        nonempty("label", &tile.label)?;
+    }
+    Ok(())
 }
 
 fn validate_theme(theme: &Theme) -> Result<(), Reason> {

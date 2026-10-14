@@ -1,5 +1,6 @@
 package de.tillmaessen.fernanzeiger
 
+import de.tillmaessen.fernanzeiger.proto.EntityState
 import de.tillmaessen.fernanzeiger.proto.Envelope
 import de.tillmaessen.fernanzeiger.proto.ErrorCode
 import de.tillmaessen.fernanzeiger.proto.Message
@@ -32,6 +33,10 @@ class HubSocket(
     private val backoff: ReconnectBackoff = ReconnectBackoff(),
 ) {
     var onUpdate: ((LinkStatus, Int) -> Unit)? = null
+    var onConfig: ((Message.Config) -> Unit)? = null
+    var onSnapshot: ((List<EntityState>) -> Unit)? = null
+    var onDelta: ((List<EntityState>) -> Unit)? = null
+    var onAck: ((Message.Ack) -> Unit)? = null
 
     var status: LinkStatus = LinkStatus.Disconnected
         private set
@@ -90,6 +95,20 @@ class HubSocket(
     }
 
     fun isIdle(): Boolean = socket == null && client.connectionPool.connectionCount() == 0
+
+    /**
+     * Send a command on the open socket. Call this on the same thread as [post].
+     * Returns false when there is no socket, and the caller should revert.
+     */
+    fun sendCommand(command: Message.Command): Boolean {
+        val current = socket ?: return false
+        val envelope = Envelope(
+            v = PROTOCOL_VERSION,
+            seq = outbound.issue(),
+            message = command,
+        )
+        return current.send(ProtocolJson.toJson(envelope).toString())
+    }
 
     private fun listener(gen: Int): WebSocketListener {
         var settled = false
@@ -161,11 +180,15 @@ class HubSocket(
                         entityIds.clear()
                         message.entities.forEach { entityIds.add(it.id) }
                         publish(LinkStatus.Connected, entityIds.size)
+                        onSnapshot?.invoke(message.entities)
                     }
                     is Message.EntityDelta -> {
                         message.entities.forEach { entityIds.add(it.id) }
                         publish(LinkStatus.Connected, entityIds.size)
+                        onDelta?.invoke(message.entities)
                     }
+                    is Message.Config -> onConfig?.invoke(message)
+                    is Message.Ack -> onAck?.invoke(message)
                     is Message.Error -> if (
                         message.code == ErrorCode.VersionMismatch ||
                         message.code == ErrorCode.InconsistentVersion
