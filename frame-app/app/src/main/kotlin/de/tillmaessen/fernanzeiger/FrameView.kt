@@ -3,6 +3,7 @@ package de.tillmaessen.fernanzeiger
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.view.MotionEvent
 import android.view.View
 
 /** Fullscreen canvas for the wall panel. */
@@ -31,12 +32,23 @@ class FrameView(context: Context) : View(context) {
         painter.draw(canvas, width, height, linkStatus, entityCount)
     }
 
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_UP) {
+            performClick()
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
+    }
+
     private fun refreshDescription() {
         contentDescription = spokenLabel()
         invalidate()
     }
 
     private fun spokenLabel(): String {
-        return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${FrameLabels.entities(entityCount)}"
+        return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${FrameLabels.entities(entityCount)}."
     }
 }

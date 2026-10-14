@@ -1,0 +1,226 @@
+//! Compressed `subscribe_entities` events.
+//!
+//! The first event after a subscribe replaces the catalog. Later events add,
+//! merge, or remove. Only the five protocol domains are published.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+
+/// One Home Assistant entity the frame is allowed to see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HaEntity {
+    pub id: String,
+    pub domain: String,
+    pub name: String,
+    pub state: String,
+}
+
+/// What changed in one Home Assistant event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HaNotice {
+    /// Full catalog, including after reconnect. An empty list clears the frame.
+    Reset(Vec<HaEntity>),
+    /// Upserts and ids that disappeared. The protocol has no removal list.
+    Update {
+        upserts: Vec<HaEntity>,
+        removes: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct Compressed {
+    state: String,
+    attributes: serde_json::Map<String, Value>,
+}
+
+impl Compressed {
+    fn from_full(value: &Value) -> Option<Self> {
+        let object = value.as_object()?;
+        let state = object.get("s").and_then(Value::as_str)?.to_string();
+        let attributes = match object.get("a") {
+            Some(Value::Object(attributes)) => attributes.clone(),
+            _ => serde_json::Map::new(),
+        };
+        Some(Self { state, attributes })
+    }
+
+    fn apply_change(&mut self, value: &Value) {
+        let Some(object) = value.as_object() else {
+            return;
+        };
+        if let Some(removed) = object.get("-").and_then(Value::as_array) {
+            for key in removed.iter().filter_map(Value::as_str) {
+                if let Some(name) = key.strip_prefix("a.") {
+                    self.attributes.remove(name);
+                }
+            }
+        }
+        let Some(added) = object.get("+").and_then(Value::as_object) else {
+            return;
+        };
+        if let Some(state) = added.get("s").and_then(Value::as_str) {
+            self.state = state.to_string();
+        }
+        if let Some(Value::Object(attributes)) = added.get("a") {
+            for (key, value) in attributes {
+                self.attributes.insert(key.clone(), value.clone());
+            }
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Book {
+    by_id: BTreeMap<String, Compressed>,
+}
+
+impl Book {
+    /// `first` replaces the book before the event is applied.
+    pub(crate) fn apply_event(&mut self, event: &Value, first: bool) -> HaNotice {
+        if first {
+            self.by_id.clear();
+        }
+        let visible_before = self.visible_ids();
+        let mut touched = Vec::new();
+        if let Some(additions) = event.get("a").and_then(Value::as_object) {
+            for (id, value) in additions {
+                if let Some(entity) = Compressed::from_full(value) {
+                    self.by_id.insert(id.clone(), entity);
+                    touched.push(id.clone());
+                }
+            }
+        }
+        if let Some(changes) = event.get("c").and_then(Value::as_object) {
+            for (id, value) in changes {
+                if let Some(entity) = self.by_id.get_mut(id) {
+                    entity.apply_change(value);
+                    touched.push(id.clone());
+                }
+            }
+        }
+        let mut removes = Vec::new();
+        if let Some(removed) = event.get("r").and_then(Value::as_array) {
+            for id in removed.iter().filter_map(Value::as_str) {
+                if self.by_id.remove(id).is_some() && visible_before.contains(id) {
+                    removes.push(id.to_string());
+                }
+            }
+        }
+        if first {
+            return HaNotice::Reset(self.project());
+        }
+        let upserts = touched
+            .into_iter()
+            .filter_map(|id| self.project_one(&id))
+            .collect();
+        HaNotice::Update { upserts, removes }
+    }
+
+    pub(crate) fn project(&self) -> Vec<HaEntity> {
+        self.by_id
+            .iter()
+            .filter_map(|(id, entity)| project(id, entity))
+            .collect()
+    }
+
+    fn project_one(&self, id: &str) -> Option<HaEntity> {
+        project(id, self.by_id.get(id)?)
+    }
+
+    fn visible_ids(&self) -> BTreeSet<String> {
+        self.project().into_iter().map(|entity| entity.id).collect()
+    }
+}
+
+fn project(id: &str, entity: &Compressed) -> Option<HaEntity> {
+    let (domain, _) = id.split_once('.')?;
+    if !is_panel_domain(domain) {
+        return None;
+    }
+    let name = entity
+        .attributes
+        .get("friendly_name")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    Some(HaEntity {
+        id: id.to_string(),
+        domain: domain.to_string(),
+        name,
+        state: entity.state.clone(),
+    })
+}
+
+fn is_panel_domain(domain: &str) -> bool {
+    matches!(
+        domain,
+        "light" | "switch" | "sensor" | "binary_sensor" | "climate"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn kitchen_on() -> Value {
+        json!({
+            "a": {
+                "light.kitchen": {
+                    "s": "on",
+                    "a": { "friendly_name": "Kitchen" }
+                },
+                "person.till": { "s": "home", "a": { "friendly_name": "Till" } }
+            }
+        })
+    }
+
+    #[test]
+    fn the_first_event_is_a_reset_and_skips_other_domains() {
+        let mut book = Book::default();
+        book.apply_event(&kitchen_on(), true);
+        let again = book.apply_event(&kitchen_on(), true);
+        let HaNotice::Reset(entities) = again else {
+            panic!("first event is a reset");
+        };
+        assert_eq!(entities.len(), 1);
+        assert_eq!(entities[0].id, "light.kitchen");
+        assert_eq!(entities[0].domain, "light");
+        assert_eq!(entities[0].name, "Kitchen");
+        assert_eq!(entities[0].state, "on");
+    }
+
+    #[test]
+    fn a_change_merges_state_and_a_removal_drops_the_id() {
+        let mut book = Book::default();
+        book.apply_event(&kitchen_on(), true);
+        let changed = book.apply_event(
+            &json!({
+                "c": {
+                    "light.kitchen": {
+                        "+": { "s": "off", "a": { "brightness": 10 } },
+                        "-": ["a.friendly_name"]
+                    }
+                }
+            }),
+            false,
+        );
+        let HaNotice::Update { upserts, removes } = changed else {
+            panic!("later event is an update");
+        };
+        assert!(removes.is_empty());
+        assert_eq!(upserts.len(), 1);
+        assert_eq!(upserts[0].state, "off");
+        assert_eq!(upserts[0].name, "light.kitchen");
+
+        let removed = book.apply_event(&json!({ "r": ["light.kitchen", "person.till"] }), false);
+        let HaNotice::Update { upserts, removes } = removed else {
+            panic!("removal is an update");
+        };
+        assert!(upserts.is_empty());
+        assert_eq!(removes, vec!["light.kitchen".to_string()]);
+        assert!(book.project().is_empty());
+    }
+}

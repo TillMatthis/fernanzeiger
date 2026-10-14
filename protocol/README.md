@@ -47,7 +47,9 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 
 An entity is `{ "id", "kind", "name", "state" }`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `21.5`). `layout` is `{ "id" }` until a real layout document exists. The id lets the frame tell this placeholder from a later layout.
 
-`call_service` is the only command. `service` is a name such as `light.turn_on`. The frame shows the optimistic result immediately and waits for `ack` with the same `request_id`.
+`call_service` is the only command. `service` is `domain.service`, such as `light.turn_on`. The hub splits on the first dot and calls that Home Assistant service with `data` as `service_data`. `ack.ok` is true when Home Assistant accepts the call, and `error` is omitted. Otherwise `error` is `invalid_service`, `home_assistant_not_configured`, `home_assistant_unavailable`, `home_assistant_timeout`, or the Home Assistant error text. The frame shows the optimistic result immediately and waits for `ack` with the same `request_id`.
+
+`entity_delta` lists entities that changed. It cannot remove an id, so a removed entity is delivered as a new `snapshot`. Domains outside the five entity kinds are not sent.
 
 ## Version mismatch
 

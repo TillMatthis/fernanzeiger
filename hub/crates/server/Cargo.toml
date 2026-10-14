@@ -15,8 +15,10 @@ path = "src/main.rs"
 
 [dependencies]
 fernanzeiger-core = { path = "../core" }
+fernanzeiger-ha = { path = "../ha" }
 fernanzeiger-proto = { path = "../proto" }
 axum = { workspace = true, features = ["ws"] }
+mdns-sd = "0.13"
 futures-util = "0.3"
 hyper-util.workspace = true
 serde_json.workspace = true

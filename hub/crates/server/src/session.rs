@@ -1,19 +1,25 @@
 //! One task per connected frame.
 //!
 //! The reader never waits on the outbound queue. A full queue drops the
-//! session instead of deadlocking against the writer.
+//! session instead of deadlocking against the writer. `call_service` is
+//! awaited in this task; the Home Assistant timeout is shorter than the
+//! frame's ping interval.
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
-    accept_inbound, Accept, Ack, Decoded, Envelope, ErrorBody, ErrorCode, Layout, Message as Proto,
-    SeqGate, Snapshot, PROTOCOL_VERSION, SEQ_GAP_TEXT,
+    accept_inbound, Accept, Ack, Command, Decoded, Envelope, ErrorBody, ErrorCode,
+    Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::mpsc;
+use serde_json::json;
+use tokio::sync::{broadcast, mpsc};
+
+use crate::catalog::{Catalog, CatalogEvent};
 
 /// Outbound texts waiting on a slow frame. Pings share this bound.
 pub(crate) const OUTBOUND_QUEUE: usize = 16;
@@ -30,6 +36,12 @@ enum Outbound {
 enum Step {
     Continue,
     Stop,
+}
+
+enum Action {
+    Continue,
+    Stop,
+    Call(Command),
 }
 
 struct FrameCount(Arc<AtomicUsize>);
@@ -51,69 +63,118 @@ struct Session {
     tx: mpsc::Sender<Outbound>,
     inbound: SeqGate,
     outbound: SeqGate,
+    catalog: Catalog,
+    ha: Option<HaHandle>,
+    ready: bool,
+    seen: u64,
 }
 
 impl Session {
-    fn on_text(&mut self, text: &str) -> Step {
+    fn on_text(&mut self, text: &str) -> Action {
         match accept_inbound(text, self.outbound.peek()) {
             Accept::Reject(envelope) => self.reject(envelope),
             Accept::Message(decoded) => {
                 if !self.inbound.observe(decoded.seq) {
-                    return self.fail(ErrorCode::SeqGap, SEQ_GAP_TEXT, None);
+                    return self.fail(ErrorCode::SeqGap, SEQ_GAP_TEXT);
                 }
                 self.reply(decoded.message)
             }
         }
     }
 
-    fn reject(&mut self, envelope: Envelope) -> Step {
+    fn reject(&mut self, envelope: Envelope) -> Action {
         let fatal = closes(&envelope);
         let _ = self.outbound.issue();
         if !self.send_envelope(&envelope) {
-            return Step::Stop;
+            return Action::Stop;
         }
         if fatal {
             self.close_after_error()
         } else {
-            Step::Continue
+            Action::Continue
         }
     }
 
-    fn reply(&mut self, message: Proto) -> Step {
-        let response = match message {
-            Proto::Hello(_) => Proto::Snapshot(Snapshot {
-                entities: Vec::new(),
-                layout: Layout {
-                    id: "default".to_string(),
-                },
-            }),
-            Proto::Command(command) => Proto::Ack(Ack {
-                request_id: command.request_id,
+    fn reply(&mut self, message: Proto) -> Action {
+        match message {
+            Proto::Hello(_) => {
+                let (generation, snapshot) = self.catalog.snapshot_parts();
+                self.seen = generation;
+                self.ready = true;
+                step_action(self.send_message(Proto::Snapshot(snapshot)))
+            }
+            Proto::Command(command) => Action::Call(command),
+            _ => Action::Continue,
+        }
+    }
+
+    fn on_catalog(&mut self, event: CatalogEvent) -> Step {
+        if !self.ready || event.generation() <= self.seen {
+            return Step::Continue;
+        }
+        if let CatalogEvent::Delta {
+            generation,
+            entities,
+        } = &event
+        {
+            if *generation == self.catalog.generation() {
+                self.seen = *generation;
+                return self
+                    .send_message(Proto::EntityDelta(Catalog::delta_message(entities.clone())));
+            }
+        }
+        self.send_current_snapshot()
+    }
+
+    fn on_lagged(&mut self) -> Step {
+        if !self.ready {
+            return Step::Continue;
+        }
+        self.send_current_snapshot()
+    }
+
+    fn send_current_snapshot(&mut self) -> Step {
+        let (generation, snapshot) = self.catalog.snapshot_parts();
+        if generation <= self.seen {
+            return Step::Continue;
+        }
+        self.seen = generation;
+        self.send_message(Proto::Snapshot(snapshot))
+    }
+
+    async fn call(&mut self, command: Command) -> Step {
+        let request_id = command.request_id.clone();
+        let ack = match prepare_call(&command) {
+            Err(error) => Ack {
+                request_id,
                 ok: false,
-                error: Some("not_implemented".to_string()),
-            }),
-            _ => return Step::Continue,
+                error: Some(error),
+            },
+            Ok((domain, service, data)) => {
+                let result = match &self.ha {
+                    None => Err(NOT_CONFIGURED.to_string()),
+                    Some(ha) => {
+                        ha.call_service(domain, service, &command.entity_id, data)
+                            .await
+                    }
+                };
+                Ack {
+                    request_id,
+                    ok: result.is_ok(),
+                    error: result.err(),
+                }
+            }
         };
-        let envelope = Decoded {
-            v: PROTOCOL_VERSION,
-            seq: self.outbound.issue(),
-            message: response,
-        }
-        .to_envelope();
-        if self.send_envelope(&envelope) {
-            Step::Continue
-        } else {
-            Step::Stop
-        }
+        self.send_message(Proto::Ack(ack))
     }
 
-    fn fail(&mut self, code: ErrorCode, text: &str, peer_v: Option<u32>) -> Step {
+    fn fail(&mut self, code: ErrorCode, text: &str) -> Action {
         let envelope = Decoded::error(
             self.outbound.issue(),
             ErrorBody {
                 code,
                 text: text.to_string(),
-                peer_v,
+                peer_v: None,
             },
         )
         .to_envelope();
@@ -121,9 +182,23 @@ impl Session {
         self.close_after_error()
     }
 
-    fn close_after_error(&self) -> Step {
+    fn close_after_error(&self) -> Action {
         let _ = self.tx.try_send(Outbound::Close);
-        Step::Stop
+        Action::Stop
+    }
+
+    fn send_message(&mut self, message: Proto) -> Step {
+        let envelope = Decoded {
+            v: PROTOCOL_VERSION,
+            seq: self.outbound.issue(),
+            message,
+        }
+        .to_envelope();
+        if self.send_envelope(&envelope) {
+            Step::Continue
+        } else {
+            Step::Stop
+        }
     }
 
     fn send_envelope(&self, envelope: &Envelope) -> bool {
@@ -140,6 +215,23 @@ impl Session {
     }
 }
 
+fn prepare_call(command: &Command) -> Result<(&str, &str, serde_json::Value), String> {
+    let (domain, service) = command
+        .service
+        .split_once('.')
+        .filter(|(domain, service)| !domain.is_empty() && !service.is_empty())
+        .ok_or_else(|| INVALID_SERVICE.to_string())?;
+    if !(command.data.is_null() || command.data.is_object()) {
+        return Err(INVALID_SERVICE.to_string());
+    }
+    let data = if command.data.is_object() {
+        command.data.clone()
+    } else {
+        json!({})
+    };
+    Ok((domain, service, data))
+}
+
 fn closes(envelope: &Envelope) -> bool {
     envelope
         .body
@@ -149,7 +241,19 @@ fn closes(envelope: &Envelope) -> bool {
         .is_some_and(ErrorCode::closes_session)
 }
 
-pub(crate) async fn run(socket: WebSocket, frames: Arc<AtomicUsize>) {
+fn step_action(step: Step) -> Action {
+    match step {
+        Step::Continue => Action::Continue,
+        Step::Stop => Action::Stop,
+    }
+}
+
+pub(crate) async fn run(
+    socket: WebSocket,
+    frames: Arc<AtomicUsize>,
+    catalog: Catalog,
+    ha: Option<HaHandle>,
+) {
     let _count = FrameCount::new(frames);
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::channel(OUTBOUND_QUEUE);
@@ -173,20 +277,43 @@ pub(crate) async fn run(socket: WebSocket, frames: Arc<AtomicUsize>) {
         }
     });
 
+    let mut notices = catalog.subscribe();
     let mut session = Session {
         tx,
         inbound: SeqGate::new(),
         outbound: SeqGate::new(),
+        catalog,
+        ha,
+        ready: false,
+        seen: 0,
     };
-    while let Some(incoming) = stream.next().await {
-        let step = match incoming {
-            Ok(Message::Text(text)) => session.on_text(&text),
-            Ok(Message::Ping(payload)) => session.pong(payload),
-            Ok(Message::Close(_)) | Err(_) => Step::Stop,
-            Ok(Message::Binary(_) | Message::Pong(_)) => Step::Continue,
-        };
-        if step == Step::Stop {
-            break;
+    loop {
+        tokio::select! {
+            incoming = stream.next() => {
+                let step = match incoming {
+                    Some(Ok(Message::Text(text))) => match session.on_text(&text) {
+                        Action::Call(command) => session.call(command).await,
+                        Action::Continue => Step::Continue,
+                        Action::Stop => Step::Stop,
+                    },
+                    Some(Ok(Message::Ping(payload))) => session.pong(payload),
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => Step::Stop,
+                    Some(Ok(Message::Binary(_) | Message::Pong(_))) => Step::Continue,
+                };
+                if step == Step::Stop {
+                    break;
+                }
+            }
+            event = notices.recv() => {
+                let step = match event {
+                    Ok(event) => session.on_catalog(event),
+                    Err(broadcast::error::RecvError::Lagged(_)) => session.on_lagged(),
+                    Err(broadcast::error::RecvError::Closed) => Step::Continue,
+                };
+                if step == Step::Stop {
+                    break;
+                }
+            }
         }
     }
     drop(session);

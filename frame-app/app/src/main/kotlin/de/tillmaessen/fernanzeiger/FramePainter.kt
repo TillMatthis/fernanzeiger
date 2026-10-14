@@ -19,7 +19,13 @@ internal class FramePainter(view: View) {
         textSize = sp(view, 22f)
     }
 
-    fun draw(canvas: Canvas, width: Int, height: Int, status: LinkStatus, entityCount: Int) {
+    fun draw(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        status: LinkStatus,
+        entityCount: Int,
+    ) {
         canvas.drawColor(Color.BLACK)
         val cx = width / 2f
         val cy = height / 2f

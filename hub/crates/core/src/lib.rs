@@ -38,6 +38,18 @@ impl EntityKind {
             Self::Climate => "climate",
         }
     }
+
+    /// Home Assistant domain, which is the entity id before the first dot.
+    pub fn from_domain(domain: &str) -> Option<Self> {
+        match domain {
+            "light" => Some(Self::Light),
+            "switch" => Some(Self::Switch),
+            "sensor" => Some(Self::Sensor),
+            "binary_sensor" => Some(Self::BinarySensor),
+            "climate" => Some(Self::Climate),
+            _ => None,
+        }
+    }
 }
 
 /// One device the hub currently knows about.
@@ -77,6 +89,18 @@ impl EntityStore {
     pub fn is_empty(&self) -> bool {
         self.entities.is_empty()
     }
+
+    pub fn remove(&mut self, id: &EntityId) -> Option<Entity> {
+        self.entities.remove(id)
+    }
+
+    pub fn clear(&mut self) {
+        self.entities.clear();
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Entity> {
+        self.entities.values()
+    }
 }
 
 #[cfg(test)]
@@ -106,5 +130,17 @@ mod tests {
             Some("on")
         );
         assert_eq!(store.get(&EntityId::new("missing")), None);
+        assert!(store.remove(&id).is_some());
+        assert!(store.is_empty());
+    }
+
+    #[test]
+    fn only_panel_domains_are_kept() {
+        assert_eq!(EntityKind::from_domain("light"), Some(EntityKind::Light));
+        assert_eq!(
+            EntityKind::from_domain("binary_sensor"),
+            Some(EntityKind::BinarySensor)
+        );
+        assert_eq!(EntityKind::from_domain("person"), None);
     }
 }

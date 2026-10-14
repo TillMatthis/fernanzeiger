@@ -8,7 +8,7 @@ The frame dials the hub. The hub does not connect to the panel. There is no logi
 
 | Path | What it is |
 | --- | --- |
-| `hub/` | Rust workspace. `core` holds entities, `proto` the JSON envelope, `ha` a Home Assistant client placeholder, `server` the axum binary. |
+| `hub/` | Rust workspace. `core` holds entities, `proto` the JSON envelope, `ha` the Home Assistant WebSocket client, `server` the axum binary. |
 | `frame-app/` | Android app, minSdk 23. A fullscreen canvas shows the link state and entity count. OkHttp is the only network library. |
 | `protocol/` | Version 1 messages: the README, a JSON Schema, and golden fixtures. |
 | `deploy/` | Hub image and Compose file. Host networking is there for mDNS. |
@@ -23,7 +23,9 @@ cd hub
 cargo run -p fernanzeiger-server
 ```
 
-The process listens on `0.0.0.0:8787` (`FERNANZEIGER_BIND` overrides it). `GET /health` returns JSON, including `frames` (connected panels). `GET /frame` is the panel WebSocket. `/api`, `/mcp`, and mDNS are not implemented yet.
+The process listens on `0.0.0.0:8787` (`FERNANZEIGER_BIND` overrides it) and advertises `_fernanzeiger._tcp` on that port. `GET /health` returns JSON, including `frames` (connected panels) and `entities`. `GET /frame` is the panel WebSocket. `/api` and `/mcp` are not implemented yet.
+
+`FERNANZEIGER_HA_URL` is the Home Assistant base URL (`http://192.168.178.10:8123` or an already-websocket `ws://` URL). `FERNANZEIGER_HA_TOKEN` is a long-lived access token. If either is unset, the hub still runs and `hello` gets an empty snapshot.
 
 ```bash
 cargo fmt --check
@@ -35,14 +37,14 @@ cargo test --workspace --locked
 
 JDK 21 runs Gradle. The app bytecode targets Java 17 so the DEX still runs on Android 6. Set `ANDROID_HOME` to an SDK with platform 35 and build-tools 34.0.0.
 
-The frame dials `ws://10.0.0.1:8787/frame` (`HubSettings`). That constant is the stand-in until mDNS. Cleartext `ws://` is allowed because the hub is a LAN address; targetSdk 35 blocks it otherwise.
+The frame discovers `_fernanzeiger._tcp` with `NsdManager` and dials `ws://<hub>:8787/frame`. A long-press on the panel saves a manual URL (for example `ws://192.168.178.20:8787/frame`) which overrides discovery. Cleartext `ws://` is allowed because the hub is a LAN address; targetSdk 35 blocks it otherwise.
 
 ```bash
 cd frame-app
 ./gradlew lint testDebugUnitTest assembleDebug
 ```
 
-The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The target panel is 1280×800, landscape, 32-bit ARM.
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The target panel is 1280×800, landscape, 32-bit ARM. The launch activity is `de.tillmaessen.fernanzeiger.FrameActivity`.
 
 ## Deploy
 
@@ -50,7 +52,7 @@ The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The target panel i
 docker compose -f deploy/compose.yaml up --build
 ```
 
-`network_mode: host` lets a later mDNS advertisement reach the LAN. Port publishing does nothing in that mode.
+`network_mode: host` lets the mDNS advertisement reach the LAN. Port publishing does nothing in that mode. Set `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` in the Compose environment when Home Assistant is on the LAN.
 
 ## CI
 

@@ -4,11 +4,10 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * Where this build dials. mDNS replaces [HUB_URL]. The address is a LAN
- * literal on purpose: discovery is not in this build.
+ * Frame identity and the OkHttp client. The hub URL comes from mDNS
+ * (`_fernanzeiger._tcp`) or from the manual address saved in [HubPrefs].
  */
 object HubSettings {
-    const val HUB_URL = "ws://10.0.0.1:8787/frame"
     const val FRAME_ID = "frame-1"
     const val APP_VERSION = "0.1.0"
     const val PING_INTERVAL_SECONDS = 20L
