@@ -21,6 +21,9 @@ pub struct EntityState {
     pub kind: EntityKind,
     pub name: String,
     pub state: String,
+    /// Home Assistant brightness, 0–255. Omitted when the device has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -103,10 +106,28 @@ pub enum NightMode {
     Off,
 }
 
+/// What the frame draws for one entity. `light` toggles. `dimmer` also slides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileKind {
+    Light,
+    Dimmer,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tile {
+    pub entity_id: String,
+    pub label: String,
+    pub kind: TileKind,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub night_mode: NightMode,
+    #[serde(default)]
+    pub tiles: Vec<Tile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]

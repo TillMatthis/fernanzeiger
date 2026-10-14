@@ -48,7 +48,19 @@
         "id": { "$ref": "#/$defs/nonEmpty" },
         "kind": { "$ref": "#/$defs/entityKind" },
         "name": { "$ref": "#/$defs/nonEmpty" },
-        "state": { "type": "string" }
+        "state": { "type": "string" },
+        "brightness": { "type": "integer", "minimum": 0, "maximum": 255 }
+      }
+    },
+    "tileKind": { "enum": ["light", "dimmer"] },
+    "tile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id", "label", "kind"],
+      "properties": {
+        "entity_id": { "$ref": "#/$defs/nonEmpty" },
+        "label": { "$ref": "#/$defs/nonEmpty" },
+        "kind": { "$ref": "#/$defs/tileKind" }
       }
     },
     "hello": {
@@ -140,7 +152,8 @@
       "additionalProperties": false,
       "required": ["night_mode"],
       "properties": {
-        "night_mode": { "enum": ["auto", "on", "off"] }
+        "night_mode": { "enum": ["auto", "on", "off"] },
+        "tiles": { "type": "array", "items": { "$ref": "#/$defs/tile" } }
       }
     },
     "theme": {

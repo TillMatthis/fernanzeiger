@@ -54,14 +54,15 @@ impl EntityKind {
 
 /// One device the hub currently knows about.
 ///
-/// `state` is a display string (`on`, `off`, `21.5`). Typed values belong to a
-/// later protocol revision.
+/// `state` is a display string (`on`, `off`, `21.5`). `brightness` is the
+/// optional 0–255 level from Home Assistant, omitted when the device has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entity {
     pub id: EntityId,
     pub kind: EntityKind,
     pub name: String,
     pub state: String,
+    pub brightness: Option<u8>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -113,6 +114,7 @@ mod tests {
             kind: EntityKind::Light,
             name: "Kitchen".to_string(),
             state: state.to_string(),
+            brightness: None,
         }
     }
 

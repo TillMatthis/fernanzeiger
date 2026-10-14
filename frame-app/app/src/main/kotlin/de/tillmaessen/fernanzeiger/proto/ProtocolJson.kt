@@ -151,8 +151,12 @@ object ProtocolJson {
     }
 
     private fun parseConfig(body: JSONObject): Message.Config {
-        body.requireFields(setOf("night_mode"), setOf("night_mode"))
-        return Message.Config(nightMode = NightMode.fromWire(body.requireText("night_mode")))
+        body.requireFields(setOf("night_mode", "tiles"), setOf("night_mode"))
+        body.denyNull("tiles")
+        return Message.Config(
+            nightMode = NightMode.fromWire(body.requireText("night_mode")),
+            tiles = if (body.has("tiles")) body.getJSONArray("tiles").tiles() else emptyList(),
+        )
     }
 
     private fun parseTheme(body: JSONObject): Message.Theme {
@@ -215,6 +219,7 @@ object ProtocolJson {
                 .also { obj -> message.ttlMs?.let { obj.put("ttl_ms", it) } }
             is Message.Config -> JSONObject()
                 .put("night_mode", message.nightMode.wire)
+                .put("tiles", message.tiles.toTileArray())
             is Message.Theme -> JSONObject()
                 .put("id", message.id)
                 .put("background", message.background)
@@ -232,16 +237,57 @@ private fun JSONArray.entities(): List<EntityState> {
     return (0 until length()).map { index ->
         val entity = getJSONObject(index)
         entity.requireFields(
-            setOf("id", "kind", "name", "state"),
+            setOf("id", "kind", "name", "state", "brightness"),
             setOf("id", "kind", "name", "state"),
         )
+        entity.denyNull("brightness")
         EntityState(
             id = entity.requireText("id"),
             kind = EntityKind.fromWire(entity.requireText("kind")),
             name = entity.requireText("name"),
             state = entity.getString("state"),
+            brightness = entity.optionalBrightness(),
         )
     }
+}
+
+private fun JSONArray.tiles(): List<Tile> {
+    return (0 until length()).map { index ->
+        val tile = getJSONObject(index)
+        tile.requireFields(
+            setOf("entity_id", "label", "kind"),
+            setOf("entity_id", "label", "kind"),
+        )
+        Tile(
+            entityId = tile.requireText("entity_id"),
+            label = tile.requireText("label"),
+            kind = TileKind.fromWire(tile.requireText("kind")),
+        )
+    }
+}
+
+private fun List<Tile>.toTileArray(): JSONArray {
+    val array = JSONArray()
+    for (tile in this) {
+        array.put(
+            JSONObject()
+                .put("entity_id", tile.entityId)
+                .put("label", tile.label)
+                .put("kind", tile.kind.wire),
+        )
+    }
+    return array
+}
+
+private fun JSONObject.optionalBrightness(): Int? {
+    if (!has("brightness")) {
+        return null
+    }
+    val value = requireInt("brightness")
+    if (value !in 0..255) {
+        throw ProtocolException("brightness is out of range")
+    }
+    return value
 }
 
 private fun List<EntityState>.toJsonArray(): JSONArray {
@@ -252,7 +298,8 @@ private fun List<EntityState>.toJsonArray(): JSONArray {
                 .put("id", entity.id)
                 .put("kind", entity.kind.wire)
                 .put("name", entity.name)
-                .put("state", entity.state),
+                .put("state", entity.state)
+                .also { obj -> entity.brightness?.let { obj.put("brightness", it) } },
         )
     }
     return array

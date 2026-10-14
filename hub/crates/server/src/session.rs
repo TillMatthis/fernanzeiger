@@ -12,7 +12,7 @@ use std::sync::Arc;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
-    accept_inbound, Accept, Ack, Command, Decoded, Envelope, ErrorBody, ErrorCode,
+    accept_inbound, Accept, Ack, Command, Config, Decoded, Envelope, ErrorBody, ErrorCode,
     Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -65,6 +65,7 @@ struct Session {
     outbound: SeqGate,
     catalog: Catalog,
     ha: Option<HaHandle>,
+    layout: Config,
     ready: bool,
     seen: u64,
 }
@@ -101,7 +102,10 @@ impl Session {
                 let (generation, snapshot) = self.catalog.snapshot_parts();
                 self.seen = generation;
                 self.ready = true;
-                step_action(self.send_message(Proto::Snapshot(snapshot)))
+                if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
+                    return Action::Stop;
+                }
+                step_action(self.send_message(Proto::Config(self.layout.clone())))
             }
             Proto::Command(command) => Action::Call(command),
             _ => Action::Continue,
@@ -253,6 +257,7 @@ pub(crate) async fn run(
     frames: Arc<AtomicUsize>,
     catalog: Catalog,
     ha: Option<HaHandle>,
+    layout: Config,
 ) {
     let _count = FrameCount::new(frames);
     let (mut sink, mut stream) = socket.split();
@@ -284,6 +289,7 @@ pub(crate) async fn run(
         outbound: SeqGate::new(),
         catalog,
         ha,
+        layout,
         ready: false,
         seen: 0,
     };

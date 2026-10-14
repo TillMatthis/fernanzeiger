@@ -39,15 +39,33 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `entity_delta` | hub → frame | `entities` that changed since the last snapshot or delta. |
 | `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. `ack.json` is the failure shape. `ack_ok.json` is the success shape. |
 | `alert` | hub → frame | `level` (`info`, `nudge`, `urgent`), `title`, `text`, optional `ttl_ms`. Omitted ttl means the frame's default. `0` means until dismissed. |
-| `config` | hub → frame | Placeholder. `night_mode`: `auto`, `on`, or `off`. |
+| `config` | hub → frame | `night_mode`: `auto`, `on`, or `off`. Optional `tiles`: the panel layout. |
 | `theme` | hub → frame | Placeholder. `id` plus `#rrggbb` `background`, `foreground`, and `accent`. |
 | `error` | hub → frame | Protocol failure. Not an `ack`. `code`, `text`, optional `peer_v`. |
 
-`config` and `theme` are separate so a theme can change without a config change. Both are placeholders: the frame does not apply them yet.
+`config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.
 
-An entity is `{ "id", "kind", "name", "state" }`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `21.5`). `layout` is `{ "id" }` until a real layout document exists. The id lets the frame tell this placeholder from a later layout.
+An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `21.5`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The tile list lives on `config`, not on `layout`.
 
-`call_service` is the only command. `service` is `domain.service`, such as `light.turn_on`. The hub splits on the first dot and calls that Home Assistant service with `data` as `service_data`. `ack.ok` is true when Home Assistant accepts the call, and `error` is omitted. Otherwise `error` is `invalid_service`, `home_assistant_not_configured`, `home_assistant_unavailable`, `home_assistant_timeout`, or the Home Assistant error text. The frame shows the optimistic result immediately and waits for `ack` with the same `request_id`.
+`call_service` is the only command. `service` is `domain.service`, such as `light.turn_on`. The hub splits on the first dot and calls that Home Assistant service with `data` as `service_data`. `ack.ok` is true when Home Assistant accepts the call, and `error` is omitted. Otherwise `error` is `invalid_service`, `home_assistant_not_configured`, `home_assistant_unavailable`, `home_assistant_timeout`, or the Home Assistant error text. The frame shows the optimistic result immediately. An error `ack` with the same `request_id` rolls it back. A success `ack` leaves it in place until `entity_delta` or `snapshot` replaces that entity.
+
+### Tiles
+
+`config.tiles` is the ordered list the frame draws. Each tile is `{ "entity_id", "label", "kind" }`. `kind` is `light` (tap to toggle) or `dimmer` (tap to toggle, slider sets `brightness` 0–255). `label` is the title on the canvas. `entity_id` matches a Home Assistant entity. Duplicate ids are ignored after the first. An omitted `tiles` field means an empty list.
+
+The hub reads that object from a JSON file, not from Home Assistant. The file is the `config` body, without the envelope:
+
+```json
+{
+  "night_mode": "auto",
+  "tiles": [
+    { "entity_id": "light.kitchen", "label": "Kitchen", "kind": "light" },
+    { "entity_id": "light.dining", "label": "Dining", "kind": "dimmer" }
+  ]
+}
+```
+
+`FERNANZEIGER_LAYOUT` is the path. If it is unset or the file cannot be read, the hub sends `night_mode` `auto` and no tiles. A valid `hello` is answered with `snapshot`, then `config`. The example file is `hub/fernanzeiger.layout.json`.
 
 `entity_delta` lists entities that changed. It cannot remove an id, so a removed entity is delivered as a new `snapshot`. Domains outside the five entity kinds are not sent.
 

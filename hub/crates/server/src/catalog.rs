@@ -165,6 +165,7 @@ fn to_core(entity: HaEntity) -> Option<Entity> {
         kind: EntityKind::from_domain(&entity.domain)?,
         name: entity.name,
         state: entity.state,
+        brightness: entity.brightness,
     })
 }
 
@@ -180,6 +181,7 @@ fn to_wire(entity: &Entity) -> EntityState {
         },
         name: entity.name.clone(),
         state: entity.state.clone(),
+        brightness: entity.brightness,
     }
 }
 
@@ -193,6 +195,7 @@ mod tests {
             domain: "light".to_string(),
             name: "Lamp".to_string(),
             state: state.to_string(),
+            brightness: None,
         }
     }
 
@@ -208,6 +211,7 @@ mod tests {
                 domain: "person".to_string(),
                 name: "Till".to_string(),
                 state: "home".to_string(),
+                brightness: None,
             },
         ]));
         assert!(matches!(

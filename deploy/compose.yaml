@@ -14,3 +14,4 @@ services:
       FERNANZEIGER_BIND: "0.0.0.0:8787"
       # FERNANZEIGER_HA_URL: "http://192.168.178.10:8123"
       # FERNANZEIGER_HA_TOKEN: ""
+      # FERNANZEIGER_LAYOUT: "/etc/fernanzeiger/layout.json"

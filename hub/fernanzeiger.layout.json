@@ -1,0 +1,15 @@
+{
+  "night_mode": "auto",
+  "tiles": [
+    {
+      "entity_id": "light.kitchen",
+      "label": "Kitchen",
+      "kind": "light"
+    },
+    {
+      "entity_id": "light.dining",
+      "label": "Dining",
+      "kind": "dimmer"
+    }
+  ]
+}
