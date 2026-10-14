@@ -1,5 +1,5 @@
 # Hub image.
-# network_mode: host is required so a later mDNS advertisement can multicast
+# network_mode: host is required so the mDNS advertisement can multicast
 # on the LAN. Published ports are ignored in this mode. The process listens
 # on FERNANZEIGER_BIND.
 
@@ -12,3 +12,5 @@ services:
     restart: unless-stopped
     environment:
       FERNANZEIGER_BIND: "0.0.0.0:8787"
+      # FERNANZEIGER_HA_URL: "http://192.168.178.10:8123"
+      # FERNANZEIGER_HA_TOKEN: ""

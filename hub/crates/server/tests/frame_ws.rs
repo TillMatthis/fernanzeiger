@@ -97,7 +97,7 @@ async fn expect_close(socket: &mut FrameSocket) {
 }
 
 #[tokio::test]
-async fn hello_gets_an_empty_snapshot_and_command_is_not_implemented() {
+async fn hello_gets_an_empty_snapshot_when_home_assistant_is_not_configured() {
     let addr = spawn_hub().await;
     assert_eq!(health(addr).await["frames"], 0);
 
@@ -117,7 +117,7 @@ async fn hello_gets_an_empty_snapshot_and_command_is_not_implemented() {
     assert_eq!(ack["seq"], 2);
     assert_eq!(ack["body"]["request_id"], "req-9");
     assert_eq!(ack["body"]["ok"], false);
-    assert_eq!(ack["body"]["error"], "not_implemented");
+    assert_eq!(ack["body"]["error"], "home_assistant_not_configured");
 
     socket.close(None).await.unwrap();
     timeout(WAIT, async {
@@ -198,4 +198,34 @@ async fn a_malformed_message_does_not_close_the_socket() {
     let snapshot = next_text(&mut socket).await;
     assert_eq!(snapshot["t"], "snapshot");
     assert_eq!(snapshot["seq"], 2);
+}
+
+#[tokio::test]
+async fn a_service_without_a_domain_is_rejected() {
+    let addr = spawn_hub().await;
+    let mut socket = connect(addr).await;
+    socket.send(Message::Text(hello(1))).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    socket
+        .send(Message::Text(
+            json!({
+                "t": "command",
+                "v": 1,
+                "seq": 2,
+                "body": {
+                    "request_id": "req-bad",
+                    "name": "call_service",
+                    "entity_id": "light.kitchen",
+                    "service": "turn_on",
+                    "data": {}
+                }
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    let ack = next_text(&mut socket).await;
+    assert_eq!(ack["body"]["ok"], false);
+    assert_eq!(ack["body"]["error"], "invalid_service");
+    assert_eq!(ack["body"]["request_id"], "req-bad");
 }

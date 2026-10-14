@@ -1,10 +1,12 @@
 //! HTTP entrypoint for the hub.
 //!
-//! `/frame` is the panel WebSocket. `/api`, MCP, and mDNS are later.
-//! mDNS advertisement needs host networking.
+//! `/frame` is the panel WebSocket. The process also advertises
+//! `_fernanzeiger._tcp` when it is started from `main`. `/api` and MCP are later.
 
 #![forbid(unsafe_code)]
 
+mod catalog;
+mod mdns;
 mod session;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,7 +17,6 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use fernanzeiger_core::EntityStore;
 use fernanzeiger_proto::{accept_inbound, Accept, PROTOCOL_VERSION};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
@@ -23,10 +24,36 @@ use tokio::net::TcpListener;
 // Keep the hyper-util pin (see the workspace manifest) in the crate graph.
 use hyper_util as _;
 
+pub use fernanzeiger_ha::HaConfig;
+pub use mdns::advertise;
+
 #[derive(Clone)]
 pub struct AppState {
-    pub entities: EntityStore,
+    catalog: catalog::Catalog,
     frames: Arc<AtomicUsize>,
+    ha: Option<fernanzeiger_ha::HaHandle>,
+}
+
+impl AppState {
+    /// Hub with an empty snapshot and `home_assistant_not_configured` acks.
+    pub fn standalone() -> Self {
+        Self {
+            catalog: catalog::Catalog::new(),
+            frames: Arc::new(AtomicUsize::new(0)),
+            ha: None,
+        }
+    }
+
+    /// Spawn the Home Assistant client and feed its entities into the catalog.
+    ///
+    /// The handle is installed before the router clones this state.
+    pub fn with_home_assistant(config: HaConfig) -> Self {
+        let mut state = Self::standalone();
+        let client = fernanzeiger_ha::HaClient::spawn(config);
+        state.ha = Some(client.handle());
+        state.catalog.follow(client);
+        state
+    }
 }
 
 /// Classify one inbound frame message.
@@ -38,23 +65,31 @@ pub fn accept_frame_message(raw: &str, outbound_seq: u64) -> Accept {
 }
 
 pub fn app() -> Router {
+    router(AppState::standalone())
+}
+
+pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/frame", get(frame_socket))
-        .with_state(AppState {
-            entities: EntityStore::new(),
-            frames: Arc::new(AtomicUsize::new(0)),
-        })
+        .with_state(state)
 }
 
-/// Serve `app()` on an already-bound listener.
+/// Serve a standalone hub on an already-bound listener.
 pub async fn serve_on(listener: TcpListener) -> std::io::Result<()> {
     axum::serve(listener, app()).await
 }
 
+/// Serve `state` on an already-bound listener.
+pub async fn serve_with(listener: TcpListener, state: AppState) -> std::io::Result<()> {
+    axum::serve(listener, router(state)).await
+}
+
 async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
     let frames = Arc::clone(&state.frames);
-    ws.on_upgrade(move |socket| session::run(socket, frames))
+    let catalog = state.catalog.clone();
+    let ha = state.ha.clone();
+    ws.on_upgrade(move |socket| session::run(socket, frames, catalog, ha))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -62,7 +97,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "ok": true,
         "service": "fernanzeiger-hub",
         "protocol": PROTOCOL_VERSION,
-        "entities": state.entities.len(),
+        "entities": state.catalog.len(),
         "frames": state.frames.load(Ordering::Relaxed),
     }))
 }

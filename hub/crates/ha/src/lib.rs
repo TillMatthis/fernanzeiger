@@ -1,67 +1,28 @@
 //! Home Assistant WebSocket client.
 //!
-//! Placeholder only. The real socket will be `tokio-tungstenite` on the tokio
-//! runtime. Do not call a blocking HTTP client from async tasks.
+//! A long-lived access token authenticates the socket. The hub subscribes to
+//! compressed entity state and forwards `call_service`. No socket is opened
+//! until [`HaClient::spawn`]. The access token is never written to a log.
 
 #![forbid(unsafe_code)]
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HaEndpoint {
-    url: String,
-}
+mod backoff;
+mod client;
+mod config;
+mod entities;
 
-impl HaEndpoint {
-    pub fn new(url: impl Into<String>) -> Self {
-        Self { url: url.into() }
-    }
+pub use client::{HaClient, HaHandle};
+pub use config::HaConfig;
+pub use entities::{HaEntity, HaNotice};
 
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-}
+/// `command` ack when `FERNANZEIGER_HA_URL` or `FERNANZEIGER_HA_TOKEN` is unset.
+pub const NOT_CONFIGURED: &str = "home_assistant_not_configured";
+/// `command` ack when the Home Assistant socket is down.
+pub const UNAVAILABLE: &str = "home_assistant_unavailable";
+/// `command` ack when a service call exceeds [`CALL_TIMEOUT`].
+pub const TIMEOUT: &str = "home_assistant_timeout";
+/// `command` ack when `service` is not `domain.name`.
+pub const INVALID_SERVICE: &str = "invalid_service";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Link {
-    /// No socket has been opened.
-    Disconnected,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Client {
-    endpoint: HaEndpoint,
-    link: Link,
-}
-
-impl Client {
-    pub fn new(endpoint: HaEndpoint) -> Self {
-        Self {
-            endpoint,
-            link: Link::Disconnected,
-        }
-    }
-
-    pub fn endpoint(&self) -> &HaEndpoint {
-        &self.endpoint
-    }
-
-    pub fn link(&self) -> Link {
-        self.link
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_client_does_not_connect() {
-        let client = Client::new(HaEndpoint::new(
-            "ws://homeassistant.local:8123/api/websocket",
-        ));
-        assert_eq!(client.link(), Link::Disconnected);
-        assert_eq!(
-            client.endpoint().url(),
-            "ws://homeassistant.local:8123/api/websocket"
-        );
-    }
-}
+/// How long [`HaHandle::call_service`] waits for a result message.
+pub const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);

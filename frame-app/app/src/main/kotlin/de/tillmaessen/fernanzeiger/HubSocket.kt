@@ -22,7 +22,7 @@ import okhttp3.WebSocketListener
  * in the activity.
  */
 class HubSocket(
-    private val url: String = HubSettings.HUB_URL,
+    url: String,
     private val client: OkHttpClient = HubSettings.newClient(),
     private val frameId: String = HubSettings.FRAME_ID,
     private val appVersion: String = HubSettings.APP_VERSION,
@@ -39,12 +39,30 @@ class HubSocket(
     var entityCount: Int = 0
         private set
 
+    private var endpoint = url
+    private val entityIds = linkedSetOf<String>()
     private var generation = 0
     private var socket: WebSocket? = null
     private var userClosed = false
     private var hold = false
     private var inbound = SeqGate()
     private var outbound = SeqGate()
+
+    /** Dial [next]. A socket that is already connected to that URL stays up. */
+    fun retarget(next: String) {
+        val steady = next == endpoint && socket != null && status == LinkStatus.Connected
+        endpoint = next
+        if (steady) {
+            return
+        }
+        connect()
+    }
+
+    /** Discovery has started and no hub URL is known yet. */
+    fun showConnecting() {
+        entityIds.clear()
+        publish(LinkStatus.Connecting, 0)
+    }
 
     fun connect() {
         val previous = socket
@@ -53,10 +71,11 @@ class HubSocket(
         hold = false
         inbound = SeqGate()
         outbound = SeqGate()
+        entityIds.clear()
         socket = null
         previous?.close(NORMAL_CLOSE, null)
         publish(LinkStatus.Connecting, 0)
-        val request = Request.Builder().url(url).build()
+        val request = Request.Builder().url(endpoint).build()
         socket = client.newWebSocket(request, listener(gen))
     }
 
@@ -138,7 +157,15 @@ class HubSocket(
                     return
                 }
                 when (val message = envelope.message) {
-                    is Message.Snapshot -> publish(LinkStatus.Connected, message.entities.size)
+                    is Message.Snapshot -> {
+                        entityIds.clear()
+                        message.entities.forEach { entityIds.add(it.id) }
+                        publish(LinkStatus.Connected, entityIds.size)
+                    }
+                    is Message.EntityDelta -> {
+                        message.entities.forEach { entityIds.add(it.id) }
+                        publish(LinkStatus.Connected, entityIds.size)
+                    }
                     is Message.Error -> if (
                         message.code == ErrorCode.VersionMismatch ||
                         message.code == ErrorCode.InconsistentVersion

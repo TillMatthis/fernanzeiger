@@ -87,6 +87,33 @@ class HubSocketTest {
     }
 
     @Test
+    fun entityDeltaAddsIdsAndARepeatDoesNot() {
+        val inbox = mutableListOf<String>()
+        val sockets = enqueue(inbox)
+        val hub = newHub()
+        hub.connect()
+        val remote = sockets.poll(3, TimeUnit.SECONDS) ?: error("socket did not open")
+        await("onOpen posted") { synchronized(posted) { posted.isNotEmpty() } }
+        drain()
+
+        remote.send(snapshot(seq = 1, count = 1))
+        await("snapshot posted") { synchronized(posted) { posted.isNotEmpty() } }
+        drain()
+        assertEquals(1, hub.entityCount)
+
+        remote.send(delta(seq = 2, id = "switch.plug"))
+        await("delta posted") { synchronized(posted) { posted.isNotEmpty() } }
+        drain()
+        assertEquals(2, hub.entityCount)
+
+        remote.send(delta(seq = 3, id = "switch.plug"))
+        await("repeat posted") { synchronized(posted) { posted.isNotEmpty() } }
+        drain()
+        assertEquals(2, hub.entityCount)
+        assertEquals(LinkStatus.Connected, hub.status)
+    }
+
+    @Test
     fun eventsFromAStaleSocketAreIgnored() {
         val firstInbox = mutableListOf<String>()
         val secondInbox = mutableListOf<String>()
@@ -247,5 +274,9 @@ class HubSocketTest {
             """{"id":"light.$index","kind":"light","name":"Lamp","state":"off"}"""
         }
         return """{"t":"snapshot","v":1,"seq":$seq,"body":{"entities":[$entities],"layout":{"id":"default"}}}"""
+    }
+
+    private fun delta(seq: Long, id: String): String {
+        return """{"t":"entity_delta","v":1,"seq":$seq,"body":{"entities":[{"id":"$id","kind":"switch","name":"Plug","state":"on"}]}}"""
     }
 }
