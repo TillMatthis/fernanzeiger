@@ -21,7 +21,11 @@ internal class FeedPainter(view: View) {
     }
     private val sans = Typeface.create("sans-serif", Typeface.NORMAL)
     private val sansBold = Typeface.create("sans-serif", Typeface.BOLD)
-    private val mono = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    private val mono = try {
+        Typeface.createFromAsset(view.context.assets, "fonts/SourceCodePro-Bold.ttf")
+    } catch (_: RuntimeException) {
+        Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -37,6 +41,10 @@ internal class FeedPainter(view: View) {
         round(canvas, box, ink.bg, alpha)
         val pad = 16f
         val report = feed.weather.find { it.entityId == widget.entity.single() }
+        if (!WeatherText.showsHourlyStrip(widget.h)) {
+            drawWeatherRow(canvas, box, report, ink, alpha, nowMs)
+            return
+        }
         val label = widget.optionText("label") ?: "Wetter"
         style(14f, sansBold, Paint.Align.LEFT, 0.10f, ink.sub, alpha)
         canvas.drawText(label.uppercase(Locale.GERMANY), box.left + pad, box.top + 30f, text)
@@ -93,14 +101,29 @@ internal class FeedPainter(view: View) {
 
     fun climateTile(canvas: Canvas, widget: WidgetSpec, box: Box, climates: Map<String, ClimateFace>, alpha: Float) {
         val face = widget.entity.single()?.let { climates[it] }
-        round(canvas, box, PanelTheme.surface, alpha)
-        val label = widget.optionText("label") ?: "Heizung"
-        style(14f, sansBold, Paint.Align.LEFT, 0.10f, PanelTheme.muted, alpha)
-        canvas.drawText(label.uppercase(Locale.GERMANY), box.left + 16f, box.top + 30f, text)
+        val fade = alpha * if (face?.unavailable == true) 0.5f else 1f
+        val heating = ClimateText.heating(face?.action)
+        round(canvas, box, PanelTheme.surface, fade)
+        val pad = 16f
+        val label = (widget.optionText("label") ?: "Heizung").uppercase(Locale.GERMANY)
+        style(14f, sansBold, Paint.Align.LEFT, 0.10f, PanelTheme.muted, fade)
+        canvas.drawText(fit(label, box.width * 0.46f), box.left + pad, box.top + 30f, text)
+        val mode = face?.let { ClimateText.modePill(it.mode) } ?: "—"
+        style(12f, sansBold, Paint.Align.CENTER, 0.06f, PanelTheme.cream, fade)
+        val pillWidth = (text.measureText(mode) + 20f).coerceIn(64f, box.width * 0.48f)
+        val pill = Box(box.right - pad - pillWidth, box.top + pad, box.right - pad, box.top + pad + 28f)
+        round(canvas, pill, if (heating) PanelTheme.accent else PanelTheme.khaki, fade, radius = 14f)
+        style(12f, sansBold, Paint.Align.CENTER, 0.06f, if (heating) PanelTheme.ink else PanelTheme.cream, fade)
+        canvas.drawText(mode, pill.left + pill.width / 2f, pill.top + 19f, text)
         val current = face?.current?.let { "${ClimateText.degrees(it)}°" } ?: "—"
-        val color = if (ClimateText.heating(face?.action)) PanelTheme.accent else PanelTheme.text
-        style(40f, mono, Paint.Align.LEFT, 0f, color, alpha)
-        canvas.drawText(current, box.left + 16f, box.bottom - 28f, text)
+        val valueSize = if (widget.h >= 2) PanelTheme.valueL else PanelTheme.value
+        val valueColor = if (heating) PanelTheme.accent else PanelTheme.text
+        style(valueSize, mono, Paint.Align.LEFT, -0.02f, valueColor, fade)
+        val valueBaseline = if (widget.h >= 2) box.top + 160f else box.bottom - pad - 28f
+        canvas.drawText(current, box.left + pad, valueBaseline, text)
+        style(16f, sans, Paint.Align.LEFT, 0f, PanelTheme.muted, fade)
+        val sollBaseline = if (widget.h >= 2) valueBaseline + 32f else box.bottom - pad
+        canvas.drawText(fit(ClimateText.soll(face?.target), box.width - pad * 2), box.left + pad, sollBaseline, text)
     }
 
     fun heat(canvas: Canvas, entityId: String, face: ClimateFace?, reveal: Float) {
@@ -142,12 +165,31 @@ internal class FeedPainter(view: View) {
         canvas.drawText(current, column, slider.top + 150f, text)
         ClimateText.presets.forEachIndexed { index, (name, value) ->
             val active = ClimateText.snap(target) == value
-            pill(canvas, PanelHit.heatPresets()[index], "$name ${ClimateText.degrees(value)}°", active)
+            pill(canvas, PanelHit.heatPresets()[index], ClimateText.presetLabel(name, value), active)
         }
         ClimateText.modes.forEachIndexed { index, (name, mode) ->
             pill(canvas, PanelHit.heatModes()[index], name, face?.mode == mode)
         }
         canvas.restore()
+    }
+
+    private fun drawWeatherRow(
+        canvas: Canvas,
+        box: Box,
+        report: ForecastReport?,
+        ink: Ink,
+        alpha: Float,
+        nowMs: Long,
+    ) {
+        val pad = 16f
+        val glyph = Icons.get(WeatherText.icon(report?.condition.orEmpty()))
+        icon(canvas, glyph, box.right - pad - 32f, box.top + pad, 32f, ink.fg, alpha)
+        val temp = report?.temperature?.let { "${ClimateText.degrees(it)}°" } ?: "—"
+        style(48f, sansBold, Paint.Align.LEFT, -0.02f, ink.fg, alpha)
+        canvas.drawText(temp, box.left + pad, box.top + 96f, text)
+        style(16f, sans, Paint.Align.LEFT, 0f, ink.sub, alpha)
+        val range = WeatherText.hiLo(report?.daily.orEmpty(), report?.hourly.orEmpty(), WeatherText.today(nowMs))
+        canvas.drawText(fit(range, box.width - pad * 2 - 40f), box.left + pad, box.bottom - pad, text)
     }
 
     private fun climateLine(canvas: Canvas, band: Box, face: ClimateFace?, alpha: Float) {
@@ -312,8 +354,18 @@ internal class FeedPainter(view: View) {
         val fg = if (active) PanelTheme.ink else PanelTheme.text
         var x = box.left + box.width / 2f
         if (dot != null) {
+            val cx = box.left + 22f
+            val cy = box.top + box.height / 2f
             fill.color = PanelTheme.calendarColor(dot)
-            canvas.drawCircle(box.left + 22f, box.top + box.height / 2f, 6f, fill)
+            fill.alpha = 255
+            canvas.drawCircle(cx, cy, 6f, fill)
+            if (PanelTheme.calendarDotNeedsRing(active, dot)) {
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = PanelTheme.DOT_RING
+                stroke.color = PanelTheme.ink
+                stroke.alpha = 255
+                canvas.drawCircle(cx, cy, 6f, stroke)
+            }
             x += 8f
         }
         style(15f, sansBold, Paint.Align.CENTER, 0.04f, fg, 1f)

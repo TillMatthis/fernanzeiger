@@ -253,6 +253,7 @@ class FrameActivity : Activity() {
         val message = command ?: return
         if (hub?.sendCommand(message) != true) {
             board.onAck(message.requestId, ok = false)
+            climate.onAck(message.requestId, ok = false)
         }
     }
 

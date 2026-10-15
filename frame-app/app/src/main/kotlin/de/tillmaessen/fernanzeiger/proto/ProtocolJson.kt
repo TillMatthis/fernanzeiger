@@ -311,16 +311,18 @@ private fun JSONArray.slots(): List<ForecastSlot> {
     return (0 until length()).map { index ->
         val slot = getJSONObject(index)
         slot.requireFields(
-            setOf("at", "temperature", "condition", "precipitation"),
+            setOf("at", "temperature", "low", "condition", "precipitation"),
             setOf("at"),
         )
         slot.denyNull("temperature")
+        slot.denyNull("low")
         slot.denyNull("precipitation")
         ForecastSlot(
             at = slot.requireText("at"),
             temperature = slot.optionalDeci("temperature"),
             condition = if (slot.has("condition")) slot.getString("condition") else "",
             precipitation = if (slot.has("precipitation")) slot.requireInt("precipitation") else null,
+            low = slot.optionalDeci("low"),
         )
     }
 }
@@ -363,6 +365,7 @@ private fun List<ForecastSlot>.toSlotArray(): JSONArray {
     for (slot in this) {
         val obj = JSONObject().put("at", slot.at)
         slot.temperature?.let { obj.put("temperature", deciJson(it)) }
+        slot.low?.let { obj.put("low", deciJson(it)) }
         if (slot.condition.isNotEmpty()) {
             obj.put("condition", slot.condition)
         }

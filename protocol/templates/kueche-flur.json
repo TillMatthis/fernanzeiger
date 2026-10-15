@@ -17,9 +17,10 @@
     },
     {
       "id": "martina",
-      "label": "Martina Arbeit",
+      "label": "Martina",
       "entity_id": "calendar.martina_arbeit",
-      "color": "teal"
+      "color": "martina",
+      "title": "Martina Arbeit"
     }
   ],
   "pages": [
@@ -427,9 +428,10 @@
           },
           {
             "id": "martina",
-            "label": "Martina Arbeit",
+            "label": "Martina",
             "entity_id": "calendar.martina_arbeit",
-            "color": "teal"
+            "color": "martina",
+            "title": "Martina Arbeit"
           }
         ],
         "default_filter": "alle",

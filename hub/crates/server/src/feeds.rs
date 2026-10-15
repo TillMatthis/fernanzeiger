@@ -184,6 +184,7 @@ fn slot(point: ForecastPoint) -> ForecastSlot {
     ForecastSlot {
         at: point.at,
         temperature: point.temperature_x10.map(Deci::from_x10),
+        low: point.low_x10.map(Deci::from_x10),
         condition: point.condition,
         precipitation: point.precipitation,
     }

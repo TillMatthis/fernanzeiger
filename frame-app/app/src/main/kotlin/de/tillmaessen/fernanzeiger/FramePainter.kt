@@ -265,6 +265,7 @@ internal class FramePainter(view: View) {
         template: FrameTemplate,
         key: String,
         faces: Map<String, ControlFace>,
+        climates: Map<String, ClimateFace>,
         reveal: Float,
     ) {
         if (reveal <= 0.01f) {
@@ -303,6 +304,12 @@ internal class FramePainter(view: View) {
             if (face.dimmer) {
                 lines.add("${FrameLabels.BRIGHTNESS}: ${TileBoard.percent(face.brightness)} %")
             }
+        }
+        if (widget.kind == "climate") {
+            val climate = widget.entity.single()?.let { climates[it] }
+            lines.add("${FrameLabels.MODE}: ${climate?.let { ClimateText.modeLabel(it.mode) } ?: "—"}")
+            lines.add("${FrameLabels.TARGET}: ${climate?.target?.let { "${ClimateText.fixed(it)}°" } ?: "—"}")
+            lines.add("${FrameLabels.CURRENT}: ${climate?.current?.let { "${ClimateText.degrees(it)}°" } ?: "—"}")
         }
         var y = panel.top + 160f
         style(PanelTheme.name, sans, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
@@ -441,9 +448,14 @@ internal class FramePainter(view: View) {
             alpha,
         )
         if (scene) {
-            style(20f, sansBold, Paint.Align.LEFT, 0f, ink.fg, alpha)
             val name = widget.optionText("label") ?: widget.kind
-            canvas.drawText(fit(name, box.width - pad * 2), box.left + pad, box.bottom - pad, text)
+            val max = box.width - pad * 2
+            style(20f, sansBold, Paint.Align.LEFT, 0f, ink.fg, alpha)
+            val lines = FrameLabels.wrapTwo(name) { line -> text.measureText(line) <= max }
+            lines.forEachIndexed { index, line ->
+                val y = box.bottom - pad - (lines.size - 1 - index) * 22f
+                canvas.drawText(fit(line, max), box.left + pad, y, text)
+            }
         } else if (widget.kind != "scene_bar") {
             style(PanelTheme.value, sansBold, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
             canvas.drawText(FrameLabels.UNAVAILABLE, box.left + pad, box.bottom - pad, text)

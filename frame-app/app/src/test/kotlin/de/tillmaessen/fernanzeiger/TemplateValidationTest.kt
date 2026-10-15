@@ -20,7 +20,16 @@ class TemplateValidationTest {
         assertEquals(0, clock.row)
         assertEquals(4, clock.w)
         assertEquals(2, clock.h)
-        assertTrue(family.page("home")!!.widgets.any { it.kind == "light" })
+        val homePage = family.page("home")!!
+        assertTrue(homePage.widgets.any { it.kind == "light" })
+        val weather = homePage.widgets.first { it.id == "wetter" }
+        assertEquals(4, weather.col)
+        assertEquals(0, weather.row)
+        assertEquals(2, weather.w)
+        assertEquals(2, weather.h)
+        assertTrue(family.pages.flatMap { it.widgets }.none { it.kind == "climate" })
+        assertEquals("Guten Morgen", homePage.widgets.first { it.id == "sz_morgen" }.optionText("label"))
+        assertEquals("martina", family.calendars.first { it.id == "martina" }.color)
         assertTrue(family.page("licht")!!.widgets.any { it.kind == "not-used" || it.kind == "switch" })
 
         val home = TemplateJson.parse(template("home.json"))

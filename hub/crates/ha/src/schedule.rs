@@ -10,6 +10,8 @@ use serde_json::Value;
 pub struct ForecastPoint {
     pub at: String,
     pub temperature_x10: Option<i32>,
+    /// Home Assistant `templow`, tenths of a degree.
+    pub low_x10: Option<i32>,
     pub condition: String,
     pub precipitation: Option<u8>,
 }
@@ -74,6 +76,7 @@ fn point_of(value: &Value) -> Option<ForecastPoint> {
     Some(ForecastPoint {
         at,
         temperature_x10: value.get("temperature").and_then(tenths),
+        low_x10: value.get("templow").and_then(tenths),
         condition: value
             .get("condition")
             .and_then(Value::as_str)
@@ -267,6 +270,7 @@ mod tests {
                     {
                         "datetime": "2026-10-16T00:00:00+02:00",
                         "temperature": 15.2,
+                        "templow": 8,
                         "condition": "rainy",
                         "precipitation_probability": 80
                     },
@@ -279,6 +283,7 @@ mod tests {
         assert_eq!(parsed[0].0, "weather.forecast_home");
         assert_eq!(parsed[0].1.len(), 1);
         assert_eq!(parsed[0].1[0].temperature_x10, Some(152));
+        assert_eq!(parsed[0].1[0].low_x10, Some(80));
         assert_eq!(parsed[0].1[0].condition, "rainy");
         assert_eq!(parsed[0].1[0].precipitation, Some(80));
     }

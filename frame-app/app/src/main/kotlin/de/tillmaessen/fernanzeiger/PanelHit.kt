@@ -24,6 +24,7 @@ sealed class TileAction {
     data object None : TileAction()
     data object Toggle : TileAction()
     data object Adjust : TileAction()
+    data object OpenHeat : TileAction()
     data class Preset(val percent: Int) : TileAction()
 }
 
@@ -106,6 +107,19 @@ object PanelHit {
 
     fun cardTop(): Float {
         return (PanelGrid.CONTENT_Y + OVERVIEW_HEADER + OVERVIEW_GAP).toFloat()
+    }
+
+    fun opensDetails(kind: String): Boolean {
+        return kind == "light" || kind == "switch" || kind == "climate"
+    }
+
+    /** The whole climate tile opens the heating sheet, including the mode pill. */
+    fun climateAction(widget: WidgetSpec, x: Float, y: Float): TileAction {
+        if (widget.kind != "climate") {
+            return TileAction.None
+        }
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        return if (box.contains(x, y)) TileAction.OpenHeat else TileAction.None
     }
 
     fun tileAction(widget: WidgetSpec, dimmer: Boolean, unavailable: Boolean, x: Float, y: Float): TileAction {

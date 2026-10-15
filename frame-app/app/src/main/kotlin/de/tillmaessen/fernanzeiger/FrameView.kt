@@ -158,7 +158,14 @@ class FrameView(context: Context) : View(context) {
         }
         val detailsKey = detailsDrawn
         if (detailsKey != null && template != null) {
-            painter.drawDetails(canvas, template, detailsKey, picture.faces, motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS))
+            painter.drawDetails(
+                canvas,
+                template,
+                detailsKey,
+                picture.faces,
+                picture.feed.climates,
+                motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS),
+            )
         }
         canvas.restore()
         if (animating(now)) {
@@ -199,7 +206,7 @@ class FrameView(context: Context) : View(context) {
         releasePress()
         if (key != null && picture.overlayKey == null && picture.detailsKey == null && !picture.overview) {
             val widget = picture.template?.widget(key)?.second
-            if (widget != null && (widget.kind == "light" || widget.kind == "switch")) {
+            if (widget != null && PanelHit.opensDetails(widget.kind)) {
                 onOpenDetails?.invoke(key)
                 return true
             }
@@ -226,14 +233,15 @@ class FrameView(context: Context) : View(context) {
         } else {
             -1
         }
+        val wall = System.currentTimeMillis()
         if (shot.overview) {
-            painter.drawOverview(canvas, template, shot.faces, pressKey, pressAlpha(now), now, shot.feed)
+            painter.drawOverview(canvas, template, shot.faces, pressKey, pressAlpha(now), wall, shot.feed)
         } else {
             val page = template.page(shot.pageId)
             if (page == null) {
                 painter.drawEmpty(canvas)
             } else {
-                painter.drawPage(canvas, page, shot.faces, pressKey, pressAlpha(now), now, shot.feed)
+                painter.drawPage(canvas, page, shot.faces, pressKey, pressAlpha(now), wall, shot.feed)
             }
         }
         if (layer >= 0) {
@@ -283,6 +291,15 @@ class FrameView(context: Context) : View(context) {
             val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
             if (!box.contains(px, py)) {
                 continue
+            }
+            if (widget.kind == "climate") {
+                val action = PanelHit.climateAction(widget, px, py)
+                if (action !is TileAction.None) {
+                    tapKey = widgetKey(page.id, widget.id)
+                    tapAction = action
+                    pressToward(tapKey, 0.7f)
+                }
+                return
             }
             val climateId = widget.optionText("climate")
             if (widget.kind == "weather" && climateId != null && PanelHit.climateBand(box).contains(px, py)) {
@@ -486,6 +503,7 @@ class FrameView(context: Context) : View(context) {
         when (val action = tapAction) {
             TileAction.Toggle -> onToggle?.invoke(widget)
             TileAction.Adjust -> onOpenOverlay?.invoke(key)
+            TileAction.OpenHeat -> widget.entity.single()?.let { onOpenHeat?.invoke(it) }
             is TileAction.Preset -> onPreset?.invoke(widget, action.percent)
             TileAction.None -> Unit
         }

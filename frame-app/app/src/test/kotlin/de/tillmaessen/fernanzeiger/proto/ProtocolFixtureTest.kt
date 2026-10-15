@@ -120,6 +120,7 @@ class ProtocolFixtureTest {
                 assertEquals("rainy", report.condition)
                 assertEquals(140, report.temperature)
                 assertEquals(152, report.daily.single().temperature)
+                assertEquals(80, report.daily.single().low)
                 assertEquals(80, report.hourly.single().precipitation)
             }
             "calendar.json" -> {

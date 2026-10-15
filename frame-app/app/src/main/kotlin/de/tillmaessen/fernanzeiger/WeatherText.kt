@@ -66,6 +66,45 @@ object WeatherText {
         return label(condition)
     }
 
+    /** A 1-row weather tile shows icon, temperature, and hi/lo. Taller tiles keep the forecast. */
+    fun showsHourlyStrip(h: Int): Boolean = h >= 2
+
+    fun today(nowMs: Long): String {
+        val calendar = Calendar.getInstance()
+        calendar.timeInMillis = nowMs
+        return "%04d-%02d-%02d".format(
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH) + 1,
+            calendar.get(Calendar.DAY_OF_MONTH),
+        )
+    }
+
+    /** `15,2° / 8°`. High is the daily temperature, low is `templow` or the coolest hour. */
+    fun hiLo(daily: List<ForecastSlot>, hourly: List<ForecastSlot>, today: String): String {
+        val day = daily.firstOrNull { dateOf(it.at) == today } ?: daily.firstOrNull()
+        var high = day?.temperature
+        var low = day?.low
+        if (low == null) {
+            val hours = hourly.mapNotNull { slot ->
+                if (dateOf(slot.at) == today) slot.temperature else null
+            }
+            if (hours.isNotEmpty()) {
+                if (high == null) {
+                    high = hours.maxOrNull()
+                }
+                low = hours.minOrNull()
+            }
+        }
+        if (high == null && low == null) {
+            return "—"
+        }
+        return "${deg(high)} / ${deg(low)}"
+    }
+
+    private fun deg(tenths: Int?): String {
+        return tenths?.let { "${ClimateText.degrees(it)}°" } ?: "—"
+    }
+
     fun weekday(date: String): String {
         val parts = date.split('-')
         if (parts.size != 3) {

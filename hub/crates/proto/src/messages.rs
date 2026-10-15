@@ -221,6 +221,9 @@ pub struct ForecastSlot {
     pub at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<Deci>,
+    /// Daily low (`templow`). Omitted on hourly slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub low: Option<Deci>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub condition: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

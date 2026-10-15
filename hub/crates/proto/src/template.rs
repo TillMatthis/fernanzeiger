@@ -495,6 +495,55 @@ mod tests {
             .unwrap();
         assert_eq!((clock.col, clock.row, clock.w, clock.h), (0, 0, 4, 2));
         assert!(home.widgets.iter().any(|widget| widget.kind == "light"));
+        let weather = home
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "wetter")
+            .unwrap();
+        assert_eq!(
+            (weather.col, weather.row, weather.w, weather.h),
+            (4, 0, 2, 2)
+        );
+        assert!(family
+            .pages
+            .iter()
+            .flat_map(|page| page.widgets.iter())
+            .all(|widget| widget.kind != "climate"));
+        assert_eq!(
+            family
+                .calendars
+                .iter()
+                .find(|source| source.id == "martina")
+                .unwrap()
+                .color,
+            "martina"
+        );
+        let morning = home
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "sz_morgen")
+            .unwrap();
+        assert_eq!(
+            morning
+                .options
+                .get("label")
+                .and_then(serde_json::Value::as_str),
+            Some("Guten Morgen")
+        );
+
+        let climate = load("climate-widget.json");
+        let heat = climate
+            .page("home")
+            .unwrap()
+            .widgets
+            .iter()
+            .find(|widget| widget.kind == "climate")
+            .unwrap();
+        assert_eq!(
+            heat.entity_id,
+            EntityRef::One("climate.zuhause_zone_1_circuit_0_climate".to_string())
+        );
+        assert_eq!((heat.col, heat.row, heat.w, heat.h), (4, 1, 2, 1));
 
         let sample = load("home.json");
         assert_eq!(sample.frame_id, "fernanzeiger-flur-eg");

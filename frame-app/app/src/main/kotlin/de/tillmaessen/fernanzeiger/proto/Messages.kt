@@ -77,6 +77,8 @@ data class ForecastSlot(
     val temperature: Int?,
     val condition: String,
     val precipitation: Int? = null,
+    /** Daily low, tenths of a degree. */
+    val low: Int? = null,
 )
 
 data class ForecastReport(

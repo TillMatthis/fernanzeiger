@@ -44,6 +44,21 @@ object ClimateText {
         return if (frac == 0) "$sign$whole" else "$sign$whole,$frac"
     }
 
+    /** `210` → `21,0`. The setpoint line always keeps one decimal. */
+    fun fixed(tenths: Int): String {
+        val sign = if (tenths < 0) "-" else ""
+        val value = abs(tenths)
+        return "$sign${value / 10},${value % 10}"
+    }
+
+    fun soll(tenths: Int?): String {
+        return if (tenths == null) "Soll —" else "Soll ${fixed(tenths)}°"
+    }
+
+    fun modePill(state: String): String = modeLabel(state).uppercase(java.util.Locale.GERMANY)
+
+    fun presetLabel(name: String, tenths: Int): String = "$name ${degrees(tenths)}°"
+
     fun snap(tenths: Int): Int {
         val clamped = tenths.coerceIn(MIN_X10, MAX_X10)
         val steps = ((clamped - MIN_X10).toFloat() / STEP_X10).roundToInt()

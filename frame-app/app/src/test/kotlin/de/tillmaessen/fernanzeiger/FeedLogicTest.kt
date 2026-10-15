@@ -38,6 +38,48 @@ class FeedLogicTest {
         assertFalse(ClimateText.heating("idle"))
         assertEquals("Auto", ClimateText.modeLabel("auto"))
         assertEquals("Heizen", ClimateText.modeLabel("heat"))
+        assertEquals("Soll 21,0°", ClimateText.soll(210))
+        assertEquals("Soll 20,5°", ClimateText.soll(205))
+        assertEquals("AUTO", ClimateText.modePill("auto"))
+        assertEquals("HEIZEN", ClimateText.modePill("heat"))
+        assertEquals("AUS", ClimateText.modePill("off"))
+        assertEquals("Eco 18°", ClimateText.presetLabel("Eco", 180))
+        assertEquals("Normal 20,5°", ClimateText.presetLabel("Normal", 205))
+        assertEquals("Komfort 22°", ClimateText.presetLabel("Komfort", 220))
+        assertEquals(150, ClimateText.MIN_X10)
+        assertEquals(250, ClimateText.MAX_X10)
+        assertEquals(5, ClimateText.STEP_X10)
+        assertEquals(150L, SliderThrottle.INTERVAL_MS)
+    }
+
+    @Test
+    fun aShortWeatherTileShowsHighAndLowWithoutTheHourlyStrip() {
+        assertFalse(WeatherText.showsHourlyStrip(1))
+        assertTrue(WeatherText.showsHourlyStrip(2))
+        val daily = listOf(ForecastSlot("2026-10-16", 152, "cloudy", low = 80))
+        assertEquals("15,2° / 8°", WeatherText.hiLo(daily, emptyList(), "2026-10-16"))
+        val hours = listOf(
+            ForecastSlot("2026-10-15T08:00:00+02:00", 90, "cloudy"),
+            ForecastSlot("2026-10-15T15:00:00+02:00", 140, "rainy"),
+        )
+        assertEquals("14° / 9°", WeatherText.hiLo(emptyList(), hours, "2026-10-15"))
+    }
+
+    @Test
+    fun sceneNamesWrapToTwoLinesAndCalendarDotsRingOnTheActivePill() {
+        assertEquals(listOf("Guten Morgen"), FrameLabels.wrapTwo("Guten Morgen") { true })
+        assertEquals(listOf("Guten", "Morgen"), FrameLabels.wrapTwo("Guten Morgen") { false })
+        assertEquals(listOf("Essen"), FrameLabels.wrapTwo("Essen") { false })
+        assertEquals(0xFF3E3BA8.toInt(), PanelTheme.calendarColor("indigo"))
+        assertEquals(0xFFD9E84A.toInt(), PanelTheme.calendarColor("lime"))
+        assertEquals(0xFF3F9C95.toInt(), PanelTheme.calendarColor("martina"))
+        assertEquals(0xFF2A6B66.toInt(), PanelTheme.nightMartina)
+        assertEquals(0xFFB5C23E.toInt(), PanelTheme.lime)
+        assertEquals(PanelTheme.khaki, PanelTheme.calendarColor("not-a-token"))
+        assertTrue(PanelTheme.calendarDotNeedsRing(active = true, color = "lime"))
+        assertFalse(PanelTheme.calendarDotNeedsRing(active = false, color = "schule"))
+        assertFalse(PanelTheme.calendarDotNeedsRing(active = true, color = ""))
+        assertEquals(2f, PanelTheme.DOT_RING)
     }
 
     @Test
@@ -47,7 +89,10 @@ class FeedLogicTest {
         val chips = CalendarPlan.chips(page, template.calendars)
         assertEquals(listOf("familie", "schule", "martina"), chips.map { it.id })
         assertEquals("Schulplan", chips.first { it.id == "schule" }.title)
-        assertEquals("teal", chips.first { it.id == "martina" }.color)
+        assertEquals("martina", chips.first { it.id == "martina" }.color)
+        assertEquals("Martina", chips.first { it.id == "martina" }.label)
+        assertEquals("Martina Arbeit", chips.first { it.id == "martina" }.title)
+        assertEquals(listOf("Familie", "Schule", "Martina"), chips.map { it.label })
         assertEquals("Familienkalender", CalendarPlan.title(page, CalendarPlan.ALL, chips))
         assertEquals("Schulplan", CalendarPlan.title(page, "schule", chips))
         assertTrue(CalendarPlan.resetsOnLeave(page))
@@ -94,9 +139,9 @@ class FeedLogicTest {
     }
 
     @Test
-    fun anUnknownCalendarColourDoesNotNeedASpecialCaseToBeNamed() {
-        assertEquals("khaki", fallbackName("not-a-token"))
-        assertEquals("teal", fallbackName("teal"))
+    fun anUnknownCalendarColourFallsBackToKhaki() {
+        assertEquals(PanelTheme.khaki, PanelTheme.calendarColor("not-a-token"))
+        assertEquals(PanelTheme.teal, PanelTheme.calendarColor("teal"))
     }
 
     private fun family() = TemplateJson.parse(
@@ -110,10 +155,4 @@ class FeedLogicTest {
         return calendar.timeInMillis
     }
 
-    private fun fallbackName(name: String): String {
-        return when (name) {
-            "indigo", "lime", "amber", "cream", "khaki", "magenta", "teal" -> name
-            else -> "khaki"
-        }
-    }
 }

@@ -21,6 +21,31 @@ object FrameLabels {
     const val ENTITY = "Entität"
     const val KIND = "Art"
     const val STATE = "Zustand"
+    const val MODE = "Modus"
+    const val TARGET = "Soll"
+    const val CURRENT = "Ist"
+
+    /**
+     * One line when [text] fits, otherwise the last words drop to a second line.
+     * Scene names such as "Guten Morgen" use this on a 1×1 tile.
+     */
+    fun wrapTwo(text: String, fits: (String) -> Boolean): List<String> {
+        if (text.isEmpty() || fits(text)) {
+            return listOf(text)
+        }
+        val words = text.split(' ').filter { it.isNotEmpty() }
+        if (words.size <= 1) {
+            return listOf(text)
+        }
+        var count = words.size - 1
+        while (count > 1 && !fits(words.take(count).joinToString(" "))) {
+            count--
+        }
+        return listOf(
+            words.take(count).joinToString(" "),
+            words.drop(count).joinToString(" "),
+        )
+    }
 
     const val CONNECTING = "connecting"
     const val CONNECTED = "connected"
