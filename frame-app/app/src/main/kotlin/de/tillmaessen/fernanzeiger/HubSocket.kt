@@ -1,6 +1,8 @@
 package de.tillmaessen.fernanzeiger
 
+import de.tillmaessen.fernanzeiger.proto.CalendarEvent
 import de.tillmaessen.fernanzeiger.proto.EntityState
+import de.tillmaessen.fernanzeiger.proto.ForecastReport
 import de.tillmaessen.fernanzeiger.proto.Envelope
 import de.tillmaessen.fernanzeiger.proto.ErrorCode
 import de.tillmaessen.fernanzeiger.proto.Message
@@ -35,6 +37,8 @@ class HubSocket(
     var onUpdate: ((LinkStatus, Int) -> Unit)? = null
     var onConfig: ((Message.Config) -> Unit)? = null
     var onSnapshot: ((List<EntityState>) -> Unit)? = null
+    var onForecast: ((List<ForecastReport>) -> Unit)? = null
+    var onCalendar: ((List<CalendarEvent>) -> Unit)? = null
     var onDelta: ((List<EntityState>) -> Unit)? = null
     var onAck: ((Message.Ack) -> Unit)? = null
 
@@ -188,6 +192,8 @@ class HubSocket(
                         onDelta?.invoke(message.entities)
                     }
                     is Message.Config -> onConfig?.invoke(message)
+                    is Message.Forecast -> onForecast?.invoke(message.reports)
+                    is Message.Calendar -> onCalendar?.invoke(message.events)
                     is Message.Ack -> onAck?.invoke(message)
                     is Message.Error -> if (
                         message.code == ErrorCode.VersionMismatch ||

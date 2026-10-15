@@ -16,6 +16,21 @@ pub struct HaEntity {
     pub state: String,
     /// `brightness` attribute, 0–255, when Home Assistant sent one.
     pub brightness: Option<u8>,
+    /// `current_temperature` in tenths of a degree. 206 is 20.6°.
+    pub current_temperature: Option<i32>,
+    /// Climate setpoint `temperature`, same tenths.
+    pub target_temperature: Option<i32>,
+    /// `hvac_action`, for example `heating` or `idle`.
+    pub hvac_action: Option<String>,
+}
+
+/// Current weather reading kept beside the five panel domains.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeatherNow {
+    pub id: String,
+    pub condition: String,
+    pub temperature_x10: Option<i32>,
+    pub unit: String,
 }
 
 /// What changed in one Home Assistant event.
@@ -133,6 +148,13 @@ impl Book {
     fn visible_ids(&self) -> BTreeSet<String> {
         self.project().into_iter().map(|entity| entity.id).collect()
     }
+
+    pub(crate) fn weather_now(&self) -> Vec<WeatherNow> {
+        self.by_id
+            .iter()
+            .filter_map(|(id, entity)| weather_of(id, entity))
+            .collect()
+    }
 }
 
 fn project(id: &str, entity: &Compressed) -> Option<HaEntity> {
@@ -153,7 +175,38 @@ fn project(id: &str, entity: &Compressed) -> Option<HaEntity> {
         name,
         state: entity.state.clone(),
         brightness: brightness_of(&entity.attributes),
+        current_temperature: tenths_attr(&entity.attributes, "current_temperature"),
+        target_temperature: tenths_attr(&entity.attributes, "temperature"),
+        hvac_action: entity
+            .attributes
+            .get("hvac_action")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string),
     })
+}
+
+fn weather_of(id: &str, entity: &Compressed) -> Option<WeatherNow> {
+    let (domain, _) = id.split_once('.')?;
+    if domain != "weather" {
+        return None;
+    }
+    let unit = entity
+        .attributes
+        .get("temperature_unit")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .unwrap_or("°C");
+    Some(WeatherNow {
+        id: id.to_string(),
+        condition: entity.state.clone(),
+        temperature_x10: tenths_attr(&entity.attributes, "temperature"),
+        unit: unit.to_string(),
+    })
+}
+
+fn tenths_attr(attributes: &serde_json::Map<String, Value>, name: &str) -> Option<i32> {
+    crate::schedule::tenths(attributes.get(name)?)
 }
 
 fn brightness_of(attributes: &serde_json::Map<String, Value>) -> Option<u8> {

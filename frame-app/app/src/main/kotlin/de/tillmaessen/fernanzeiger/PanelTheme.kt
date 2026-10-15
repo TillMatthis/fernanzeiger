@@ -28,6 +28,7 @@ object PanelTheme {
     const val khaki = 0xFF4A4538.toInt()
     const val lime = 0xFFB5C23E.toInt()
     const val magenta = 0xFF8C4A80.toInt()
+    const val teal = 0xFF2F8F86.toInt()
     const val critical = 0xFFB8322A.toInt()
     const val onAccent = 0xFF5A3D10.toInt()
     const val onCream = 0xFF6B6450.toInt()
@@ -80,6 +81,24 @@ object PanelTheme {
     fun onLight(): Ink = Ink(accent, ink, onAccent)
 
     fun offTile(): Ink = Ink(surface, text, muted)
+
+    /** Token names from the handoff, plus teal. Anything else falls back to khaki. */
+    fun calendarColor(name: String): Int {
+        return when (name) {
+            "indigo" -> indigo
+            "lime" -> lime
+            "amber" -> accent
+            "cream" -> cream
+            "khaki" -> khaki
+            "magenta" -> magenta
+            "teal" -> teal
+            else -> khaki
+        }
+    }
+
+    fun calendarInk(name: String): Boolean {
+        return name == "lime" || name == "amber" || name == "cream"
+    }
 }
 
 data class Ink(

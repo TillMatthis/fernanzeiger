@@ -3,8 +3,8 @@ use serde_json::Value;
 
 use crate::envelope::{Decoded, Envelope};
 use crate::messages::{
-    Ack, Alert, Command, Config, EntityState, ErrorBody, ErrorCode, Hello, Message, Theme,
-    CALL_SERVICE,
+    Ack, Alert, CalendarFeed, Command, Config, EntityState, ErrorBody, ErrorCode, Forecast, Hello,
+    Message, Theme, CALL_SERVICE,
 };
 use crate::PROTOCOL_VERSION;
 
@@ -105,7 +105,15 @@ fn prepare(raw: &str) -> Result<Envelope, Reason> {
 fn is_hub_to_frame(message_type: &str) -> bool {
     matches!(
         message_type,
-        "snapshot" | "entity_delta" | "ack" | "alert" | "config" | "theme" | "error"
+        "snapshot"
+            | "entity_delta"
+            | "ack"
+            | "alert"
+            | "config"
+            | "theme"
+            | "forecast"
+            | "calendar"
+            | "error"
     )
 }
 
@@ -152,6 +160,9 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
     deny_null_field(&body, null_fields(envelope.t.as_str()))?;
     if matches!(envelope.t.as_str(), "snapshot" | "entity_delta") {
         deny_nested_null(&body, "entities", "brightness")?;
+        deny_nested_null(&body, "entities", "current_temperature")?;
+        deny_nested_null(&body, "entities", "target_temperature")?;
+        deny_nested_null(&body, "entities", "hvac_action")?;
     }
     let message = match envelope.t.as_str() {
         "hello" => Message::Hello(parse(body)?),
@@ -162,6 +173,8 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         "alert" => Message::Alert(parse(body)?),
         "config" => Message::Config(parse(body)?),
         "theme" => Message::Theme(parse(body)?),
+        "forecast" => Message::Forecast(parse(body)?),
+        "calendar" => Message::Calendar(parse(body)?),
         "error" => Message::Error(parse(body)?),
         other => {
             return Err(Reason {
@@ -231,6 +244,8 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
         Message::Alert(alert) => validate_alert(alert),
         Message::Config(config) => validate_config(config),
         Message::Theme(theme) => validate_theme(theme),
+        Message::Forecast(forecast) => validate_forecast(forecast),
+        Message::Calendar(calendar) => validate_calendar(calendar),
         Message::Error(error) => nonempty("text", &error.text),
     }
 }
@@ -296,6 +311,27 @@ fn validate_alert(alert: &Alert) -> Result<(), Reason> {
 fn validate_config(config: &Config) -> Result<(), Reason> {
     if let Some(template) = &config.template {
         template.validate().map_err(Reason::malformed)?;
+    }
+    Ok(())
+}
+
+fn validate_forecast(forecast: &Forecast) -> Result<(), Reason> {
+    for report in &forecast.reports {
+        nonempty("entity_id", &report.entity_id)?;
+        for slot in report.daily.iter().chain(report.hourly.iter()) {
+            nonempty("at", &slot.at)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_calendar(calendar: &CalendarFeed) -> Result<(), Reason> {
+    for event in &calendar.events {
+        nonempty("entity_id", &event.entity_id)?;
+        nonempty("summary", &event.summary)?;
+        if event.end_ms < event.start_ms {
+            return Err(Reason::malformed("calendar event ends before it starts"));
+        }
     }
     Ok(())
 }

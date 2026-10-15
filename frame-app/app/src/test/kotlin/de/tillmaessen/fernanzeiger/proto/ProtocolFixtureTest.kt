@@ -113,6 +113,22 @@ class ProtocolFixtureTest {
                 assertEquals("default", theme.id)
                 assertEquals("#121612", theme.background)
             }
+            "forecast.json" -> {
+                val forecast = envelope.message as Message.Forecast
+                val report = forecast.reports.single()
+                assertEquals("weather.forecast_home", report.entityId)
+                assertEquals("rainy", report.condition)
+                assertEquals(140, report.temperature)
+                assertEquals(152, report.daily.single().temperature)
+                assertEquals(80, report.hourly.single().precipitation)
+            }
+            "calendar.json" -> {
+                val calendar = envelope.message as Message.Calendar
+                val event = calendar.events.single()
+                assertEquals("calendar.familie", event.entityId)
+                assertEquals("Schwimmen", event.summary)
+                assertEquals(false, event.allDay)
+            }
             "error.json" -> {
                 val error = envelope.message as Message.Error
                 assertEquals(ErrorCode.VersionMismatch, error.code)
@@ -128,10 +144,12 @@ class ProtocolFixtureTest {
             "ack.json",
             "ack_ok.json",
             "alert.json",
+            "calendar.json",
             "command.json",
             "config.json",
             "entity_delta.json",
             "error.json",
+            "forecast.json",
             "hello.json",
             "snapshot.json",
             "theme.json",

@@ -112,6 +112,9 @@ pub struct CalendarSource {
     pub label: String,
     pub entity_id: String,
     pub color: String,
+    /// Page title while this calendar's filter is selected. The pill still uses `label`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -186,6 +189,35 @@ impl FrameTemplate {
         self.pages.iter().find(|page| page.id == id)
     }
 
+    /// Weather entities the hub should forecast, in template order.
+    pub fn weather_entity_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        for page in &self.pages {
+            for widget in &page.widgets {
+                if widget.kind != "weather" {
+                    continue;
+                }
+                if let EntityRef::One(id) = &widget.entity_id {
+                    if !id.is_empty() && !ids.contains(id) {
+                        ids.push(id.clone());
+                    }
+                }
+            }
+        }
+        ids
+    }
+
+    /// Calendar entities from the registry. Widget entity ids are not a second source.
+    pub fn calendar_entity_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        for calendar in &self.calendars {
+            if !calendar.entity_id.is_empty() && !ids.contains(&calendar.entity_id) {
+                ids.push(calendar.entity_id.clone());
+            }
+        }
+        ids
+    }
+
     /// Geometry, identity, and references. Unknown widget kinds are allowed.
     pub fn validate(&self) -> Result<(), String> {
         if self.version != 1 {
@@ -214,6 +246,9 @@ impl FrameTemplate {
             nonempty("calendar.label", &calendar.label)?;
             nonempty("calendar.entity_id", &calendar.entity_id)?;
             nonempty("calendar.color", &calendar.color)?;
+            if calendar.title.as_deref().is_some_and(str::is_empty) {
+                return Err(format!("calendar {} has an empty title", calendar.id));
+            }
             if !calendar_ids.insert(calendar.id.as_str()) {
                 return Err(format!("duplicate calendar id {}", calendar.id));
             }
@@ -444,7 +479,14 @@ mod tests {
             .iter()
             .any(|page| page.hidden && page.id == "diagnose"));
         assert_eq!(family.idle.timeout_s, 60);
-        assert_eq!(family.calendars.len(), 2);
+        assert_eq!(family.calendars.len(), 3);
+        assert_eq!(
+            family.weather_entity_ids(),
+            vec!["weather.forecast_home".to_string()]
+        );
+        assert!(family
+            .calendar_entity_ids()
+            .contains(&"calendar.martina_arbeit".to_string()));
         let home = family.page("home").unwrap();
         let clock = home
             .widgets

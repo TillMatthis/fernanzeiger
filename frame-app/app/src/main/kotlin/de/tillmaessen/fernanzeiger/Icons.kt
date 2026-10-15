@@ -75,6 +75,14 @@ object Icons {
     val cloud = icon(
         path("M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"),
     )
+    val droplet = icon(
+        path("M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6.5 11.1 5 13 5 15a7 7 0 0 0 7 7z"),
+    )
+    val triangleAlert = icon(
+        path("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"),
+        path("M12 9v4"),
+        path("M12 17h.01"),
+    )
     val blinds = icon(
         path("M3 3h18"),
         path("M20 7H8"),
@@ -108,6 +116,8 @@ object Icons {
         "play" to play,
         "zap" to zap,
         "cloud" to cloud,
+        "droplet" to droplet,
+        "triangle-alert" to triangleAlert,
         "blinds" to blinds,
         "x" to x,
         "eye-off" to eyeOff,

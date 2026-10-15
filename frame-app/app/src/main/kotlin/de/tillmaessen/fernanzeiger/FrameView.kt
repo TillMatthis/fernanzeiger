@@ -11,6 +11,14 @@ import de.tillmaessen.fernanzeiger.template.FrameTemplate
 import de.tillmaessen.fernanzeiger.template.WidgetSpec
 import de.tillmaessen.fernanzeiger.template.widgetKey
 
+data class PanelFeed(
+    val weather: List<de.tillmaessen.fernanzeiger.proto.ForecastReport> = emptyList(),
+    val events: List<de.tillmaessen.fernanzeiger.proto.CalendarEvent> = emptyList(),
+    val climates: Map<String, ClimateFace> = emptyMap(),
+    val weekFilters: Map<String, String> = emptyMap(),
+    val calendars: List<de.tillmaessen.fernanzeiger.template.CalendarSource> = emptyList(),
+)
+
 data class PanelPicture(
     val template: FrameTemplate? = null,
     val pageId: String = "home",
@@ -18,6 +26,7 @@ data class PanelPicture(
     val overlayKey: String? = null,
     val detailsKey: String? = null,
     val faces: Map<String, ControlFace> = emptyMap(),
+    val feed: PanelFeed = PanelFeed(),
 )
 
 /** Fullscreen canvas. Touches are in view pixels and mapped onto the 1280×800 panel. */
@@ -39,6 +48,12 @@ class FrameView(context: Context) : View(context) {
     var onBrightness: ((String, Int, Boolean) -> Unit)? = null
     var onConfigureHub: (() -> Unit)? = null
     var onUserTouch: (() -> Unit)? = null
+    var onOpenHeat: ((String) -> Unit)? = null
+    var onHeatTarget: ((String, Int, Boolean) -> Unit)? = null
+    var onHeatMode: ((String, String) -> Unit)? = null
+    var onWeekFilter: ((String, String) -> Unit)? = null
+    var onHeatDragStart: ((String) -> Unit)? = null
+    var onHeatDragCancel: ((String) -> Unit)? = null
 
     var linkStatus: LinkStatus = LinkStatus.Disconnected
         set(value) {
@@ -81,6 +96,7 @@ class FrameView(context: Context) : View(context) {
     private var tapKey: String? = null
     private var tapAction: TileAction = TileAction.None
     private var sliderEntity: String? = null
+    private var heatDrag = false
     private var railBackground = false
     private var skipClick = false
 
@@ -132,7 +148,13 @@ class FrameView(context: Context) : View(context) {
         }
         val overlayKey = overlayDrawn
         if (overlayKey != null && template != null) {
-            painter.drawOverlay(canvas, template, overlayKey, picture.faces, motion(now, overlayStart, overlayFrom, overlayTo, overlayDuration()))
+            val reveal = motion(now, overlayStart, overlayFrom, overlayTo, overlayDuration())
+            if (overlayKey.startsWith("heat/")) {
+                val id = overlayKey.removePrefix("heat/")
+                painter.drawHeat(canvas, id, picture.feed.climates[id], reveal)
+            } else {
+                painter.drawOverlay(canvas, template, overlayKey, picture.faces, reveal)
+            }
         }
         val detailsKey = detailsDrawn
         if (detailsKey != null && template != null) {
@@ -165,7 +187,12 @@ class FrameView(context: Context) : View(context) {
         val dragged = sliderEntity
         sliderEntity = null
         if (dragged != null) {
-            onDragCancel?.invoke(dragged)
+            if (heatDrag) {
+                onHeatDragCancel?.invoke(dragged)
+            } else {
+                onDragCancel?.invoke(dragged)
+            }
+            heatDrag = false
         }
         val key = tapKey
         tapKey = null
@@ -200,13 +227,13 @@ class FrameView(context: Context) : View(context) {
             -1
         }
         if (shot.overview) {
-            painter.drawOverview(canvas, template, shot.faces, pressKey, pressAlpha(now), now)
+            painter.drawOverview(canvas, template, shot.faces, pressKey, pressAlpha(now), now, shot.feed)
         } else {
             val page = template.page(shot.pageId)
             if (page == null) {
                 painter.drawEmpty(canvas)
             } else {
-                painter.drawPage(canvas, page, shot.faces, pressKey, pressAlpha(now), now)
+                painter.drawPage(canvas, page, shot.faces, pressKey, pressAlpha(now), now, shot.feed)
             }
         }
         if (layer >= 0) {
@@ -253,6 +280,24 @@ class FrameView(context: Context) : View(context) {
         }
         val page = template.page(picture.pageId) ?: return
         for (widget in page.widgets.asReversed()) {
+            val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+            if (!box.contains(px, py)) {
+                continue
+            }
+            val climateId = widget.optionText("climate")
+            if (widget.kind == "weather" && climateId != null && PanelHit.climateBand(box).contains(px, py)) {
+                tapKey = "heat-open/$climateId"
+                return
+            }
+            if (widget.kind == "calendar" && (widget.optionText("mode") == "week" || widget.w >= 6)) {
+                val chips = listOf(CalChip(CalendarPlan.ALL, "Alle", "", page.title)) +
+                    CalendarPlan.chips(page, picture.feed.calendars)
+                val hit = PanelHit.weekPills(box, chips.size).indexOfFirst { it.contains(px, py) }
+                if (hit >= 0) {
+                    tapKey = "filter/${page.id}/${chips[hit].id}"
+                    return
+                }
+            }
             val key = widgetKey(page.id, widget.id)
             val face = picture.faces[key]
             val action = PanelHit.tileAction(widget, face?.dimmer == true, face?.unavailable == true, px, py)
@@ -267,6 +312,10 @@ class FrameView(context: Context) : View(context) {
 
     private fun onOverlayDown(template: FrameTemplate, x: Float, y: Float) {
         val key = overlayDrawn ?: return
+        if (key.startsWith("heat/")) {
+            onHeatDown(key.removePrefix("heat/"), x, y)
+            return
+        }
         val widget = template.widget(key)?.second ?: return
         val close = PanelHit.closeBox(PanelHit.overlayPanel)
         if (close.contains(x, y)) {
@@ -294,6 +343,38 @@ class FrameView(context: Context) : View(context) {
         }
     }
 
+    private fun onHeatDown(entityId: String, x: Float, y: Float) {
+        val close = PanelHit.closeBox(PanelHit.overlayPanel)
+        if (close.contains(x, y)) {
+            tapKey = "overlay-close"
+            return
+        }
+        if (!PanelHit.overlayPanel.contains(x, y)) {
+            tapKey = "overlay-dismiss"
+            return
+        }
+        val slider = PanelHit.heatSlider()
+        if (slider.contains(x, y)) {
+            sliderEntity = entityId
+            heatDrag = true
+            cancelLongPress()
+            onHeatDragStart?.invoke(entityId)
+            onHeatTarget?.invoke(entityId, heatAt(slider, y), false)
+            return
+        }
+        val preset = PanelHit.heatPresets().indexOfFirst { it.contains(x, y) }
+        if (preset >= 0) {
+            tapKey = "heat-preset"
+            tapAction = TileAction.Preset(ClimateText.presets[preset].second)
+            sliderEntity = entityId
+            return
+        }
+        val mode = PanelHit.heatModes().indexOfFirst { it.contains(x, y) }
+        if (mode >= 0) {
+            tapKey = "heat-mode/$entityId/${ClimateText.modes[mode].second}"
+        }
+    }
+
     private fun onDetailsDown(x: Float, y: Float) {
         val close = PanelHit.closeBox(PanelHit.detailsPanel)
         tapKey = when {
@@ -306,6 +387,11 @@ class FrameView(context: Context) : View(context) {
     private fun onMove(x: Float, y: Float) {
         val (px, py) = panel(x, y)
         val entity = sliderEntity
+        if (entity != null && heatDrag) {
+            cancelLongPress()
+            onHeatTarget?.invoke(entity, heatAt(PanelHit.heatSlider(), py), false)
+            return
+        }
         if (entity != null) {
             cancelLongPress()
             onBrightness?.invoke(entity, PanelHit.brightnessAt(PanelHit.overlaySlider(), py), false)
@@ -321,7 +407,11 @@ class FrameView(context: Context) : View(context) {
     private fun onUp(x: Float, y: Float, cancel: Boolean) {
         val (px, py) = panel(x, y)
         val dragged = sliderEntity
-        if (dragged != null) {
+        if (dragged != null && heatDrag) {
+            onHeatTarget?.invoke(dragged, heatAt(PanelHit.heatSlider(), py), true)
+            sliderEntity = null
+            heatDrag = false
+        } else if (dragged != null) {
             onBrightness?.invoke(dragged, PanelHit.brightnessAt(PanelHit.overlaySlider(), py), true)
             sliderEntity = null
         } else if (!cancel && !skipClick) {
@@ -351,12 +441,36 @@ class FrameView(context: Context) : View(context) {
                 onPreset?.invoke(widget, preset.percent)
                 return
             }
+            "heat-preset" -> {
+                val preset = tapAction as? TileAction.Preset ?: return
+                val id = overlayDrawn?.removePrefix("heat/") ?: return
+                onHeatTarget?.invoke(id, preset.percent, true)
+                return
+            }
             "__rail_overview" -> {
                 onOverview?.invoke()
                 return
             }
         }
         val key = tapKey ?: return
+        if (key.startsWith("heat-open/")) {
+            onOpenHeat?.invoke(key.removePrefix("heat-open/"))
+            return
+        }
+        if (key.startsWith("heat-mode/")) {
+            val parts = key.split("/")
+            if (parts.size == 3) {
+                onHeatMode?.invoke(parts[1], parts[2])
+            }
+            return
+        }
+        if (key.startsWith("filter/")) {
+            val parts = key.split("/")
+            if (parts.size == 3) {
+                onWeekFilter?.invoke(parts[1], parts[2])
+            }
+            return
+        }
         if (key.startsWith("rail/")) {
             onPage?.invoke(key.removePrefix("rail/"))
             return
@@ -475,6 +589,12 @@ class FrameView(context: Context) : View(context) {
     private fun motion(now: Long, start: Long, from: Float, to: Float, duration: Long): Float {
         val t = Motion.progress(now, start, duration)
         return from + (to - from) * t
+    }
+
+    private fun heatAt(slider: Box, y: Float): Int {
+        val span = (slider.bottom - slider.top).coerceAtLeast(1f)
+        val fraction = ((slider.bottom - y) / span).coerceIn(0f, 1f)
+        return ClimateText.fromFraction(fraction)
     }
 
     private fun panel(x: Float, y: Float): Pair<Float, Float> {

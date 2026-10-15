@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod catalog;
+mod feeds;
 mod layout;
 mod mdns;
 mod session;
@@ -32,6 +33,7 @@ pub use mdns::advertise;
 #[derive(Clone)]
 pub struct AppState {
     catalog: catalog::Catalog,
+    feeds: feeds::Feeds,
     frames: Arc<AtomicUsize>,
     ha: Option<fernanzeiger_ha::HaHandle>,
     layout: Config,
@@ -42,6 +44,7 @@ impl AppState {
     pub fn standalone() -> Self {
         Self {
             catalog: catalog::Catalog::new(),
+            feeds: feeds::Feeds::new(),
             frames: Arc::new(AtomicUsize::new(0)),
             ha: None,
             layout: layout::empty_layout(),
@@ -51,6 +54,18 @@ impl AppState {
     /// Replace the template sent after each `hello`.
     pub fn set_layout(&mut self, layout: Config) {
         self.layout = layout;
+        self.start_feeds();
+    }
+
+    /// Poll forecasts and calendar events when both Home Assistant and a template exist.
+    fn start_feeds(&self) {
+        let Some(ha) = self.ha.clone() else {
+            return;
+        };
+        let Some(template) = self.layout.template.clone() else {
+            return;
+        };
+        self.feeds.follow(ha, template);
     }
 
     /// Spawn the Home Assistant client and feed its entities into the catalog.
@@ -61,6 +76,7 @@ impl AppState {
         let client = fernanzeiger_ha::HaClient::spawn(config);
         state.ha = Some(client.handle());
         state.catalog.follow(client);
+        state.start_feeds();
         state
     }
 }
@@ -99,7 +115,8 @@ async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> im
     let catalog = state.catalog.clone();
     let ha = state.ha.clone();
     let layout = state.layout.clone();
-    ws.on_upgrade(move |socket| session::run(socket, frames, catalog, ha, layout))
+    let feeds = state.feeds.clone();
+    ws.on_upgrade(move |socket| session::run(socket, frames, catalog, ha, layout, feeds))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

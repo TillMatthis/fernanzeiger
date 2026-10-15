@@ -20,6 +20,7 @@ use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::catalog::{Catalog, CatalogEvent};
+use crate::feeds::Feeds;
 
 /// Outbound texts waiting on a slow frame. Pings share this bound.
 pub(crate) const OUTBOUND_QUEUE: usize = 16;
@@ -66,8 +67,10 @@ struct Session {
     catalog: Catalog,
     ha: Option<HaHandle>,
     layout: Config,
+    feeds: Feeds,
     ready: bool,
     seen: u64,
+    feed_seen: u64,
 }
 
 impl Session {
@@ -105,7 +108,10 @@ impl Session {
                 if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
                     return Action::Stop;
                 }
-                step_action(self.send_message(Proto::Config(self.layout.clone())))
+                if self.send_message(Proto::Config(self.layout.clone())) == Step::Stop {
+                    return Action::Stop;
+                }
+                step_action(self.send_feeds())
             }
             Proto::Command(command) => Action::Call(command),
             _ => Action::Continue,
@@ -135,6 +141,18 @@ impl Session {
             return Step::Continue;
         }
         self.send_current_snapshot()
+    }
+
+    fn send_feeds(&mut self) -> Step {
+        let (generation, forecast, calendar) = self.feeds.current();
+        if generation == 0 || generation <= self.feed_seen {
+            return Step::Continue;
+        }
+        self.feed_seen = generation;
+        if self.send_message(Proto::Forecast(forecast)) == Step::Stop {
+            return Step::Stop;
+        }
+        self.send_message(Proto::Calendar(calendar))
     }
 
     fn send_current_snapshot(&mut self) -> Step {
@@ -258,6 +276,7 @@ pub(crate) async fn run(
     catalog: Catalog,
     ha: Option<HaHandle>,
     layout: Config,
+    feeds: Feeds,
 ) {
     let _count = FrameCount::new(frames);
     let (mut sink, mut stream) = socket.split();
@@ -283,6 +302,7 @@ pub(crate) async fn run(
     });
 
     let mut notices = catalog.subscribe();
+    let mut feed_notes = feeds.subscribe();
     let mut session = Session {
         tx,
         inbound: SeqGate::new(),
@@ -290,8 +310,10 @@ pub(crate) async fn run(
         catalog,
         ha,
         layout,
+        feeds,
         ready: false,
         seen: 0,
+        feed_seen: 0,
     };
     loop {
         tokio::select! {
@@ -314,6 +336,15 @@ pub(crate) async fn run(
                 let step = match event {
                     Ok(event) => session.on_catalog(event),
                     Err(broadcast::error::RecvError::Lagged(_)) => session.on_lagged(),
+                    Err(broadcast::error::RecvError::Closed) => Step::Continue,
+                };
+                if step == Step::Stop {
+                    break;
+                }
+            }
+            note = feed_notes.recv() => {
+                let step = match note {
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => session.send_feeds(),
                     Err(broadcast::error::RecvError::Closed) => Step::Continue,
                 };
                 if step == Step::Stop {

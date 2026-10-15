@@ -15,6 +15,8 @@
         "ack",
         "alert",
         "config",
+        "forecast",
+        "calendar",
         "theme",
         "error"
       ]
@@ -31,6 +33,8 @@
     { "$ref": "#/$defs/whenAck" },
     { "$ref": "#/$defs/whenAlert" },
     { "$ref": "#/$defs/whenConfig" },
+    { "$ref": "#/$defs/whenForecast" },
+    { "$ref": "#/$defs/whenCalendar" },
     { "$ref": "#/$defs/whenTheme" },
     { "$ref": "#/$defs/whenError" }
   ],
@@ -49,7 +53,10 @@
         "kind": { "$ref": "#/$defs/entityKind" },
         "name": { "$ref": "#/$defs/nonEmpty" },
         "state": { "type": "string" },
-        "brightness": { "type": "integer", "minimum": 0, "maximum": 255 }
+        "brightness": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "current_temperature": { "type": "number" },
+        "target_temperature": { "type": "number" },
+        "hvac_action": { "$ref": "#/$defs/nonEmpty" }
       }
     },
     "templateFile": {
@@ -211,6 +218,14 @@
     "whenConfig": {
       "if": { "properties": { "t": { "const": "config" } }, "required": ["t"] },
       "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/config" } } }
+    },
+    "whenForecast": {
+      "if": { "properties": { "t": { "const": "forecast" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "type": "object" } } }
+    },
+    "whenCalendar": {
+      "if": { "properties": { "t": { "const": "calendar" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "type": "object" } } }
     },
     "whenTheme": {
       "if": { "properties": { "t": { "const": "theme" } }, "required": ["t"] },

@@ -1,7 +1,53 @@
-use serde::Serialize;
+use serde::de::{self, Deserializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::template::FrameTemplate;
+
+/// Temperature in tenths of a degree. `206` is 20.6°. The wire form is a JSON number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Deci(pub i32);
+
+impl Deci {
+    pub fn from_x10(value: i32) -> Self {
+        Self(value)
+    }
+
+    pub fn x10(self) -> i32 {
+        self.0
+    }
+
+    pub fn from_f64(value: f64) -> Option<Self> {
+        if !value.is_finite() {
+            return None;
+        }
+        Some(Self((value * 10.0).round() as i32))
+    }
+}
+
+impl Serialize for Deci {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let text = if self.0 % 10 == 0 {
+            format!("{}", self.0 / 10)
+        } else {
+            let sign = if self.0 < 0 { "-" } else { "" };
+            let value = self.0.abs();
+            format!("{sign}{}.{}", value / 10, value % 10)
+        };
+        let number: serde_json::Number = text.parse().map_err(serde::ser::Error::custom)?;
+        number.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Deci {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        let number = value
+            .as_f64()
+            .ok_or_else(|| de::Error::custom("temperature must be a number"))?;
+        Self::from_f64(number).ok_or_else(|| de::Error::custom("temperature is not finite"))
+    }
+}
 
 /// v1 command name. Further commands can be added without a new envelope.
 pub const CALL_SERVICE: &str = "call_service";
@@ -26,6 +72,15 @@ pub struct EntityState {
     /// Home Assistant brightness, 0–255. Omitted when the device has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u8>,
+    /// Climate `current_temperature`. Omitted for other domains.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_temperature: Option<Deci>,
+    /// Climate setpoint. Omitted when the device has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_temperature: Option<Deci>,
+    /// Climate `hvac_action` (`heating`, `idle`, …). Omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hvac_action: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -160,6 +215,56 @@ pub struct ErrorBody {
     pub peer_v: Option<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForecastSlot {
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<Deci>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub condition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precipitation: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForecastReport {
+    pub entity_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub condition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<Deci>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub daily: Vec<ForecastSlot>,
+    #[serde(default)]
+    pub hourly: Vec<ForecastSlot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forecast {
+    pub reports: Vec<ForecastReport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarEvent {
+    pub entity_id: String,
+    pub summary: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub all_day: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarFeed {
+    pub events: Vec<CalendarEvent>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     Hello(Hello),
@@ -170,6 +275,8 @@ pub enum Message {
     Alert(Alert),
     Config(Config),
     Theme(Theme),
+    Forecast(Forecast),
+    Calendar(CalendarFeed),
     Error(ErrorBody),
 }
 
@@ -184,6 +291,8 @@ impl Message {
             Self::Alert(_) => "alert",
             Self::Config(_) => "config",
             Self::Theme(_) => "theme",
+            Self::Forecast(_) => "forecast",
+            Self::Calendar(_) => "calendar",
             Self::Error(_) => "error",
         }
     }
@@ -198,6 +307,8 @@ impl Message {
             Self::Alert(body) => as_json(body),
             Self::Config(body) => as_json(body),
             Self::Theme(body) => as_json(body),
+            Self::Forecast(body) => as_json(body),
+            Self::Calendar(body) => as_json(body),
             Self::Error(body) => as_json(body),
         }
     }

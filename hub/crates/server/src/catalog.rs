@@ -7,7 +7,9 @@ use std::sync::{Arc, RwLock};
 
 use fernanzeiger_core::{Entity, EntityId, EntityKind, EntityStore};
 use fernanzeiger_ha::{HaEntity, HaNotice};
-use fernanzeiger_proto::{EntityDelta, EntityKind as WireKind, EntityState, Layout, Snapshot};
+use fernanzeiger_proto::{
+    Deci, EntityDelta, EntityKind as WireKind, EntityState, Layout, Snapshot,
+};
 use tokio::sync::broadcast;
 
 const LAYOUT_ID: &str = "default";
@@ -166,6 +168,9 @@ fn to_core(entity: HaEntity) -> Option<Entity> {
         name: entity.name,
         state: entity.state,
         brightness: entity.brightness,
+        current_temperature: entity.current_temperature,
+        target_temperature: entity.target_temperature,
+        hvac_action: entity.hvac_action,
     })
 }
 
@@ -182,6 +187,9 @@ fn to_wire(entity: &Entity) -> EntityState {
         name: entity.name.clone(),
         state: entity.state.clone(),
         brightness: entity.brightness,
+        current_temperature: entity.current_temperature.map(Deci::from_x10),
+        target_temperature: entity.target_temperature.map(Deci::from_x10),
+        hvac_action: entity.hvac_action.clone(),
     }
 }
 
@@ -196,6 +204,9 @@ mod tests {
             name: "Lamp".to_string(),
             state: state.to_string(),
             brightness: None,
+            current_temperature: None,
+            target_temperature: None,
+            hvac_action: None,
         }
     }
 
@@ -212,6 +223,9 @@ mod tests {
                 name: "Till".to_string(),
                 state: "home".to_string(),
                 brightness: None,
+                current_temperature: None,
+                target_temperature: None,
+                hvac_action: None,
             },
         ]));
         assert!(matches!(

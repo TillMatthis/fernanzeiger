@@ -81,6 +81,14 @@ class PanelNav {
         detailsKey = null
     }
 
+    fun openHeat(entityId: String) {
+        if (template == null || entityId.isEmpty()) {
+            return
+        }
+        overlayKey = "heat/$entityId"
+        detailsKey = null
+    }
+
     fun openOverlay(key: String) {
         if (template?.widget(key) == null) {
             return

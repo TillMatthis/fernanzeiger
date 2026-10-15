@@ -192,6 +192,56 @@ object PanelHit {
         }
     }
 
+    fun climateBand(box: Box): Box {
+        return Box(box.left, (box.bottom - 64f).coerceAtLeast(box.top), box.right, box.bottom)
+    }
+
+    fun weekPills(box: Box, count: Int): List<Box> {
+        if (count <= 0) {
+            return emptyList()
+        }
+        val height = 48f
+        val top = box.top + 12f
+        val gap = 4f
+        val width = 156f
+        val right = box.right - 16f
+        return List(count) { index ->
+            val end = right - (count - 1 - index) * (width + gap)
+            Box(end - width, top, end, top + height)
+        }
+    }
+
+    /** Day columns and the hour grid inside a week widget. */
+    fun weekGrid(box: Box): Box {
+        return Box(box.left + 16f + 48f, box.top + 128f, box.right - 16f, box.bottom - 16f)
+    }
+
+    fun weekDayBoxes(box: Box): List<Box> {
+        val grid = weekGrid(box)
+        val gap = 8f
+        val col = (grid.width - gap * 6f) / 7f
+        return List(7) { index ->
+            val left = grid.left + index * (col + gap)
+            Box(left, box.top + 88f, left + col, box.top + 120f)
+        }
+    }
+
+    fun heatModes(): List<Box> {
+        return overlayPresetBoxes(ClimateText.modes.size)
+    }
+
+    fun heatPresets(): List<Box> {
+        val row = overlayPresetBoxes(ClimateText.presets.size)
+        return row.map { box -> Box(box.left, box.top - 76f, box.right, box.bottom - 76f) }
+    }
+
+    fun heatSlider(): Box {
+        val slider = overlaySlider()
+        val presets = heatPresets()
+        val bottom = presets.firstOrNull()?.top?.minus(16f) ?: slider.bottom
+        return Box(slider.left, slider.top, slider.right, bottom)
+    }
+
     fun brightnessAt(slider: Box, y: Float): Int {
         val span = (slider.bottom - slider.top).coerceAtLeast(1f)
         val fraction = ((slider.bottom - y) / span).coerceIn(0f, 1f)

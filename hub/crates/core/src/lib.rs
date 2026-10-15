@@ -63,6 +63,9 @@ pub struct Entity {
     pub name: String,
     pub state: String,
     pub brightness: Option<u8>,
+    pub current_temperature: Option<i32>,
+    pub target_temperature: Option<i32>,
+    pub hvac_action: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -115,6 +118,9 @@ mod tests {
             name: "Kitchen".to_string(),
             state: state.to_string(),
             brightness: None,
+            current_temperature: None,
+            target_temperature: None,
+            hvac_action: None,
         }
     }
 
