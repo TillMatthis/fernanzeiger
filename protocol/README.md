@@ -40,12 +40,16 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. `ack.json` is the failure shape. `ack_ok.json` is the success shape. |
 | `alert` | hub → frame | `level` (`info`, `nudge`, `urgent`), `title`, `text`, optional `ttl_ms`. Omitted ttl means the frame's default. `0` means until dismissed. |
 | `config` | hub → frame | `night_mode`: `auto`, `on`, or `off`. Optional `template`: the frame layout. |
+| `forecast` | hub → frame | Weather reports: current `condition` and `temperature`, plus `daily` and `hourly` slots (`at`, `temperature`, `condition`, optional `precipitation`). |
+| `calendar` | hub → frame | Calendar `events`: `entity_id`, `summary`, `start_ms`, `end_ms`, `all_day`. All-day instants are UTC midnight of the calendar date. |
 | `theme` | hub → frame | Placeholder. `id` plus `#rrggbb` `background`, `foreground`, and `accent`. |
 | `error` | hub → frame | Protocol failure. Not an `ack`. `code`, `text`, optional `peer_v`. |
 
 `config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.
 
-An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `21.5`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`.
+An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `heat`, `auto`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. A climate entity may also include `current_temperature`, `target_temperature` (JSON numbers, one decimal, degrees), and `hvac_action` (`heating`, `idle`, …). Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`.
+
+`forecast` and `calendar` are full replacements. The hub refreshes them from `weather.get_forecasts` and `calendar.get_events`. A daily slot may include `low` (Home Assistant `templow`). A weather widget may name a climate entity in `options.climate`; that entity arrives through the snapshot, not the forecast. Calendar colours include `indigo`, `lime` (`#d9e84a` for Schule), and `martina` (`#3f9c95`, night `#2a6b66`).
 
 `call_service` is the only command. `service` is `domain.service`, such as `light.turn_on`. The hub splits on the first dot and calls that Home Assistant service with `data` as `service_data`. `ack.ok` is true when Home Assistant accepts the call, and `error` is omitted. Otherwise `error` is `invalid_service`, `home_assistant_not_configured`, `home_assistant_unavailable`, `home_assistant_timeout`, or the Home Assistant error text. The frame shows the optimistic result immediately. An error `ack` with the same `request_id` rolls it back. A success `ack` leaves it in place until `entity_delta` or `snapshot` replaces that entity.
 

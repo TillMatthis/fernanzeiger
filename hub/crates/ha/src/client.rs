@@ -17,7 +17,7 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
 use crate::backoff::Backoff;
 use crate::config::HaConfig;
-use crate::entities::{Book, HaEntity, HaNotice};
+use crate::entities::{Book, HaEntity, HaNotice, WeatherNow};
 use crate::{CALL_TIMEOUT, UNAVAILABLE};
 
 const AUTH_WAIT: Duration = Duration::from_secs(10);
@@ -29,9 +29,10 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 struct Call {
     domain: String,
     service: String,
-    entity_id: String,
+    entity_ids: Vec<String>,
     data: Value,
-    reply: oneshot::Sender<Result<(), String>>,
+    return_response: bool,
+    reply: oneshot::Sender<Result<Value, String>>,
 }
 
 enum SessionEnd {
@@ -43,6 +44,7 @@ enum SessionEnd {
 #[derive(Clone)]
 pub struct HaHandle {
     commands: watch::Receiver<Option<mpsc::Sender<Call>>>,
+    weather: Arc<RwLock<Vec<WeatherNow>>>,
 }
 
 impl HaHandle {
@@ -53,6 +55,34 @@ impl HaHandle {
         entity_id: &str,
         data: Value,
     ) -> Result<(), String> {
+        self.dispatch(domain, service, &[entity_id], data, false)
+            .await
+            .map(|_| ())
+    }
+
+    /// `call_service` with `return_response`. The value is `result.response`.
+    pub async fn call_service_response(
+        &self,
+        domain: &str,
+        service: &str,
+        entity_ids: &[&str],
+        data: Value,
+    ) -> Result<Value, String> {
+        self.dispatch(domain, service, entity_ids, data, true).await
+    }
+
+    pub fn weather_now(&self) -> Vec<WeatherNow> {
+        self.weather.read().expect("weather").clone()
+    }
+
+    async fn dispatch(
+        &self,
+        domain: &str,
+        service: &str,
+        entity_ids: &[&str],
+        data: Value,
+        return_response: bool,
+    ) -> Result<Value, String> {
         let sender = self.commands.borrow().clone();
         let Some(sender) = sender else {
             return Err(UNAVAILABLE.to_string());
@@ -62,8 +92,9 @@ impl HaHandle {
             .send(Call {
                 domain: domain.to_string(),
                 service: service.to_string(),
-                entity_id: entity_id.to_string(),
+                entity_ids: entity_ids.iter().map(|id| (*id).to_string()).collect(),
                 data,
+                return_response,
                 reply,
             })
             .await
@@ -91,14 +122,27 @@ impl HaClient {
     pub(crate) fn start(config: HaConfig, backoff: Backoff) -> Self {
         let (notices, _) = tokio::sync::broadcast::channel(64);
         let entities = Arc::new(RwLock::new(BTreeMap::new()));
+        let weather = Arc::new(RwLock::new(Vec::new()));
         let (commands, watch_rx) = watch::channel(None);
         let task_notices = notices.clone();
         let task_entities = Arc::clone(&entities);
+        let task_weather = Arc::clone(&weather);
         tokio::spawn(async move {
-            run(config, backoff, commands, task_notices, task_entities).await;
+            run(
+                config,
+                backoff,
+                commands,
+                task_notices,
+                task_entities,
+                task_weather,
+            )
+            .await;
         });
         Self {
-            handle: HaHandle { commands: watch_rx },
+            handle: HaHandle {
+                commands: watch_rx,
+                weather,
+            },
             notices,
             entities,
         }
@@ -128,6 +172,7 @@ async fn run(
     commands: watch::Sender<Option<mpsc::Sender<Call>>>,
     notices: tokio::sync::broadcast::Sender<HaNotice>,
     entities: Arc<RwLock<BTreeMap<String, HaEntity>>>,
+    weather: Arc<RwLock<Vec<WeatherNow>>>,
 ) {
     loop {
         let end = match connect_async(&config.url).await {
@@ -138,6 +183,7 @@ async fn run(
                     &commands,
                     &notices,
                     &entities,
+                    &weather,
                     &mut backoff,
                 )
                 .await
@@ -159,6 +205,7 @@ async fn session(
     commands: &watch::Sender<Option<mpsc::Sender<Call>>>,
     notices: &tokio::sync::broadcast::Sender<HaNotice>,
     entities: &RwLock<BTreeMap<String, HaEntity>>,
+    weather: &RwLock<Vec<WeatherNow>>,
     backoff: &mut Backoff,
 ) -> SessionEnd {
     let Some(text) = read_text(&mut socket, AUTH_WAIT).await else {
@@ -193,7 +240,7 @@ async fn session(
 
     let (call_tx, mut call_rx) = mpsc::channel(16);
     let _ = commands.send(Some(call_tx));
-    let mut pending: HashMap<u64, oneshot::Sender<Result<(), String>>> = HashMap::new();
+    let mut pending: HashMap<u64, oneshot::Sender<Result<Value, String>>> = HashMap::new();
     let mut next_id = SUBSCRIBE_ID + 1;
     let mut book = Book::default();
     let mut first_event = true;
@@ -213,6 +260,7 @@ async fn session(
                             &mut pending,
                             notices,
                             entities,
+                            weather,
                         ) == Step::Stop {
                             break SessionEnd::Retry;
                         }
@@ -259,9 +307,10 @@ fn handle_text(
     text: &str,
     book: &mut Book,
     first_event: &mut bool,
-    pending: &mut HashMap<u64, oneshot::Sender<Result<(), String>>>,
+    pending: &mut HashMap<u64, oneshot::Sender<Result<Value, String>>>,
     notices: &tokio::sync::broadcast::Sender<HaNotice>,
     entities: &RwLock<BTreeMap<String, HaEntity>>,
+    weather: &RwLock<Vec<WeatherNow>>,
 ) -> Step {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return Step::Continue;
@@ -284,7 +333,7 @@ fn handle_text(
             };
             let notice = book.apply_event(event, *first_event);
             *first_event = false;
-            publish(book, entities, notices, notice);
+            publish(book, entities, weather, notices, notice);
         }
         _ => {}
     }
@@ -294,6 +343,7 @@ fn handle_text(
 fn publish(
     book: &Book,
     entities: &RwLock<BTreeMap<String, HaEntity>>,
+    weather: &RwLock<Vec<WeatherNow>>,
     notices: &tokio::sync::broadcast::Sender<HaNotice>,
     notice: HaNotice,
 ) {
@@ -307,26 +357,35 @@ fn publish(
         map.insert(entity.id.clone(), entity);
     }
     *entities.write().expect("entity map") = map;
+    *weather.write().expect("weather") = book.weather_now();
     let _ = notices.send(notice);
 }
 
 async fn send_call(
     socket: &mut Socket,
-    pending: &mut HashMap<u64, oneshot::Sender<Result<(), String>>>,
+    pending: &mut HashMap<u64, oneshot::Sender<Result<Value, String>>>,
     next_id: &mut u64,
     call: Call,
 ) -> Result<(), ()> {
     let id = *next_id;
     *next_id = next_id.saturating_add(1);
-    let text = json!({
+    let entity_id = if call.entity_ids.len() == 1 {
+        Value::String(call.entity_ids[0].clone())
+    } else {
+        Value::Array(call.entity_ids.iter().cloned().map(Value::String).collect())
+    };
+    let mut body = json!({
         "id": id,
         "type": "call_service",
         "domain": call.domain,
         "service": call.service,
-        "target": { "entity_id": call.entity_id },
+        "target": { "entity_id": entity_id },
         "service_data": call.data,
-    })
-    .to_string();
+    });
+    if call.return_response {
+        body["return_response"] = Value::Bool(true);
+    }
+    let text = body.to_string();
     if socket.send(Message::Text(text)).await.is_err() {
         let _ = call.reply.send(Err(UNAVAILABLE.to_string()));
         return Err(());
@@ -335,9 +394,13 @@ async fn send_call(
     Ok(())
 }
 
-fn interpret_result(value: &Value) -> Result<(), String> {
+fn interpret_result(value: &Value) -> Result<Value, String> {
     if value.get("success").and_then(Value::as_bool) == Some(true) {
-        return Ok(());
+        return Ok(value
+            .get("result")
+            .and_then(|result| result.get("response"))
+            .cloned()
+            .unwrap_or(Value::Null));
     }
     let error = value.get("error");
     let message = error
@@ -606,7 +669,10 @@ mod tests {
     #[tokio::test]
     async fn call_service_without_a_socket_is_unavailable() {
         let (_tx, rx) = watch::channel(None);
-        let handle = HaHandle { commands: rx };
+        let handle = HaHandle {
+            commands: rx,
+            weather: Arc::new(RwLock::new(Vec::new())),
+        };
         let error = handle
             .call_service("light", "turn_on", "light.kitchen", json!({}))
             .await

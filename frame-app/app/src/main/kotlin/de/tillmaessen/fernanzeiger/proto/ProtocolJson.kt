@@ -72,6 +72,8 @@ object ProtocolJson {
             "alert" -> parseAlert(body)
             "config" -> parseConfig(body)
             "theme" -> parseTheme(body)
+            "forecast" -> parseForecast(body)
+            "calendar" -> parseCalendar(body)
             "error" -> parseError(body)
             else -> throw ProtocolException("unknown message type $type")
         }
@@ -161,6 +163,16 @@ object ProtocolJson {
         )
     }
 
+    private fun parseForecast(body: JSONObject): Message.Forecast {
+        body.requireFields(setOf("reports"), setOf("reports"))
+        return Message.Forecast(body.getJSONArray("reports").reports())
+    }
+
+    private fun parseCalendar(body: JSONObject): Message.Calendar {
+        body.requireFields(setOf("events"), setOf("events"))
+        return Message.Calendar(body.getJSONArray("events").calendarEvents())
+    }
+
     private fun parseTheme(body: JSONObject): Message.Theme {
         body.requireFields(
             setOf("id", "background", "foreground", "accent"),
@@ -224,6 +236,10 @@ object ProtocolJson {
                 .also { obj ->
                     message.template?.let { obj.put("template", TemplateJson.toJson(it)) }
                 }
+            is Message.Forecast -> JSONObject()
+                .put("reports", message.reports.toReportArray())
+            is Message.Calendar -> JSONObject()
+                .put("events", message.events.toEventArray())
             is Message.Theme -> JSONObject()
                 .put("id", message.id)
                 .put("background", message.background)
@@ -241,18 +257,159 @@ private fun JSONArray.entities(): List<EntityState> {
     return (0 until length()).map { index ->
         val entity = getJSONObject(index)
         entity.requireFields(
-            setOf("id", "kind", "name", "state", "brightness"),
+            setOf(
+                "id",
+                "kind",
+                "name",
+                "state",
+                "brightness",
+                "current_temperature",
+                "target_temperature",
+                "hvac_action",
+            ),
             setOf("id", "kind", "name", "state"),
         )
         entity.denyNull("brightness")
+        entity.denyNull("current_temperature")
+        entity.denyNull("target_temperature")
+        entity.denyNull("hvac_action")
         EntityState(
             id = entity.requireText("id"),
             kind = EntityKind.fromWire(entity.requireText("kind")),
             name = entity.requireText("name"),
             state = entity.getString("state"),
             brightness = entity.optionalBrightness(),
+            currentTemperature = entity.optionalDeci("current_temperature"),
+            targetTemperature = entity.optionalDeci("target_temperature"),
+            hvacAction = if (entity.has("hvac_action")) entity.requireText("hvac_action") else null,
         )
     }
+}
+
+private fun JSONArray.reports(): List<ForecastReport> {
+    return (0 until length()).map { index ->
+        val report = getJSONObject(index)
+        report.requireFields(
+            setOf("entity_id", "condition", "temperature", "unit", "daily", "hourly"),
+            setOf("entity_id"),
+        )
+        report.denyNull("temperature")
+        report.denyNull("unit")
+        report.denyNull("condition")
+        ForecastReport(
+            entityId = report.requireText("entity_id"),
+            condition = if (report.has("condition")) report.getString("condition") else "",
+            temperature = report.optionalDeci("temperature"),
+            unit = if (report.has("unit")) report.requireText("unit") else null,
+            daily = if (report.has("daily")) report.getJSONArray("daily").slots() else emptyList(),
+            hourly = if (report.has("hourly")) report.getJSONArray("hourly").slots() else emptyList(),
+        )
+    }
+}
+
+private fun JSONArray.slots(): List<ForecastSlot> {
+    return (0 until length()).map { index ->
+        val slot = getJSONObject(index)
+        slot.requireFields(
+            setOf("at", "temperature", "low", "condition", "precipitation"),
+            setOf("at"),
+        )
+        slot.denyNull("temperature")
+        slot.denyNull("low")
+        slot.denyNull("precipitation")
+        ForecastSlot(
+            at = slot.requireText("at"),
+            temperature = slot.optionalDeci("temperature"),
+            condition = if (slot.has("condition")) slot.getString("condition") else "",
+            precipitation = if (slot.has("precipitation")) slot.requireInt("precipitation") else null,
+            low = slot.optionalDeci("low"),
+        )
+    }
+}
+
+private fun JSONArray.calendarEvents(): List<CalendarEvent> {
+    return (0 until length()).map { index ->
+        val event = getJSONObject(index)
+        event.requireFields(
+            setOf("entity_id", "summary", "start_ms", "end_ms", "all_day"),
+            setOf("entity_id", "summary", "start_ms", "end_ms", "all_day"),
+        )
+        CalendarEvent(
+            entityId = event.requireText("entity_id"),
+            summary = event.requireText("summary"),
+            startMs = event.requireLong("start_ms"),
+            endMs = event.requireLong("end_ms"),
+            allDay = event.getBoolean("all_day"),
+        )
+    }
+}
+
+private fun List<ForecastReport>.toReportArray(): JSONArray {
+    val array = JSONArray()
+    for (report in this) {
+        val obj = JSONObject().put("entity_id", report.entityId)
+        if (report.condition.isNotEmpty()) {
+            obj.put("condition", report.condition)
+        }
+        report.temperature?.let { obj.put("temperature", deciJson(it)) }
+        report.unit?.let { obj.put("unit", it) }
+        obj.put("daily", report.daily.toSlotArray())
+        obj.put("hourly", report.hourly.toSlotArray())
+        array.put(obj)
+    }
+    return array
+}
+
+private fun List<ForecastSlot>.toSlotArray(): JSONArray {
+    val array = JSONArray()
+    for (slot in this) {
+        val obj = JSONObject().put("at", slot.at)
+        slot.temperature?.let { obj.put("temperature", deciJson(it)) }
+        slot.low?.let { obj.put("low", deciJson(it)) }
+        if (slot.condition.isNotEmpty()) {
+            obj.put("condition", slot.condition)
+        }
+        slot.precipitation?.let { obj.put("precipitation", it) }
+        array.put(obj)
+    }
+    return array
+}
+
+private fun List<CalendarEvent>.toEventArray(): JSONArray {
+    val array = JSONArray()
+    for (event in this) {
+        array.put(
+            JSONObject()
+                .put("entity_id", event.entityId)
+                .put("summary", event.summary)
+                .put("start_ms", event.startMs)
+                .put("end_ms", event.endMs)
+                .put("all_day", event.allDay),
+        )
+    }
+    return array
+}
+
+private fun deciJson(tenths: Int): Number {
+    return if (tenths % 10 == 0) {
+        tenths / 10
+    } else {
+        tenths / 10.0
+    }
+}
+
+private fun JSONObject.optionalDeci(name: String): Int? {
+    if (!has(name)) {
+        return null
+    }
+    val number = when (val value = get(name)) {
+        is Number -> value.toDouble()
+        else -> throw ProtocolException("$name must be a number")
+    }
+    if (!number.isFinite()) {
+        throw ProtocolException("$name must be a number")
+    }
+    return (number * 10.0).let { kotlin.math.round(it).toInt() }
 }
 
 private fun JSONObject.optionalBrightness(): Int? {
@@ -275,7 +432,12 @@ private fun List<EntityState>.toJsonArray(): JSONArray {
                 .put("kind", entity.kind.wire)
                 .put("name", entity.name)
                 .put("state", entity.state)
-                .also { obj -> entity.brightness?.let { obj.put("brightness", it) } },
+                .also { obj ->
+                    entity.brightness?.let { obj.put("brightness", it) }
+                    entity.currentTemperature?.let { obj.put("current_temperature", deciJson(it)) }
+                    entity.targetTemperature?.let { obj.put("target_temperature", deciJson(it)) }
+                    entity.hvacAction?.let { obj.put("hvac_action", it) }
+                },
         )
     }
     return array

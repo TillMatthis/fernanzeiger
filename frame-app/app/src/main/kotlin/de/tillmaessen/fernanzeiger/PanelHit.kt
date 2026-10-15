@@ -24,6 +24,7 @@ sealed class TileAction {
     data object None : TileAction()
     data object Toggle : TileAction()
     data object Adjust : TileAction()
+    data object OpenHeat : TileAction()
     data class Preset(val percent: Int) : TileAction()
 }
 
@@ -108,6 +109,19 @@ object PanelHit {
         return (PanelGrid.CONTENT_Y + OVERVIEW_HEADER + OVERVIEW_GAP).toFloat()
     }
 
+    fun opensDetails(kind: String): Boolean {
+        return kind == "light" || kind == "switch" || kind == "climate"
+    }
+
+    /** The whole climate tile opens the heating sheet, including the mode pill. */
+    fun climateAction(widget: WidgetSpec, x: Float, y: Float): TileAction {
+        if (widget.kind != "climate") {
+            return TileAction.None
+        }
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        return if (box.contains(x, y)) TileAction.OpenHeat else TileAction.None
+    }
+
     fun tileAction(widget: WidgetSpec, dimmer: Boolean, unavailable: Boolean, x: Float, y: Float): TileAction {
         val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
         if (!box.contains(x, y) || unavailable) {
@@ -190,6 +204,56 @@ object PanelHit {
             val start = left + index * (width + gap)
             Box(start, top, start + width, bottom)
         }
+    }
+
+    fun climateBand(box: Box): Box {
+        return Box(box.left, (box.bottom - 64f).coerceAtLeast(box.top), box.right, box.bottom)
+    }
+
+    fun weekPills(box: Box, count: Int): List<Box> {
+        if (count <= 0) {
+            return emptyList()
+        }
+        val height = 48f
+        val top = box.top + 12f
+        val gap = 4f
+        val width = 156f
+        val right = box.right - 16f
+        return List(count) { index ->
+            val end = right - (count - 1 - index) * (width + gap)
+            Box(end - width, top, end, top + height)
+        }
+    }
+
+    /** Day columns and the hour grid inside a week widget. */
+    fun weekGrid(box: Box): Box {
+        return Box(box.left + 16f + 48f, box.top + 128f, box.right - 16f, box.bottom - 16f)
+    }
+
+    fun weekDayBoxes(box: Box): List<Box> {
+        val grid = weekGrid(box)
+        val gap = 8f
+        val col = (grid.width - gap * 6f) / 7f
+        return List(7) { index ->
+            val left = grid.left + index * (col + gap)
+            Box(left, box.top + 88f, left + col, box.top + 120f)
+        }
+    }
+
+    fun heatModes(): List<Box> {
+        return overlayPresetBoxes(ClimateText.modes.size)
+    }
+
+    fun heatPresets(): List<Box> {
+        val row = overlayPresetBoxes(ClimateText.presets.size)
+        return row.map { box -> Box(box.left, box.top - 76f, box.right, box.bottom - 76f) }
+    }
+
+    fun heatSlider(): Box {
+        val slider = overlaySlider()
+        val presets = heatPresets()
+        val bottom = presets.firstOrNull()?.top?.minus(16f) ?: slider.bottom
+        return Box(slider.left, slider.top, slider.right, bottom)
     }
 
     fun brightnessAt(slider: Box, y: Float): Int {

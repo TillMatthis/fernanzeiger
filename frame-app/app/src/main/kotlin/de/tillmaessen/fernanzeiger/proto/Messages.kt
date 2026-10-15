@@ -66,6 +66,36 @@ data class EntityState(
     val name: String,
     val state: String,
     val brightness: Int? = null,
+    /** Tenths of a degree. 206 is 20.6°. */
+    val currentTemperature: Int? = null,
+    val targetTemperature: Int? = null,
+    val hvacAction: String? = null,
+)
+
+data class ForecastSlot(
+    val at: String,
+    val temperature: Int?,
+    val condition: String,
+    val precipitation: Int? = null,
+    /** Daily low, tenths of a degree. */
+    val low: Int? = null,
+)
+
+data class ForecastReport(
+    val entityId: String,
+    val condition: String,
+    val temperature: Int?,
+    val unit: String?,
+    val daily: List<ForecastSlot>,
+    val hourly: List<ForecastSlot>,
+)
+
+data class CalendarEvent(
+    val entityId: String,
+    val summary: String,
+    val startMs: Long,
+    val endMs: Long,
+    val allDay: Boolean,
 )
 
 data class Layout(val id: String)
@@ -127,6 +157,18 @@ sealed class Message {
         val template: FrameTemplate? = null,
     ) : Message() {
         override val t: String = "config"
+    }
+
+    data class Forecast(
+        val reports: List<ForecastReport>,
+    ) : Message() {
+        override val t: String = "forecast"
+    }
+
+    data class Calendar(
+        val events: List<CalendarEvent>,
+    ) : Message() {
+        override val t: String = "calendar"
     }
 
     data class Theme(

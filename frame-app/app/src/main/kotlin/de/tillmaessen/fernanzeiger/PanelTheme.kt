@@ -28,6 +28,16 @@ object PanelTheme {
     const val khaki = 0xFF4A4538.toInt()
     const val lime = 0xFFB5C23E.toInt()
     const val magenta = 0xFF8C4A80.toInt()
+    const val teal = 0xFF2F8F86.toInt()
+
+    /** Calendar palette. Schule uses a lighter lime than the tile tint. */
+    const val calLime = 0xFFD9E84A.toInt()
+    const val martina = 0xFF3F9C95.toInt()
+    const val nightMartina = 0xFF2A6B66.toInt()
+    const val DOT_RING = 2f
+
+    /** Khaki text for the indoor line. The khaki surface token is a tile fill. */
+    const val indoorLabel = muted
     const val critical = 0xFFB8322A.toInt()
     const val onAccent = 0xFF5A3D10.toInt()
     const val onCream = 0xFF6B6450.toInt()
@@ -80,6 +90,34 @@ object PanelTheme {
     fun onLight(): Ink = Ink(accent, ink, onAccent)
 
     fun offTile(): Ink = Ink(surface, text, muted)
+
+    /**
+     * Calendar token names. `lime` here is cal.schule, lighter than the tile tint.
+     * Anything else falls back to khaki.
+     */
+    fun calendarColor(name: String): Int {
+        val night = mode == PaletteMode.Night
+        return when (name) {
+            "indigo" -> indigo
+            "lime" -> calLime
+            "amber" -> accent
+            "cream" -> cream
+            "khaki" -> khaki
+            "magenta" -> magenta
+            "teal" -> teal
+            "martina" -> if (night) nightMartina else martina
+            else -> khaki
+        }
+    }
+
+    fun calendarInk(name: String): Boolean {
+        return name == "lime" || name == "amber" || name == "cream"
+    }
+
+    /** Active amber pills need an ink ring so a light calendar dot stays visible. */
+    fun calendarDotNeedsRing(active: Boolean, color: String): Boolean {
+        return active && color.isNotEmpty()
+    }
 }
 
 data class Ink(

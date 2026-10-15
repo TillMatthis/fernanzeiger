@@ -20,13 +20,18 @@ import de.tillmaessen.fernanzeiger.template.WidgetSpec
 /** Landscape panel. The frame discovers the hub, or dials a saved URL. */
 class FrameActivity : Activity() {
     private val board = TileBoard()
+    private val climate = ClimateBoard()
+    private val filters = CalendarFilters()
     private val nav = PanelNav()
+    private var weather = emptyList<de.tillmaessen.fernanzeiger.proto.ForecastReport>()
+    private var events = emptyList<de.tillmaessen.fernanzeiger.proto.CalendarEvent>()
     private val throttle = SliderThrottle()
     private val handler = Handler(Looper.getMainLooper())
     private var hub: HubSocket? = null
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
-    private val idle = Runnable {
+    private         val idle = Runnable {
+        filters.idle(nav.template?.pages.orEmpty())
         if (nav.goIdle()) {
             show()
         }
@@ -71,12 +76,56 @@ class FrameActivity : Activity() {
         }
         view.onPage = { id ->
             noteTouch()
+            filters.leave(nav.template?.page(nav.pageId))
             nav.openPage(id)
             show()
         }
         view.onOverview = {
             noteTouch()
+            filters.leave(nav.template?.page(nav.pageId))
             nav.openOverview()
+            show()
+        }
+        view.onOpenHeat = { id ->
+            noteTouch()
+            nav.openHeat(id)
+            show()
+        }
+        view.onHeatDragStart = { id ->
+            noteTouch()
+            throttle.reset()
+            climate.beginDrag(id)
+            show()
+        }
+        view.onHeatDragCancel = { id ->
+            climate.endDrag(id)
+            throttle.reset()
+            show()
+        }
+        view.onHeatTarget = { id, value, release ->
+            noteTouch()
+            val now = android.os.SystemClock.uptimeMillis()
+            if (!release) {
+                climate.preview(id, value)
+                val sample = throttle.onMove(now, value)
+                if (sample != null) {
+                    send(climate.setTarget(id, sample))
+                }
+            } else {
+                climate.endDrag(id)
+                send(climate.setTarget(id, throttle.onRelease(now, value)))
+                throttle.reset()
+            }
+            show()
+        }
+        view.onHeatMode = { id, mode ->
+            noteTouch()
+            send(climate.setMode(id, mode))
+            show()
+        }
+        view.onWeekFilter = { pageId, filterId ->
+            noteTouch()
+            filters.select(pageId, filterId)
             show()
         }
         view.onDragStart = { id ->
@@ -135,14 +184,25 @@ class FrameActivity : Activity() {
         }
         socket.onSnapshot = { entities ->
             board.applySnapshot(entities)
+            climate.applySnapshot(entities)
             show()
         }
         socket.onDelta = { entities ->
             board.applyDelta(entities)
+            climate.applyDelta(entities)
             show()
         }
         socket.onAck = { ack ->
             board.onAck(ack.requestId, ack.ok)
+            climate.onAck(ack.requestId, ack.ok)
+            show()
+        }
+        socket.onForecast = { reports ->
+            weather = reports
+            show()
+        }
+        socket.onCalendar = { rows ->
+            events = rows
             show()
         }
         val manual = HubPrefs.read(this).trim()
@@ -193,6 +253,7 @@ class FrameActivity : Activity() {
         val message = command ?: return
         if (hub?.sendCommand(message) != true) {
             board.onAck(message.requestId, ok = false)
+            climate.onAck(message.requestId, ok = false)
         }
     }
 
@@ -219,13 +280,22 @@ class FrameActivity : Activity() {
 
     private fun show() {
         val view = frame ?: return
+        val template = nav.template
+        val filtersNow = template?.pages?.associate { page -> page.id to filters.current(page) }.orEmpty()
         view.picture = PanelPicture(
-            template = nav.template,
+            template = template,
             pageId = nav.pageId,
             overview = nav.overview,
             overlayKey = nav.overlayKey,
             detailsKey = nav.detailsKey,
-            faces = board.faces(nav.template),
+            faces = board.faces(template),
+            feed = PanelFeed(
+                weather = weather,
+                events = events,
+                climates = climate.faces(),
+                weekFilters = filtersNow,
+                calendars = template?.calendars.orEmpty(),
+            ),
         )
     }
 

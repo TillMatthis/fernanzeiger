@@ -41,6 +41,7 @@ data class CalendarSource(
     val label: String,
     val entityId: String,
     val color: String,
+    val title: String? = null,
 )
 
 data class WidgetSpec(
@@ -178,7 +179,8 @@ object TemplateJson {
                             .put("id", calendar.id)
                             .put("label", calendar.label)
                             .put("entity_id", calendar.entityId)
-                            .put("color", calendar.color),
+                            .put("color", calendar.color)
+                            .also { obj -> calendar.title?.let { obj.put("title", it) } },
                     )
                 }
             })
@@ -429,12 +431,16 @@ private fun JSONArray.widgets(): List<WidgetSpec> {
 private fun JSONArray.calendars(): List<CalendarSource> {
     return (0 until length()).map { index ->
         val item = getJSONObject(index)
-        item.require(setOf("id", "label", "entity_id", "color"), setOf("id", "label", "entity_id", "color"))
+        item.require(
+            setOf("id", "label", "entity_id", "color", "title"),
+            setOf("id", "label", "entity_id", "color"),
+        )
         CalendarSource(
             id = item.requireText("id"),
             label = item.requireText("label"),
             entityId = item.requireText("entity_id"),
             color = item.requireText("color"),
+            title = if (item.has("title")) item.requireText("title") else null,
         )
     }
 }

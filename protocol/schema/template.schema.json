@@ -54,7 +54,8 @@
         "id": { "$ref": "#/$defs/nonEmpty" },
         "label": { "$ref": "#/$defs/nonEmpty" },
         "entity_id": { "$ref": "#/$defs/nonEmpty" },
-        "color": { "$ref": "#/$defs/nonEmpty" }
+        "color": { "$ref": "#/$defs/nonEmpty" },
+        "title": { "$ref": "#/$defs/nonEmpty" }
       }
     },
     "widget": {
