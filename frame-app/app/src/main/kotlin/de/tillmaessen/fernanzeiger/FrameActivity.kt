@@ -13,39 +13,85 @@ import android.widget.EditText
 import android.widget.Toast
 import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.proto.Screen
+import de.tillmaessen.fernanzeiger.template.EntityRef
+import de.tillmaessen.fernanzeiger.template.FrameTemplate
+import de.tillmaessen.fernanzeiger.template.WidgetSpec
 
 /** Landscape panel. The frame discovers the hub, or dials a saved URL. */
 class FrameActivity : Activity() {
     private val board = TileBoard()
+    private val nav = PanelNav()
     private val throttle = SliderThrottle()
+    private val handler = Handler(Looper.getMainLooper())
     private var hub: HubSocket? = null
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
+    private val idle = Runnable {
+        if (nav.goIdle()) {
+            show()
+        }
+        scheduleIdle()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enterImmersiveMode()
         val view = FrameView(this)
-        view.setOnLongClickListener {
-            showHubDialog()
-            true
+        view.onToggle = { widget ->
+            noteTouch()
+            send(board.toggle(widget))
+            show()
         }
-        view.onToggle = { id ->
-            send(board.toggle(id))
-            showTiles()
+        view.onPreset = preset@{ widget, percent ->
+            noteTouch()
+            val id = widget.entityId() ?: return@preset
+            send(board.commitBrightness(id, TileBoard.fromPercent(percent)))
+            show()
+        }
+        view.onOpenOverlay = { key ->
+            noteTouch()
+            nav.openOverlay(key)
+            show()
+        }
+        view.onCloseOverlay = {
+            noteTouch()
+            nav.closeOverlay()
+            show()
+        }
+        view.onOpenDetails = { key ->
+            noteTouch()
+            nav.openDetails(key)
+            show()
+        }
+        view.onCloseDetails = {
+            noteTouch()
+            nav.closeDetails()
+            show()
+        }
+        view.onPage = { id ->
+            noteTouch()
+            nav.openPage(id)
+            show()
+        }
+        view.onOverview = {
+            noteTouch()
+            nav.openOverview()
+            show()
         }
         view.onDragStart = { id ->
+            noteTouch()
             throttle.reset()
             board.beginDrag(id)
-            showTiles()
+            show()
         }
         view.onDragCancel = { id ->
             board.endDrag(id)
             throttle.reset()
-            showTiles()
+            show()
         }
         view.onBrightness = { id, value, release ->
+            noteTouch()
             val now = android.os.SystemClock.uptimeMillis()
             if (!release) {
                 board.preview(id, value)
@@ -58,19 +104,14 @@ class FrameActivity : Activity() {
                 send(board.commitBrightness(id, throttle.onRelease(now, value)))
                 throttle.reset()
             }
-            showTiles()
+            show()
         }
+        view.onConfigureHub = { showHubDialog() }
+        view.onUserTouch = { noteTouch() }
         frame = view
         setContentView(view)
+        TemplateCache.read(this)?.let { applyTemplate(it) }
         openLink()
-    }
-
-    override fun onDestroy() {
-        discovery?.stop()
-        discovery = null
-        hub?.close()
-        hub = null
-        super.onDestroy()
     }
 
     private fun openLink() {
@@ -85,23 +126,24 @@ class FrameActivity : Activity() {
                 board.dropPending()
             }
             view.linkStatus = status
-            showTiles()
+            show()
         }
-        socket.onConfig = { config ->
-            board.applyConfig(config.tiles)
-            showTiles()
+        socket.onConfig = config@{ config ->
+            val template = config.template ?: return@config
+            TemplateCache.write(this, template)
+            applyTemplate(template)
         }
         socket.onSnapshot = { entities ->
             board.applySnapshot(entities)
-            showTiles()
+            show()
         }
         socket.onDelta = { entities ->
             board.applyDelta(entities)
-            showTiles()
+            show()
         }
         socket.onAck = { ack ->
             board.onAck(ack.requestId, ack.ok)
-            showTiles()
+            show()
         }
         val manual = HubPrefs.read(this).trim()
         if (manual.isNotEmpty()) {
@@ -154,8 +196,46 @@ class FrameActivity : Activity() {
         }
     }
 
-    private fun showTiles() {
-        frame?.tiles = board.tiles()
+    private fun applyTemplate(template: FrameTemplate) {
+        nav.applyTemplate(template)
+        board.applyTemplate(template)
+        nav.touch(android.os.SystemClock.uptimeMillis())
+        scheduleIdle()
+        show()
+    }
+
+    private fun noteTouch() {
+        nav.touch(android.os.SystemClock.uptimeMillis())
+        scheduleIdle()
+    }
+
+    private fun scheduleIdle() {
+        handler.removeCallbacks(idle)
+        val timeout = nav.timeoutMs()
+        if (timeout > 0L) {
+            handler.postDelayed(idle, timeout)
+        }
+    }
+
+    private fun show() {
+        val view = frame ?: return
+        view.picture = PanelPicture(
+            template = nav.template,
+            pageId = nav.pageId,
+            overview = nav.overview,
+            overlayKey = nav.overlayKey,
+            detailsKey = nav.detailsKey,
+            faces = board.faces(nav.template),
+        )
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(idle)
+        discovery?.stop()
+        discovery = null
+        hub?.close()
+        hub = null
+        super.onDestroy()
     }
 
     private fun newHub(url: String): HubSocket {
@@ -192,3 +272,5 @@ class FrameActivity : Activity() {
             )
     }
 }
+
+private fun WidgetSpec.entityId(): String? = (entity as? EntityRef.One)?.id

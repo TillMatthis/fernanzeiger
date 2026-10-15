@@ -38,6 +38,10 @@ tasks.withType<Test>().configureEach {
         "fernanzeiger.fixtures",
         rootProject.file("../protocol/fixtures").absolutePath,
     )
+    systemProperty(
+        "fernanzeiger.templates",
+        rootProject.file("../protocol/templates").absolutePath,
+    )
 }
 
 dependencies {

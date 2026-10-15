@@ -39,33 +39,62 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `entity_delta` | hub → frame | `entities` that changed since the last snapshot or delta. |
 | `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. `ack.json` is the failure shape. `ack_ok.json` is the success shape. |
 | `alert` | hub → frame | `level` (`info`, `nudge`, `urgent`), `title`, `text`, optional `ttl_ms`. Omitted ttl means the frame's default. `0` means until dismissed. |
-| `config` | hub → frame | `night_mode`: `auto`, `on`, or `off`. Optional `tiles`: the panel layout. |
+| `config` | hub → frame | `night_mode`: `auto`, `on`, or `off`. Optional `template`: the frame layout. |
 | `theme` | hub → frame | Placeholder. `id` plus `#rrggbb` `background`, `foreground`, and `accent`. |
 | `error` | hub → frame | Protocol failure. Not an `ack`. `code`, `text`, optional `peer_v`. |
 
 `config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.
 
-An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `21.5`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The tile list lives on `config`, not on `layout`.
+An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `21.5`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`.
 
 `call_service` is the only command. `service` is `domain.service`, such as `light.turn_on`. The hub splits on the first dot and calls that Home Assistant service with `data` as `service_data`. `ack.ok` is true when Home Assistant accepts the call, and `error` is omitted. Otherwise `error` is `invalid_service`, `home_assistant_not_configured`, `home_assistant_unavailable`, `home_assistant_timeout`, or the Home Assistant error text. The frame shows the optimistic result immediately. An error `ack` with the same `request_id` rolls it back. A success `ack` leaves it in place until `entity_delta` or `snapshot` replaces that entity.
 
-### Tiles
+### Template
 
-`config.tiles` is the ordered list the frame draws. Each tile is `{ "entity_id", "label", "kind" }`. `kind` is `light` (tap to toggle) or `dimmer` (tap to toggle, slider sets `brightness` 0–255). `label` is the title on the canvas. `entity_id` matches a Home Assistant entity. Duplicate ids are ignored after the first. An omitted `tiles` field means an empty list.
+`config.template` is the per-frame layout. Omit it when the hub has no file; do not send `null`. The frame keeps the last template it stored and draws that while the hub is unreachable. A later `config` with a template replaces it live.
 
-The hub reads that object from a JSON file, not from Home Assistant. The file is the `config` body, without the envelope:
+The file on disk is the template object, not the envelope and not the old tile list. [`schema/template.schema.json`](schema/template.schema.json) is the shape. Examples are `protocol/templates/kueche-flur.json` (the kitchen/hall frame, including `TODO.` entity ids) and `protocol/templates/home.json`.
 
 ```json
 {
-  "night_mode": "auto",
-  "tiles": [
-    { "entity_id": "light.kitchen", "label": "Kitchen", "kind": "light" },
-    { "entity_id": "light.dining", "label": "Dining", "kind": "dimmer" }
-  ]
+  "version": 1,
+  "frame_id": "kueche-flur",
+  "calendars": [],
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "spots",
+          "kind": "light",
+          "entity_id": "light.essentials_gu10_7",
+          "col": 0,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": { "label": "Küche Spots" }
+        }
+      ]
+    }
+  ],
+  "rail": [
+    { "page": "home", "icon": "house", "label": "Home" },
+    { "page": "__overview", "icon": "layout-grid", "label": "Alles", "position": "bottom" }
+  ],
+  "idle": { "home_page": "home", "timeout_s": 60 },
+  "night": { "lux_on": 3, "lux_off": 12, "delay_s": 30 }
 }
 ```
 
-`FERNANZEIGER_LAYOUT` is the path. If it is unset or the file cannot be read, the hub sends `night_mode` `auto` and no tiles. A valid `hello` is answered with `snapshot`, then `config`. The example file is `hub/fernanzeiger.layout.json`.
+Pages are `grid` or `fullscreen`. Widgets sit on a 6×4 grid. Allowed spans are 1×1, 2×1, 2×2, 2×3, 6×1, 4×2, 6×2, and 6×4. Cells may touch; they may not overlap or leave the grid. `entity_id` is a string, an array of strings, or `null`. `kind` is a free string. The frame draws `light` and `switch` (a light becomes a dimmer when it has `brightness`, or when `options.dimmer` / `options.presets` is set). Any other kind is a placeholder. `options.calendars` on a widget, when present, is an array of ids from the top-level `calendars` list.
+
+`rail` lists the pages on the left, in order. `__overview` with `position` `bottom` is the All button. Hidden pages stay off the rail and still appear in the overview. `idle.timeout_s` defaults to 60 when omitted. `idle.home_page` must be a page id.
+
+`FERNANZEIGER_TEMPLATE` is the path. `FERNANZEIGER_LAYOUT` is read only when `TEMPLATE` is unset, and it must be this template format. If the variable is unset or the file fails validation, the hub sends `night_mode` `auto` and no template. A valid `hello` is answered with `snapshot`, then `config`.
+
+`layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`. `night_mode` is still accepted and not applied. `template.night` is the hysteresis the frame will use later (`lux_on`, `lux_off`, `delay_s`).
 
 `entity_delta` lists entities that changed. It cannot remove an id, so a removed entity is delivered as a new `snapshot`. Domains outside the five entity kinds are not sent.
 

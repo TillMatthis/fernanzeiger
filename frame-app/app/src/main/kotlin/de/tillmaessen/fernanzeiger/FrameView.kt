@@ -2,20 +2,43 @@ package de.tillmaessen.fernanzeiger
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import de.tillmaessen.fernanzeiger.proto.TileKind
+import de.tillmaessen.fernanzeiger.template.FrameTemplate
+import de.tillmaessen.fernanzeiger.template.WidgetSpec
+import de.tillmaessen.fernanzeiger.template.widgetKey
 
-/** Fullscreen canvas for the wall panel. */
+data class PanelPicture(
+    val template: FrameTemplate? = null,
+    val pageId: String = "home",
+    val overview: Boolean = false,
+    val overlayKey: String? = null,
+    val detailsKey: String? = null,
+    val faces: Map<String, ControlFace> = emptyMap(),
+)
+
+/** Fullscreen canvas. Touches are in view pixels and mapped onto the 1280×800 panel. */
 class FrameView(context: Context) : View(context) {
     private val painter = FramePainter(this)
+    private val fadePaint = Paint()
+    private val fadeRect = RectF()
 
-    var onToggle: ((String) -> Unit)? = null
+    var onToggle: ((WidgetSpec) -> Unit)? = null
+    var onPreset: ((WidgetSpec, Int) -> Unit)? = null
+    var onOpenOverlay: ((String) -> Unit)? = null
+    var onCloseOverlay: (() -> Unit)? = null
+    var onOpenDetails: ((String) -> Unit)? = null
+    var onCloseDetails: (() -> Unit)? = null
+    var onPage: ((String) -> Unit)? = null
+    var onOverview: (() -> Unit)? = null
     var onDragStart: ((String) -> Unit)? = null
     var onDragCancel: ((String) -> Unit)? = null
-
-    /** entity id, brightness 0–255, and whether the finger has lifted. */
     var onBrightness: ((String, Int, Boolean) -> Unit)? = null
+    var onConfigureHub: (() -> Unit)? = null
+    var onUserTouch: (() -> Unit)? = null
 
     var linkStatus: LinkStatus = LinkStatus.Disconnected
         set(value) {
@@ -23,146 +46,476 @@ class FrameView(context: Context) : View(context) {
             refreshDescription()
         }
 
-    var tiles: List<TileFace> = emptyList()
+    var picture: PanelPicture = PanelPicture()
         set(value) {
+            val previous = field
             field = value
+            if (previous.pageId != value.pageId || previous.overview != value.overview) {
+                fadeFrom = previous
+                fadeStart = SystemClock.uptimeMillis()
+            }
+            latchOverlay(previous.overlayKey, value.overlayKey)
+            latchDetails(previous.detailsKey, value.detailsKey)
             refreshDescription()
+            kick()
         }
 
-    private var dragId: String? = null
-    private var tapId: String? = null
+    private var fadeFrom: PanelPicture? = null
+    private var fadeStart = 0L
+    private var overlayDrawn: String? = null
+    private var overlayFrom = 0f
+    private var overlayTo = 0f
+    private var overlayStart = 0L
+    private var detailsDrawn: String? = null
+    private var detailsFrom = 0f
+    private var detailsTo = 0f
+    private var detailsStart = 0L
+
+    private var pressKey: String? = null
+    private var pressFrom = 1f
+    private var pressTo = 1f
+    private var pressStart = 0L
+
+    private var downX = 0f
+    private var downY = 0f
+    private var tapKey: String? = null
+    private var tapAction: TileAction = TileAction.None
+    private var sliderEntity: String? = null
+    private var railBackground = false
     private var skipClick = false
 
+    private val ticker: Runnable = Runnable {
+        invalidate()
+        if (animating(SystemClock.uptimeMillis())) {
+            postOnAnimation(ticker)
+        }
+    }
+    private val clock: Runnable = Runnable {
+        invalidate()
+        postDelayed(clock, 1000L)
+    }
+
     init {
-        setBackgroundColor(PanelTheme.background)
+        setBackgroundColor(PanelTheme.bg)
         isLongClickable = true
-        contentDescription = spokenLabel()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        removeCallbacks(clock)
+        postDelayed(clock, 1000L)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(clock)
+        removeCallbacks(ticker)
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        painter.draw(canvas, width, height, linkStatus, tiles)
+        val now = SystemClock.uptimeMillis()
+        val space = PanelSpace.of(width, height)
+        canvas.drawColor(PanelTheme.bg)
+        canvas.save()
+        canvas.translate(space.dx, space.dy)
+        canvas.scale(space.scale, space.scale)
+        val template = picture.template
+        painter.drawRail(canvas, template, picture.pageId, picture.overview, linkStatus)
+        val fade = fadeAmount(now)
+        if (fade < 1f && fadeFrom != null) {
+            drawBody(canvas, fadeFrom!!, 1f - fade, now)
+        }
+        drawBody(canvas, picture, if (fadeFrom != null) fade else 1f, now)
+        if (fade >= 1f) {
+            fadeFrom = null
+        }
+        val overlayKey = overlayDrawn
+        if (overlayKey != null && template != null) {
+            painter.drawOverlay(canvas, template, overlayKey, picture.faces, motion(now, overlayStart, overlayFrom, overlayTo, overlayDuration()))
+        }
+        val detailsKey = detailsDrawn
+        if (detailsKey != null && template != null) {
+            painter.drawDetails(canvas, template, detailsKey, picture.faces, motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS))
+        }
+        canvas.restore()
+        if (animating(now)) {
+            kick()
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        track(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            performClick()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onDown(event.x, event.y)
+            MotionEvent.ACTION_MOVE -> onMove(event.x, event.y)
+            MotionEvent.ACTION_UP -> {
+                onUp(event.x, event.y, cancel = false)
+                performClick()
+            }
+            MotionEvent.ACTION_CANCEL -> onUp(event.x, event.y, cancel = true)
         }
         super.onTouchEvent(event)
         return true
     }
 
-    override fun performClick(): Boolean {
-        return super.performClick()
-    }
+    override fun performClick(): Boolean = super.performClick()
 
     override fun performLongClick(): Boolean {
         skipClick = true
-        val dragged = dragId
-        dragId = null
-        tapId = null
+        val dragged = sliderEntity
+        sliderEntity = null
         if (dragged != null) {
             onDragCancel?.invoke(dragged)
+        }
+        val key = tapKey
+        tapKey = null
+        releasePress()
+        if (key != null && picture.overlayKey == null && picture.detailsKey == null && !picture.overview) {
+            val widget = picture.template?.widget(key)?.second
+            if (widget != null && (widget.kind == "light" || widget.kind == "switch")) {
+                onOpenDetails?.invoke(key)
+                return true
+            }
+        }
+        if (railBackground) {
+            onConfigureHub?.invoke()
+            return true
         }
         return super.performLongClick()
     }
 
-    private fun track(event: MotionEvent) {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> onDown(event.x, event.y)
-            MotionEvent.ACTION_MOVE -> onMove(event.x)
-            MotionEvent.ACTION_UP -> onUp(event.x, event.y, cancel = false)
-            MotionEvent.ACTION_CANCEL -> onUp(event.x, event.y, cancel = true)
+    private fun drawBody(canvas: Canvas, shot: PanelPicture, alpha: Float, now: Long) {
+        val template = shot.template
+        if (template == null) {
+            if (alpha > 0.9f) {
+                painter.drawEmpty(canvas)
+            }
+            return
+        }
+        val layer = if (alpha < 0.99f) {
+            fadePaint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+            fadeRect.set(PanelGrid.CONTENT_X.toFloat(), 0f, PanelGrid.SCREEN_W.toFloat(), PanelGrid.SCREEN_H.toFloat())
+            canvas.saveLayer(fadeRect, fadePaint)
+        } else {
+            -1
+        }
+        if (shot.overview) {
+            painter.drawOverview(canvas, template, shot.faces, pressKey, pressAlpha(now), now)
+        } else {
+            val page = template.page(shot.pageId)
+            if (page == null) {
+                painter.drawEmpty(canvas)
+            } else {
+                painter.drawPage(canvas, page, shot.faces, pressKey, pressAlpha(now), now)
+            }
+        }
+        if (layer >= 0) {
+            canvas.restoreToCount(layer)
         }
     }
 
     private fun onDown(x: Float, y: Float) {
-        dragId = null
-        tapId = null
-        val hit = hit(x, y) ?: return
-        val tile = tiles[hit.index]
-        val slider = if (tile.kind == TileKind.Dimmer) {
-            TileGeometry.slider(hit.box, density())
-        } else {
-            null
+        onUserTouch?.invoke()
+        val (px, py) = panel(x, y)
+        downX = px
+        downY = py
+        tapKey = null
+        tapAction = TileAction.None
+        sliderEntity = null
+        railBackground = false
+        skipClick = false
+        val template = picture.template ?: return
+        if (overlayDrawn != null && overlayTo > 0f) {
+            onOverlayDown(template, px, py)
+            return
         }
-        if (slider != null && slider.contains(x, y)) {
-            dragId = tile.entityId
-            onDragStart?.invoke(tile.entityId)
-            onBrightness?.invoke(tile.entityId, TileGeometry.brightnessAt(slider, x), false)
-            cancelLongPress()
-        } else {
-            tapId = tile.entityId
+        if (detailsDrawn != null && detailsTo > 0f) {
+            onDetailsDown(px, py)
+            return
+        }
+        val railHit = PanelHit.rail(template).firstOrNull { it.box.contains(px, py) }
+        if (railHit != null) {
+            tapKey = if (railHit.overview) "__rail_overview" else "rail/${railHit.page}"
+            pressToward(tapKey, 0.7f)
+            return
+        }
+        if (px < PanelGrid.RAIL_W) {
+            railBackground = true
+            return
+        }
+        if (picture.overview) {
+            val card = PanelHit.overviewCards(template.pages).firstOrNull { it.outer.contains(px, py) }
+            if (card != null) {
+                tapKey = "overview/${card.page.id}"
+                pressToward(tapKey, 0.7f)
+            }
+            return
+        }
+        val page = template.page(picture.pageId) ?: return
+        for (widget in page.widgets.asReversed()) {
+            val key = widgetKey(page.id, widget.id)
+            val face = picture.faces[key]
+            val action = PanelHit.tileAction(widget, face?.dimmer == true, face?.unavailable == true, px, py)
+            if (action !is TileAction.None) {
+                tapKey = key
+                tapAction = action
+                pressToward(key, 0.7f)
+                return
+            }
         }
     }
 
-    private fun onMove(x: Float) {
-        val id = dragId ?: return
-        cancelLongPress()
-        val slider = sliderFor(id) ?: return
-        onBrightness?.invoke(id, TileGeometry.brightnessAt(slider, x), false)
+    private fun onOverlayDown(template: FrameTemplate, x: Float, y: Float) {
+        val key = overlayDrawn ?: return
+        val widget = template.widget(key)?.second ?: return
+        val close = PanelHit.closeBox(PanelHit.overlayPanel)
+        if (close.contains(x, y)) {
+            tapKey = "overlay-close"
+            return
+        }
+        if (!PanelHit.overlayPanel.contains(x, y)) {
+            tapKey = "overlay-dismiss"
+            return
+        }
+        val slider = PanelHit.overlaySlider()
+        if (slider.contains(x, y)) {
+            val entity = widget.entity.single() ?: return
+            sliderEntity = entity
+            cancelLongPress()
+            onDragStart?.invoke(entity)
+            onBrightness?.invoke(entity, PanelHit.brightnessAt(slider, y), false)
+            return
+        }
+        val presets = PanelHit.overlayPresets(widget)
+        val hit = PanelHit.overlayPresetBoxes(presets.size).indexOfFirst { it.contains(x, y) }
+        if (hit >= 0) {
+            tapKey = "overlay-preset"
+            tapAction = TileAction.Preset(presets[hit])
+        }
+    }
+
+    private fun onDetailsDown(x: Float, y: Float) {
+        val close = PanelHit.closeBox(PanelHit.detailsPanel)
+        tapKey = when {
+            close.contains(x, y) -> "details-close"
+            !PanelHit.detailsPanel.contains(x, y) -> "details-dismiss"
+            else -> null
+        }
+    }
+
+    private fun onMove(x: Float, y: Float) {
+        val (px, py) = panel(x, y)
+        val entity = sliderEntity
+        if (entity != null) {
+            cancelLongPress()
+            onBrightness?.invoke(entity, PanelHit.brightnessAt(PanelHit.overlaySlider(), py), false)
+            return
+        }
+        if (tapKey != null && (kotlin.math.abs(px - downX) > 24f || kotlin.math.abs(py - downY) > 24f)) {
+            tapKey = null
+            tapAction = TileAction.None
+            releasePress()
+        }
     }
 
     private fun onUp(x: Float, y: Float, cancel: Boolean) {
-        val dragged = dragId
+        val (px, py) = panel(x, y)
+        val dragged = sliderEntity
         if (dragged != null) {
-            val slider = sliderFor(dragged)
-            val value = if (slider != null) TileGeometry.brightnessAt(slider, x) else 0
-            onBrightness?.invoke(dragged, value, true)
-        } else if (!cancel && !skipClick && tapId != null) {
-            val hit = hit(x, y)
-            val tile = hit?.let { tiles.getOrNull(it.index) }
-            if (tile?.entityId == tapId) {
-                onToggle?.invoke(tapId!!)
-            }
+            onBrightness?.invoke(dragged, PanelHit.brightnessAt(PanelHit.overlaySlider(), py), true)
+            sliderEntity = null
+        } else if (!cancel && !skipClick) {
+            dispatchTap(px, py)
         }
-        dragId = null
-        tapId = null
+        tapKey = null
+        tapAction = TileAction.None
+        railBackground = false
         skipClick = false
+        releasePress()
     }
 
-    private fun sliderFor(entityId: String): Box? {
-        val index = tiles.indexOfFirst { it.entityId == entityId }
-        if (index < 0) {
-            return null
-        }
-        val box = TileGeometry.place(width.toFloat(), height.toFloat(), tiles.size, density())
-            .getOrNull(index) ?: return null
-        return TileGeometry.slider(box, density())
-    }
-
-    private fun hit(x: Float, y: Float): Hit? {
-        val boxes = TileGeometry.place(width.toFloat(), height.toFloat(), tiles.size, density())
-        boxes.forEachIndexed { index, box ->
-            if (box.contains(x, y)) {
-                return Hit(index, box)
+    private fun dispatchTap(x: Float, y: Float) {
+        val template = picture.template ?: return
+        when (tapKey) {
+            "overlay-close", "overlay-dismiss" -> {
+                onCloseOverlay?.invoke()
+                return
+            }
+            "details-close", "details-dismiss" -> {
+                onCloseDetails?.invoke()
+                return
+            }
+            "overlay-preset" -> {
+                val preset = tapAction as? TileAction.Preset ?: return
+                val widget = overlayDrawn?.let { template.widget(it)?.second } ?: return
+                onPreset?.invoke(widget, preset.percent)
+                return
+            }
+            "__rail_overview" -> {
+                onOverview?.invoke()
+                return
             }
         }
-        return null
+        val key = tapKey ?: return
+        if (key.startsWith("rail/")) {
+            onPage?.invoke(key.removePrefix("rail/"))
+            return
+        }
+        if (key.startsWith("overview/")) {
+            onPage?.invoke(key.removePrefix("overview/"))
+            return
+        }
+        val widget = template.widget(key)?.second ?: return
+        if (!stillOnWidget(widget, x, y)) {
+            return
+        }
+        when (val action = tapAction) {
+            TileAction.Toggle -> onToggle?.invoke(widget)
+            TileAction.Adjust -> onOpenOverlay?.invoke(key)
+            is TileAction.Preset -> onPreset?.invoke(widget, action.percent)
+            TileAction.None -> Unit
+        }
     }
 
-    private fun density(): Float = resources.displayMetrics.density
+    private fun stillOnWidget(widget: WidgetSpec, x: Float, y: Float): Boolean {
+        return PanelGrid.rect(widget.col, widget.row, widget.w, widget.h).contains(x, y)
+    }
+
+    private fun latchOverlay(previous: String?, next: String?) {
+        if (previous == next) {
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val current = motion(now, overlayStart, overlayFrom, overlayTo, overlayDuration())
+        overlayFrom = if (overlayDrawn == null) 0f else current
+        overlayStart = now
+        if (next != null) {
+            overlayDrawn = next
+            overlayTo = 1f
+        } else {
+            overlayTo = 0f
+        }
+    }
+
+    private fun latchDetails(previous: String?, next: String?) {
+        if (previous == next) {
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val current = motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS)
+        detailsFrom = if (detailsDrawn == null) 0f else current
+        detailsStart = now
+        if (next != null) {
+            detailsDrawn = next
+            detailsTo = 1f
+        } else {
+            detailsTo = 0f
+        }
+    }
+
+    private fun overlayDuration(): Long {
+        return if (overlayTo >= overlayFrom) Motion.OVERLAY_IN_MS else Motion.OVERLAY_OUT_MS
+    }
+
+    private fun fadeAmount(now: Long): Float {
+        if (fadeFrom == null) {
+            return 1f
+        }
+        return Motion.progress(now, fadeStart, Motion.FADE_MS)
+    }
+
+    private fun pressToward(key: String?, target: Float) {
+        val now = SystemClock.uptimeMillis()
+        pressFrom = pressAlpha(now)
+        pressTo = target
+        pressStart = now
+        pressKey = key
+        kick()
+    }
+
+    private fun releasePress() {
+        val now = SystemClock.uptimeMillis()
+        pressFrom = pressAlpha(now)
+        pressTo = 1f
+        pressStart = now
+        kick()
+    }
+
+    private fun pressAlpha(now: Long): Float {
+        val t = Motion.progress(now, pressStart, Motion.PRESS_MS)
+        val value = pressFrom + (pressTo - pressFrom) * t
+        if (t >= 1f && pressTo == 1f) {
+            pressKey = null
+        }
+        return value
+    }
+
+    private fun animating(now: Long): Boolean {
+        if (fadeFrom != null && fadeAmount(now) < 1f) {
+            return true
+        }
+        if (overlayDrawn != null && kotlin.math.abs(motion(now, overlayStart, overlayFrom, overlayTo, overlayDuration()) - overlayTo) > 0.01f) {
+            return true
+        }
+        if (overlayDrawn != null && overlayTo == 0f && motion(now, overlayStart, overlayFrom, overlayTo, overlayDuration()) <= 0.01f) {
+            overlayDrawn = null
+        }
+        if (detailsDrawn != null && kotlin.math.abs(motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS) - detailsTo) > 0.01f) {
+            return true
+        }
+        if (detailsDrawn != null && detailsTo == 0f && motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS) <= 0.01f) {
+            detailsDrawn = null
+        }
+        if (pressKey != null && Motion.progress(now, pressStart, Motion.PRESS_MS) < 1f) {
+            return true
+        }
+        return false
+    }
+
+    private fun motion(now: Long, start: Long, from: Float, to: Float, duration: Long): Float {
+        val t = Motion.progress(now, start, duration)
+        return from + (to - from) * t
+    }
+
+    private fun panel(x: Float, y: Float): Pair<Float, Float> {
+        return PanelSpace.of(width, height).toPanel(x, y)
+    }
+
+    private fun kick() {
+        removeCallbacks(ticker)
+        postOnAnimation(ticker)
+    }
 
     private fun refreshDescription() {
-        contentDescription = spokenLabel()
+        contentDescription = spoken()
         invalidate()
     }
 
-    private fun spokenLabel(): String {
-        if (tiles.isEmpty()) {
-            return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${FrameLabels.NO_TILES}."
+    private fun spoken(): String {
+        val template = picture.template
+        if (template == null) {
+            return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${FrameLabels.EMPTY}."
         }
-        val parts = tiles.joinToString(". ") { tile ->
-            val level = if (tile.kind == TileKind.Dimmer) {
-                "${TileBoard.percent(tile.brightness)}%"
-            } else {
-                FrameLabels.value(tile.on)
+        if (picture.overview) {
+            return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${FrameLabels.OVERVIEW}."
+        }
+        val page = template.page(picture.pageId)
+        val parts = page?.widgets?.mapNotNull { widget ->
+            val face = picture.faces[widgetKey(page.id, widget.id)]
+            val value = when {
+                face == null -> null
+                face.unavailable -> FrameLabels.UNAVAILABLE
+                face.dimmer && face.on -> "${TileBoard.percent(face.brightness)}%"
+                face.on -> FrameLabels.ON
+                else -> FrameLabels.OFF
             }
-            "${tile.label} $level"
-        }
-        return "${FrameLabels.APP_NAME}. ${linkStatus.label}. $parts."
+            val label = widget.optionText("label") ?: widget.optionText("text") ?: return@mapNotNull null
+            if (value == null) label else "$label $value"
+        }?.joinToString(". ").orEmpty()
+        return "${FrameLabels.APP_NAME}. ${linkStatus.label}. ${page?.title ?: ""}. $parts."
     }
+}
 
-    private data class Hit(val index: Int, val box: Box)
+private fun de.tillmaessen.fernanzeiger.template.EntityRef.single(): String? {
+    return (this as? de.tillmaessen.fernanzeiger.template.EntityRef.One)?.id
 }

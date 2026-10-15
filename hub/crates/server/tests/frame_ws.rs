@@ -113,7 +113,7 @@ async fn hello_gets_an_empty_snapshot_when_home_assistant_is_not_configured() {
     assert_eq!(config["t"], "config");
     assert_eq!(config["seq"], 2);
     assert_eq!(config["body"]["night_mode"], "auto");
-    assert_eq!(config["body"]["tiles"], json!([]));
+    assert!(config["body"].get("template").is_none());
     assert_eq!(health(addr).await["frames"], 1);
 
     socket.send(Message::Text(command(2))).await.unwrap();

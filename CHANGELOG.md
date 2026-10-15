@@ -8,9 +8,10 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Added
 
+- Per-frame templates. The hub loads `FERNANZEIGER_TEMPLATE` (or `FERNANZEIGER_LAYOUT`, same format), checks the 6×4 grid, and sends the template in `config`. The frame caches it, draws the rail and the All overview, and updates live. `protocol/templates/kueche-flur.json` is the kitchen/hall fixture.
+- Light, switch, and dimmer widgets at S/M/L. Switches call `switch.turn_on` / `switch.turn_off`. A dimmer value opens a slider sheet with presets. Idle returns to the template home page.
 - Home Assistant WebSocket client: long-lived token auth, `subscribe_entities`, `call_service`, and reconnect backoff. Unset `FERNANZEIGER_HA_URL` or `FERNANZEIGER_HA_TOKEN` leaves the snapshot empty.
-- Frame light and dimmer tiles. The hub sends the tile list in `config` from `FERNANZEIGER_LAYOUT`. Taps and the dimmer slider update immediately, revert on an error `ack`, and reconcile on `entity_delta`. Optional entity `brightness` is 0–255.
-- mDNS advertisement of `_fernanzeiger._tcp`, and frame discovery with `NsdManager`. A long-press saves a manual hub URL that overrides discovery.
+- mDNS advertisement of `_fernanzeiger._tcp`, and frame discovery with `NsdManager`. A long-press on the empty rail saves a manual hub URL that overrides discovery.
 - Hub WebSocket `/frame`: one session per panel, a bounded outbound queue, a snapshot of known entities on `hello`, and an `ack` for `call_service`. `/health` includes the connected frame count and entity count.
 - Frame OkHttp client with `hello`, ping, reconnect backoff, and a cleartext network security config for LAN `ws://`.
 - Protocol checks for `wrong_direction` and `seq_gap`, plus an `ack_ok` fixture.
@@ -21,6 +22,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- `config` no longer carries a `tiles` list. The old layout file is not read.
 - `command` is forwarded to Home Assistant instead of being acked `not_implemented`.
 - The frame no longer dials a fixed `10.0.0.1` address.
 - Android application id and namespace are `de.tillmaessen.fernanzeiger`.

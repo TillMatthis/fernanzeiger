@@ -1,0 +1,656 @@
+{
+  "version": 1,
+  "frame_id": "kueche-flur",
+  "calendars": [
+    {
+      "id": "familie",
+      "label": "Familie",
+      "entity_id": "TODO.calendar.familienkalender",
+      "color": "indigo"
+    },
+    {
+      "id": "schule",
+      "label": "Schule",
+      "entity_id": "TODO.calendar.schulplan",
+      "color": "lime"
+    }
+  ],
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "uhr",
+          "kind": "clock",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 4,
+          "h": 2,
+          "options": {
+            "tint": "cream",
+            "show_date": true,
+            "show_week": true
+          }
+        },
+        {
+          "id": "wetter",
+          "kind": "weather",
+          "entity_id": "TODO.weather_home",
+          "col": 4,
+          "row": 0,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "tint": "indigo",
+            "forecast_days": 3
+          }
+        },
+        {
+          "id": "licht_kueche",
+          "kind": "light",
+          "entity_id": "light.essentials_gu10_7",
+          "col": 0,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche Spots"
+          }
+        },
+        {
+          "id": "licht_flur",
+          "kind": "light",
+          "entity_id": "TODO.flur_licht",
+          "col": 1,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Flur"
+          }
+        },
+        {
+          "id": "licht_esstisch",
+          "kind": "light",
+          "entity_id": "light.itius_e27_rgbw",
+          "col": 2,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Esstisch"
+          }
+        },
+        {
+          "id": "licht_stehlampe",
+          "kind": "light",
+          "entity_id": "light.essentials_gu10_8",
+          "col": 3,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Stehlampe"
+          }
+        },
+        {
+          "id": "termine",
+          "kind": "calendar",
+          "entity_id": [
+            "TODO.calendar.familienkalender",
+            "TODO.calendar.schulplan"
+          ],
+          "col": 4,
+          "row": 2,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "mode": "today",
+            "label": "Heute",
+            "calendars": [
+              "familie",
+              "schule"
+            ]
+          }
+        },
+        {
+          "id": "sz_morgen",
+          "kind": "scene",
+          "entity_id": "TODO.scene_morgen",
+          "col": 0,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Morgen",
+            "icon": "sun"
+          }
+        },
+        {
+          "id": "sz_essen",
+          "kind": "scene",
+          "entity_id": "TODO.scene_essen",
+          "col": 1,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Essen",
+            "icon": "utensils",
+            "tint": "khaki"
+          }
+        },
+        {
+          "id": "sz_film",
+          "kind": "scene",
+          "entity_id": "TODO.scene_film",
+          "col": 2,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Film",
+            "icon": "play"
+          }
+        },
+        {
+          "id": "sz_alles_aus",
+          "kind": "scene",
+          "entity_id": "TODO.scene_alles_aus",
+          "col": 3,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Alles aus",
+            "icon": "zap"
+          }
+        }
+      ]
+    },
+    {
+      "id": "licht",
+      "title": "Licht & Räume",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "t",
+          "kind": "title",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "text": "Licht & Räume"
+          }
+        },
+        {
+          "id": "k1",
+          "kind": "switch",
+          "entity_id": "switch.sonoff_1002199870_1",
+          "col": 2,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche Decke"
+          }
+        },
+        {
+          "id": "k2",
+          "kind": "light",
+          "entity_id": "light.essentials_gu10_7",
+          "col": 3,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche Spots"
+          }
+        },
+        {
+          "id": "k3",
+          "kind": "switch",
+          "entity_id": "switch.sonoff_10020c9579_1",
+          "col": 4,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche Arbeit"
+          }
+        },
+        {
+          "id": "rk",
+          "kind": "cover",
+          "entity_id": "cover.kuche",
+          "col": 5,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Rollo Küche"
+          }
+        },
+        {
+          "id": "f1",
+          "kind": "light",
+          "entity_id": "TODO.flur_licht",
+          "col": 0,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Flur",
+            "placeholder": true
+          }
+        },
+        {
+          "id": "e1",
+          "kind": "light",
+          "entity_id": "light.itius_e27_rgbw",
+          "col": 2,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Esstisch RGBW"
+          }
+        },
+        {
+          "id": "re",
+          "kind": "cover",
+          "entity_id": "cover.esstisch",
+          "col": 4,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Rollo Esszimmer",
+            "buttons": [
+              "open",
+              "stop",
+              "close"
+            ]
+          }
+        },
+        {
+          "id": "w1",
+          "kind": "switch",
+          "entity_id": "switch.sonoff_10021936c7_1",
+          "col": 0,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Wohnen Decke"
+          }
+        },
+        {
+          "id": "w2",
+          "kind": "switch",
+          "entity_id": "switch.sonoff_1002198678_1",
+          "col": 1,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Wohnen Wand"
+          }
+        },
+        {
+          "id": "w3",
+          "kind": "light",
+          "entity_id": "light.essentials_gu10_8",
+          "col": 2,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Stehlampe"
+          }
+        },
+        {
+          "id": "rw",
+          "kind": "cover",
+          "entity_id": "cover.wohnen_links",
+          "col": 3,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Rollo Wohnen"
+          }
+        },
+        {
+          "id": "rall",
+          "kind": "cover_group",
+          "entity_id": [
+            "cover.kuche",
+            "cover.esstisch",
+            "cover.wohnen_links"
+          ],
+          "col": 4,
+          "row": 2,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Alle Rollos EG",
+            "buttons": [
+              "open",
+              "close"
+            ]
+          }
+        },
+        {
+          "id": "szenen",
+          "kind": "scene_bar",
+          "entity_id": [
+            "TODO.scene_morgen",
+            "TODO.scene_essen",
+            "TODO.scene_film",
+            "TODO.scene_alles_aus",
+            "TODO.scene_nacht"
+          ],
+          "col": 0,
+          "row": 3,
+          "w": 6,
+          "h": 1,
+          "options": {
+            "label": "Szenen"
+          }
+        }
+      ]
+    },
+    {
+      "id": "kalender",
+      "title": "Familienkalender",
+      "hidden": false,
+      "type": "fullscreen",
+      "widgets": [
+        {
+          "id": "woche",
+          "kind": "calendar",
+          "entity_id": [
+            "TODO.calendar.familienkalender",
+            "TODO.calendar.schulplan"
+          ],
+          "col": 0,
+          "row": 0,
+          "w": 6,
+          "h": 4,
+          "options": {
+            "mode": "week",
+            "hours": [
+              7,
+              21
+            ],
+            "calendars": [
+              "familie",
+              "schule"
+            ]
+          }
+        }
+      ],
+      "options": {
+        "calendars": [
+          {
+            "id": "familie",
+            "label": "Familie",
+            "entity_id": "TODO.calendar.familienkalender",
+            "color": "indigo"
+          },
+          {
+            "id": "schule",
+            "label": "Schule",
+            "entity_id": "TODO.calendar.schulplan",
+            "color": "lime"
+          }
+        ],
+        "default_filter": "alle",
+        "filter_reset": [
+          "leave_page",
+          "idle"
+        ]
+      }
+    },
+    {
+      "id": "familie",
+      "title": "Familie",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "t",
+          "kind": "title",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "text": "Familie"
+          }
+        },
+        {
+          "id": "einkauf",
+          "kind": "todo",
+          "entity_id": "todo.einkaufsliste",
+          "col": 0,
+          "row": 1,
+          "w": 2,
+          "h": 3,
+          "options": {
+            "label": "Einkaufsliste",
+            "tint": "cream"
+          }
+        },
+        {
+          "id": "ford",
+          "kind": "ev",
+          "entity_id": "TODO.sensor.ford_prefect_battery_level",
+          "col": 2,
+          "row": 0,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "label": "Ford Prefect",
+            "charging_entity": "TODO.binary_sensor.ford_prefect_charging",
+            "range_entity": "TODO.sensor.ford_prefect_range"
+          }
+        },
+        {
+          "id": "bronco",
+          "kind": "ev",
+          "entity_id": "TODO.sensor.gentleman_bronco_battery_level",
+          "col": 4,
+          "row": 0,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "label": "Gentleman Bronco",
+            "charging_entity": "TODO.binary_sensor.gentleman_bronco_charging",
+            "range_entity": "TODO.sensor.gentleman_bronco_range"
+          }
+        },
+        {
+          "id": "pv",
+          "kind": "solar",
+          "entity_id": "TODO.sensor.kostal_plenticore_dc_power",
+          "col": 2,
+          "row": 2,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "label": "Solar · Kostal Plenticore",
+            "tint": "lime",
+            "energy_today": "TODO.sensor.kostal_plenticore_yield_today",
+            "battery": "TODO.sensor.kostal_plenticore_battery_soc",
+            "grid": "TODO.sensor.kostal_plenticore_grid_power"
+          }
+        },
+        {
+          "id": "luft",
+          "kind": "ventilation",
+          "entity_id": "TODO.fan.recovair",
+          "col": 4,
+          "row": 2,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "label": "Lüftung · recoVAIR",
+            "levels": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "supply_temp": "TODO.sensor.recovair_supply_temp",
+            "filter": "TODO.sensor.recovair_filter_days"
+          }
+        }
+      ]
+    },
+    {
+      "id": "diagnose",
+      "title": "Diagnose",
+      "hidden": true,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "t",
+          "kind": "title",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "text": "Diagnose"
+          }
+        },
+        {
+          "id": "ha",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 2,
+          "row": 0,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Home Assistant",
+            "metric": "ws_connected"
+          }
+        },
+        {
+          "id": "lux",
+          "kind": "diag",
+          "entity_id": "sensor.frame_kueche_flur_lux",
+          "col": 4,
+          "row": 0,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Lichtsensor",
+            "metric": "lux"
+          }
+        },
+        {
+          "id": "net",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 0,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "WLAN",
+            "metric": "rssi"
+          }
+        },
+        {
+          "id": "ver",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 2,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "App / Template",
+            "metric": "version"
+          }
+        },
+        {
+          "id": "mem",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 4,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Speicher",
+            "metric": "heap"
+          }
+        },
+        {
+          "id": "ents",
+          "kind": "diag_list",
+          "entity_id": null,
+          "col": 0,
+          "row": 2,
+          "w": 6,
+          "h": 2,
+          "options": {
+            "label": "Offene Platzhalter",
+            "metric": "unresolved_entities"
+          }
+        }
+      ]
+    }
+  ],
+  "rail": [
+    {
+      "page": "home",
+      "icon": "house",
+      "label": "Home"
+    },
+    {
+      "page": "licht",
+      "icon": "lightbulb",
+      "label": "Licht"
+    },
+    {
+      "page": "kalender",
+      "icon": "calendar",
+      "label": "Kalender"
+    },
+    {
+      "page": "familie",
+      "icon": "users",
+      "label": "Familie"
+    },
+    {
+      "page": "__overview",
+      "icon": "layout-grid",
+      "label": "Alles",
+      "position": "bottom"
+    }
+  ],
+  "idle": {
+    "home_page": "home",
+    "timeout_s": 60
+  },
+  "night": {
+    "lux_on": 3,
+    "lux_off": 12,
+    "delay_s": 30
+  }
+}

@@ -1,0 +1,209 @@
+package de.tillmaessen.fernanzeiger
+
+import de.tillmaessen.fernanzeiger.template.FrameTemplate
+import de.tillmaessen.fernanzeiger.template.OVERVIEW_PAGE
+import de.tillmaessen.fernanzeiger.template.PageSpec
+import de.tillmaessen.fernanzeiger.template.WidgetSpec
+import kotlin.math.min
+
+data class RailSlot(
+    val page: String,
+    val label: String,
+    val icon: String,
+    val overview: Boolean,
+    val box: Box,
+)
+
+data class OverviewCard(
+    val page: PageSpec,
+    val outer: Box,
+    val preview: Box,
+)
+
+sealed class TileAction {
+    data object None : TileAction()
+    data object Toggle : TileAction()
+    data object Adjust : TileAction()
+    data class Preset(val percent: Int) : TileAction()
+}
+
+/** Hit targets in 1280×800 panel pixels. Drawing uses the same boxes. */
+object PanelHit {
+    const val OVERVIEW_HEADER = 64
+    const val OVERVIEW_GAP = 24
+    private const val CARD_PAD = 12f
+    private const val PREVIEW_H = 136f
+    private const val LABEL_BLOCK = 40f
+
+    fun rail(template: FrameTemplate): List<RailSlot> {
+        val top = ArrayList<RailSlot>()
+        var bottomLabel = "Alles"
+        var bottomIcon = "layout-grid"
+        for (item in template.rail) {
+            if (item.page == OVERVIEW_PAGE) {
+                bottomLabel = item.label
+                bottomIcon = item.icon
+                continue
+            }
+            val page = template.page(item.page) ?: continue
+            if (page.hidden || item.position == "bottom") {
+                continue
+            }
+            top.add(placeholder(item.page, item.label, item.icon, overview = false))
+        }
+        val bottomY = PanelGrid.SCREEN_H - PanelGrid.RAIL_PAD_Y - PanelGrid.RAIL_ITEM
+        val placed = ArrayList<RailSlot>(top.size + 1)
+        var y = PanelGrid.RAIL_PAD_Y
+        for (slot in top) {
+            val next = y + PanelGrid.RAIL_ITEM
+            if (next > bottomY - PanelGrid.RAIL_GAP) {
+                break
+            }
+            placed.add(slot.copy(box = itemBox(y)))
+            y += PanelGrid.RAIL_ITEM + PanelGrid.RAIL_GAP
+        }
+        placed.add(
+            RailSlot(OVERVIEW_PAGE, bottomLabel, bottomIcon, overview = true, box = itemBox(bottomY)),
+        )
+        return placed
+    }
+
+    fun overviewCards(pages: List<PageSpec>): List<OverviewCard> {
+        if (pages.isEmpty()) {
+            return emptyList()
+        }
+        val cols = min(4, pages.size)
+        val rows = (pages.size + cols - 1) / cols
+        val gap = PanelGrid.GUTTER.toFloat()
+        val width = (PanelGrid.span(PanelGrid.COLS) - gap * (cols - 1)) / cols
+        val natural = CARD_PAD + PREVIEW_H + LABEL_BLOCK
+        val available = PanelGrid.SCREEN_H - PanelGrid.CONTENT_Y - cardTop() - PanelGrid.MARGIN_TB
+        val height = if (rows <= 1) {
+            natural
+        } else {
+            val needed = rows * natural + (rows - 1) * gap
+            if (needed <= available) natural else (available - (rows - 1) * gap) / rows
+        }
+        return pages.mapIndexed { index, page ->
+            val col = index % cols
+            val row = index / cols
+            val left = PanelGrid.CONTENT_X + col * (width + gap)
+            val top = cardTop() + row * (height + gap)
+            val outer = Box(left, top, left + width, top + height)
+            val previewBottom = (outer.bottom - LABEL_BLOCK).coerceAtLeast(outer.top + CARD_PAD)
+            OverviewCard(
+                page = page,
+                outer = outer,
+                preview = Box(
+                    outer.left + CARD_PAD,
+                    outer.top + CARD_PAD,
+                    outer.right - CARD_PAD,
+                    previewBottom,
+                ),
+            )
+        }
+    }
+
+    fun cardTop(): Float {
+        return (PanelGrid.CONTENT_Y + OVERVIEW_HEADER + OVERVIEW_GAP).toFloat()
+    }
+
+    fun tileAction(widget: WidgetSpec, dimmer: Boolean, unavailable: Boolean, x: Float, y: Float): TileAction {
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        if (!box.contains(x, y) || unavailable) {
+            return TileAction.None
+        }
+        if (widget.kind != "light" && widget.kind != "switch") {
+            return TileAction.None
+        }
+        if (!dimmer) {
+            return TileAction.Toggle
+        }
+        if (widget.w >= 2 && widget.h >= 2) {
+            val presets = largePresets(widget)
+            val boxes = presetBoxes(box, presets.size)
+            val hit = boxes.indexOfFirst { it.contains(x, y) }
+            if (hit >= 0) {
+                return TileAction.Preset(presets[hit])
+            }
+            val presetTop = boxes.firstOrNull()?.top ?: (box.bottom - PanelGrid.TILE_PAD - 48f)
+            if (y >= box.top + 72f && y < presetTop) {
+                return TileAction.Adjust
+            }
+            return TileAction.Toggle
+        }
+        val adjustTop = if (widget.w >= 2) box.bottom - 112f else box.bottom - 72f
+        return if (y >= adjustTop) TileAction.Adjust else TileAction.Toggle
+    }
+
+    fun largePresets(widget: WidgetSpec): List<Int> {
+        return widget.optionInts("presets") ?: listOf(0, 50, 100)
+    }
+
+    fun overlayPresets(widget: WidgetSpec): List<Int> {
+        return widget.optionInts("presets") ?: listOf(0, 25, 50, 75, 100)
+    }
+
+    fun presetBoxes(box: Box, count: Int, height: Float = 48f): List<Box> {
+        if (count <= 0) {
+            return emptyList()
+        }
+        val bottom = box.bottom - PanelGrid.TILE_PAD
+        val top = bottom - height
+        val gap = 8f
+        val left = box.left + PanelGrid.TILE_PAD
+        val right = box.right - PanelGrid.TILE_PAD
+        val width = (right - left - gap * (count - 1)) / count
+        return List(count) { index ->
+            val start = left + index * (width + gap)
+            Box(start, top, start + width, bottom)
+        }
+    }
+
+    val overlayPanel = Box(304f, 120f, 1088f, 680f)
+    val detailsPanel = Box(304f, 180f, 1088f, 620f)
+
+    fun closeBox(panel: Box): Box {
+        val left = panel.right - PanelGrid.OVERLAY_PAD - 64f
+        val top = panel.top + PanelGrid.OVERLAY_PAD
+        return Box(left, top, left + 64f, top + 64f)
+    }
+
+    fun overlaySlider(): Box {
+        val left = overlayPanel.left + PanelGrid.OVERLAY_PAD
+        val top = overlayPanel.top + PanelGrid.OVERLAY_PAD + 80f
+        val bottom = overlayPanel.bottom - PanelGrid.OVERLAY_PAD
+        return Box(left, top, left + 160f, bottom)
+    }
+
+    fun overlayPresetBoxes(count: Int): List<Box> {
+        if (count <= 0) {
+            return emptyList()
+        }
+        val left = overlayPanel.left + PanelGrid.OVERLAY_PAD + 160f + 40f
+        val right = overlayPanel.right - PanelGrid.OVERLAY_PAD
+        val bottom = overlayPanel.bottom - PanelGrid.OVERLAY_PAD
+        val top = bottom - 64f
+        val gap = 8f
+        val width = (right - left - gap * (count - 1)) / count
+        return List(count) { index ->
+            val start = left + index * (width + gap)
+            Box(start, top, start + width, bottom)
+        }
+    }
+
+    fun brightnessAt(slider: Box, y: Float): Int {
+        val span = (slider.bottom - slider.top).coerceAtLeast(1f)
+        val fraction = ((slider.bottom - y) / span).coerceIn(0f, 1f)
+        return (fraction * TileBoard.FULL).toInt().coerceIn(0, TileBoard.FULL)
+    }
+
+    private fun itemBox(y: Int): Box {
+        val left = ((PanelGrid.RAIL_W - PanelGrid.RAIL_ITEM) / 2).toFloat()
+        return Box(left, y.toFloat(), left + PanelGrid.RAIL_ITEM, y + PanelGrid.RAIL_ITEM.toFloat())
+    }
+
+    private fun placeholder(page: String, label: String, icon: String, overview: Boolean): RailSlot {
+        return RailSlot(page, label, icon, overview, box = Box(0f, 0f, 0f, 0f))
+    }
+}

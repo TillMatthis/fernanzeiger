@@ -9,7 +9,7 @@ The frame dials the hub. The hub does not connect to the panel. There is no logi
 | Path | What it is |
 | --- | --- |
 | `hub/` | Rust workspace. `core` holds entities, `proto` the JSON envelope, `ha` the Home Assistant WebSocket client, `server` the axum binary. |
-| `frame-app/` | Android app, minSdk 23. A fullscreen canvas draws light and dimmer tiles. OkHttp is the only network library. |
+| `frame-app/` | Android app, minSdk 23. A fullscreen canvas draws the template: rail, pages, lights, switches, and dimmers. OkHttp is the only network library. |
 | `protocol/` | Version 1 messages: the README, a JSON Schema, and golden fixtures. |
 | `deploy/` | Hub image and Compose file. Host networking is there for mDNS. |
 | `docs/` | Architecture and how to contribute. |
@@ -27,7 +27,7 @@ The process listens on `0.0.0.0:8787` (`FERNANZEIGER_BIND` overrides it) and adv
 
 `FERNANZEIGER_HA_URL` is the Home Assistant base URL (`http://192.168.178.10:8123` or an already-websocket `ws://` URL). `FERNANZEIGER_HA_TOKEN` is a long-lived access token. If either is unset, the hub still runs and `hello` gets an empty snapshot.
 
-`FERNANZEIGER_LAYOUT` is a JSON file whose body is the `config` message: `night_mode` and `tiles` (`entity_id`, `label`, `kind` of `light` or `dimmer`). See `protocol/README.md` and `hub/fernanzeiger.layout.json`. If the variable is unset, the frame gets no tiles.
+`FERNANZEIGER_TEMPLATE` is a per-frame template (`pages`, `widgets`, `rail`, `idle`, `night`, optional `calendars`). `FERNANZEIGER_LAYOUT` is the same path when `TEMPLATE` is unset. See `protocol/README.md` and `protocol/templates/kueche-flur.json`. If neither variable is set, or the file is invalid, the frame keeps whatever template it cached.
 
 ```bash
 cargo fmt --check
@@ -41,7 +41,7 @@ JDK 21 runs Gradle. The app bytecode targets Java 17 so the DEX still runs on An
 
 The frame discovers `_fernanzeiger._tcp` with `NsdManager` and dials `ws://<hub>:8787/frame`. A long-press on the panel saves a manual URL (for example `ws://192.168.178.20:8787/frame`) which overrides discovery. Cleartext `ws://` is allowed because the hub is a LAN address; targetSdk 35 blocks it otherwise.
 
-The canvas is a 1280×800 landscape grid. Tiles come from the hub `config`. A light tile toggles on tap. A dimmer tile toggles on tap and sends `brightness` while the slider moves, at most every 150 ms, plus the final value on release. The panel shows that change immediately, reverts it on an error `ack`, and replaces it when `entity_delta` arrives. Titles use Gravitas One (OFL, `frame-app/third_party/gravitas-one/`). Values use the system sans. Colors live in `PanelTheme`.
+The canvas is a 1280×800 landscape grid: 112 px rail, 16 px side margins, 24 px top and bottom, 176 px cells, 16 px gutters. Pages, the rail, and the All overview come from the template. A light or switch tile toggles on tap (`switch` calls `switch.turn_on` / `switch.turn_off`). A dimmer's value opens a fullscreen slider; presets and the slider send `brightness`, at most every 150 ms while the finger moves, plus the final value on release. The panel shows that change immediately, reverts it on an error `ack`, and replaces it when `entity_delta` arrives. Idle returns to the template's home page. A long-press on a light or switch opens a short details sheet. A long-press on the empty rail sets the hub URL. Titles and the clock use Gravitas One (OFL, `frame-app/third_party/gravitas-one/`). Values use the system sans. Icons are Lucide (ISC, `frame-app/third_party/lucide/`). Colors live in `PanelTheme`.
 
 ```bash
 cd frame-app

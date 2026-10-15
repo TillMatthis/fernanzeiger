@@ -26,7 +26,7 @@ use tokio::net::TcpListener;
 use hyper_util as _;
 
 pub use fernanzeiger_ha::HaConfig;
-pub use layout::{empty_layout, load_layout};
+pub use layout::{empty_layout, load_template};
 pub use mdns::advertise;
 
 #[derive(Clone)]
@@ -48,7 +48,7 @@ impl AppState {
         }
     }
 
-    /// Replace the tile list sent after each `hello`.
+    /// Replace the template sent after each `hello`.
     pub fn set_layout(&mut self, layout: Config) {
         self.layout = layout;
     }
