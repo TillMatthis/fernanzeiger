@@ -7,15 +7,19 @@ mod accept;
 mod envelope;
 mod messages;
 mod seq;
+mod template;
 
 pub use accept::{accept_inbound, decode_message, Accept, VERSION_MISMATCH_TEXT};
 pub use envelope::{Decoded, Envelope};
 pub use messages::{
     Ack, Alert, AlertLevel, Command, Config, EntityDelta, EntityKind, EntityState, ErrorBody,
-    ErrorCode, Hello, Layout, Message, NightMode, Screen, Snapshot, Theme, Tile, TileKind,
-    CALL_SERVICE,
+    ErrorCode, Hello, Layout, Message, NightMode, Screen, Snapshot, Theme, CALL_SERVICE,
 };
 pub use seq::{SeqGate, SEQ_GAP_TEXT};
+pub use template::{
+    CalendarSource, EntityRef, FrameTemplate, Idle, Night, Page, PageType, RailItem, Widget,
+    GRID_COLS, GRID_ROWS, OVERVIEW_PAGE,
+};
 
 /// The only protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 1;

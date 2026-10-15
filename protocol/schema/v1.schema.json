@@ -52,16 +52,9 @@
         "brightness": { "type": "integer", "minimum": 0, "maximum": 255 }
       }
     },
-    "tileKind": { "enum": ["light", "dimmer"] },
-    "tile": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["entity_id", "label", "kind"],
-      "properties": {
-        "entity_id": { "$ref": "#/$defs/nonEmpty" },
-        "label": { "$ref": "#/$defs/nonEmpty" },
-        "kind": { "$ref": "#/$defs/tileKind" }
-      }
+    "templateFile": {
+      "description": "Per-frame template. The standalone file schema is template.schema.json.",
+      "type": "object"
     },
     "hello": {
       "type": "object",
@@ -153,7 +146,7 @@
       "required": ["night_mode"],
       "properties": {
         "night_mode": { "enum": ["auto", "on", "off"] },
-        "tiles": { "type": "array", "items": { "$ref": "#/$defs/tile" } }
+        "template": { "$ref": "#/$defs/templateFile" }
       }
     },
     "theme": {

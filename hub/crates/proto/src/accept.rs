@@ -183,7 +183,7 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
     match message_type {
         "ack" => &["error"],
         "alert" => &["ttl_ms"],
-        "config" => &["tiles"],
+        "config" => &["template"],
         "error" => &["peer_v"],
         _ => &[],
     }
@@ -294,9 +294,8 @@ fn validate_alert(alert: &Alert) -> Result<(), Reason> {
 }
 
 fn validate_config(config: &Config) -> Result<(), Reason> {
-    for tile in &config.tiles {
-        nonempty("entity_id", &tile.entity_id)?;
-        nonempty("label", &tile.label)?;
+    if let Some(template) = &config.template {
+        template.validate().map_err(Reason::malformed)?;
     }
     Ok(())
 }

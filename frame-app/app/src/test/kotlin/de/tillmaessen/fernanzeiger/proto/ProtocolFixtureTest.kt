@@ -99,11 +99,14 @@ class ProtocolFixtureTest {
             "config.json" -> {
                 val config = envelope.message as Message.Config
                 assertEquals(NightMode.Auto, config.nightMode)
-                assertEquals("light.kitchen", config.tiles[0].entityId)
-                assertEquals("Kitchen", config.tiles[0].label)
-                assertEquals(TileKind.Light, config.tiles[0].kind)
-                assertEquals("light.dining", config.tiles[1].entityId)
-                assertEquals(TileKind.Dimmer, config.tiles[1].kind)
+                val template = config.template!!
+                assertEquals("panel-kitchen", template.frameId)
+                val widgets = template.page("home")!!.widgets
+                assertEquals("light.kitchen", widgets[0].entity.single())
+                assertEquals("Kitchen", widgets[0].optionText("label"))
+                assertEquals("light", widgets[0].kind)
+                assertEquals("light.dining", widgets[1].entity.single())
+                assertTrue(widgets[1].wantsDimmer())
             }
             "theme.json" -> {
                 val theme = envelope.message as Message.Theme

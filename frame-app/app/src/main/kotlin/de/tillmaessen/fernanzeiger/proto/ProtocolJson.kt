@@ -1,5 +1,6 @@
 package de.tillmaessen.fernanzeiger.proto
 
+import de.tillmaessen.fernanzeiger.template.TemplateJson
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -151,11 +152,12 @@ object ProtocolJson {
     }
 
     private fun parseConfig(body: JSONObject): Message.Config {
-        body.requireFields(setOf("night_mode", "tiles"), setOf("night_mode"))
-        body.denyNull("tiles")
+        body.requireFields(setOf("night_mode", "template"), setOf("night_mode"))
+        body.denyNull("template")
+        val template = if (body.has("template")) TemplateJson.parseObject(body.getJSONObject("template")) else null
         return Message.Config(
             nightMode = NightMode.fromWire(body.requireText("night_mode")),
-            tiles = if (body.has("tiles")) body.getJSONArray("tiles").tiles() else emptyList(),
+            template = template,
         )
     }
 
@@ -219,7 +221,9 @@ object ProtocolJson {
                 .also { obj -> message.ttlMs?.let { obj.put("ttl_ms", it) } }
             is Message.Config -> JSONObject()
                 .put("night_mode", message.nightMode.wire)
-                .put("tiles", message.tiles.toTileArray())
+                .also { obj ->
+                    message.template?.let { obj.put("template", TemplateJson.toJson(it)) }
+                }
             is Message.Theme -> JSONObject()
                 .put("id", message.id)
                 .put("background", message.background)
@@ -249,34 +253,6 @@ private fun JSONArray.entities(): List<EntityState> {
             brightness = entity.optionalBrightness(),
         )
     }
-}
-
-private fun JSONArray.tiles(): List<Tile> {
-    return (0 until length()).map { index ->
-        val tile = getJSONObject(index)
-        tile.requireFields(
-            setOf("entity_id", "label", "kind"),
-            setOf("entity_id", "label", "kind"),
-        )
-        Tile(
-            entityId = tile.requireText("entity_id"),
-            label = tile.requireText("label"),
-            kind = TileKind.fromWire(tile.requireText("kind")),
-        )
-    }
-}
-
-private fun List<Tile>.toTileArray(): JSONArray {
-    val array = JSONArray()
-    for (tile in this) {
-        array.put(
-            JSONObject()
-                .put("entity_id", tile.entityId)
-                .put("label", tile.label)
-                .put("kind", tile.kind.wire),
-        )
-    }
-    return array
 }
 
 private fun JSONObject.optionalBrightness(): Int? {

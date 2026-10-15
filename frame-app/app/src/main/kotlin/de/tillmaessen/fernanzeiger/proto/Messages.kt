@@ -1,5 +1,7 @@
 package de.tillmaessen.fernanzeiger.proto
 
+import de.tillmaessen.fernanzeiger.template.FrameTemplate
+
 class ProtocolException(message: String) : IllegalArgumentException(message)
 
 const val PROTOCOL_VERSION = 1
@@ -40,16 +42,6 @@ enum class NightMode(val wire: String) {
     }
 }
 
-enum class TileKind(val wire: String) {
-    Light("light"),
-    Dimmer("dimmer"),
-    ;
-
-    companion object {
-        fun fromWire(value: String): TileKind = entries.wire(value, "tile kind")
-    }
-}
-
 enum class ErrorCode(val wire: String) {
     VersionMismatch("version_mismatch"),
     InconsistentVersion("inconsistent_version"),
@@ -74,12 +66,6 @@ data class EntityState(
     val name: String,
     val state: String,
     val brightness: Int? = null,
-)
-
-data class Tile(
-    val entityId: String,
-    val label: String,
-    val kind: TileKind,
 )
 
 data class Layout(val id: String)
@@ -138,7 +124,7 @@ sealed class Message {
 
     data class Config(
         val nightMode: NightMode,
-        val tiles: List<Tile> = emptyList(),
+        val template: FrameTemplate? = null,
     ) : Message() {
         override val t: String = "config"
     }
@@ -175,7 +161,6 @@ private fun <E> List<E>.wire(value: String, label: String): E where E : Enum<E> 
             is EntityKind -> entry.wire
             is AlertLevel -> entry.wire
             is NightMode -> entry.wire
-            is TileKind -> entry.wire
             is ErrorCode -> entry.wire
             else -> throw ProtocolException("not a wire enum")
         }

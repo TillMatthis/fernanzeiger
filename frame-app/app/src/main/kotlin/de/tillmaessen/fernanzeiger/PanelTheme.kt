@@ -1,29 +1,89 @@
 package de.tillmaessen.fernanzeiger
 
 /**
- * Lagos-style tokens for the 1280×800 panel.
+ * Day palette and type scale from `tokens.json`.
  *
- * Dark ground, cream type, orange only on the active mark and the slider.
- * Titles use Gravitas One. Values use the system sans. Change tokens here;
- * the painter should not invent new colors.
+ * Night colours are here so a later change can switch [mode] without
+ * hunting hex values. This build always draws [PaletteMode.Day].
+ * Gravitas One is only for titles and the clock. Values use the sans face.
  */
-object PanelTheme {
-    const val background = 0xFF161311.toInt()
-    const val cream = 0xFFF4E8D4.toInt()
-    const val creamMuted = 0xFFB7A894.toInt()
-    const val accent = 0xFFE28A3C.toInt()
-    const val card = 0xFF221E1A.toInt()
-    const val cardOn = 0xFF2C241C.toInt()
-    const val track = 0xFF3C342C.toInt()
-
-    const val titleSp = 26f
-    const val valueSp = 20f
-    const val statusSp = 16f
-    const val emptySp = 18f
-
-    const val marginDp = 24f
-    const val headerDp = 72f
-    const val gapDp = 16f
-    const val columns = 4
-    const val cardRadiusDp = 16f
+enum class PaletteMode {
+    Day,
+    Night,
 }
+
+object PanelTheme {
+    val mode: PaletteMode = PaletteMode.Day
+
+    const val bg = 0xFF12151C.toInt()
+    const val rail = 0xFF0D1015.toInt()
+    const val surface = 0xFF1C2029.toInt()
+    const val surface2 = 0xFF2B2F38.toInt()
+    const val text = 0xFFF6EFD3.toInt()
+    const val muted = 0xFFA99E84.toInt()
+    const val accent = 0xFFFFB249.toInt()
+    const val cream = 0xFFF6EFD3.toInt()
+    const val ink = 0xFF12151C.toInt()
+    const val indigo = 0xFF3E3BA8.toInt()
+    const val khaki = 0xFF4A4538.toInt()
+    const val lime = 0xFFB5C23E.toInt()
+    const val magenta = 0xFF8C4A80.toInt()
+    const val critical = 0xFFB8322A.toInt()
+    const val onAccent = 0xFF5A3D10.toInt()
+    const val onCream = 0xFF6B6450.toInt()
+    const val onLime = 0xFF4A5010.toInt()
+    const val onIndigo = 0xFFC9C7F2.toInt()
+
+    const val nightBg = 0xFF000000.toInt()
+    const val nightText = 0xFF5C4A2A.toInt()
+    const val nightMuted = 0xFF3A2F1C.toInt()
+    const val nightAccent = 0xFF7A5520.toInt()
+    const val nightCritical = 0xFFB8322A.toInt()
+
+    /** `#12151c` at 82% opacity. Solid, no blur. */
+    const val backdrop = 0xD212151C.toInt()
+
+    const val clock = 120f
+    const val clockM = 72f
+    const val clockL = 96f
+    const val title = 40f
+    const val valueXl = 120f
+    const val valueL = 72f
+    const val value = 40f
+    const val unit = 20f
+    const val unitXl = 48f
+    const val name = 24f
+    const val body = 16f
+    const val label = 14f
+    const val button = 16f
+    const val buttonOverlay = 18f
+    const val railLabel = 11f
+    const val overviewName = 18f
+
+    const val trackLabel = 0.10f
+    const val trackButton = 0.08f
+    const val trackRail = 0.08f
+    const val trackValue = -0.02f
+
+    fun tint(name: String?): Ink {
+        return when (name) {
+            "cream" -> Ink(cream, ink, onCream)
+            "amber" -> Ink(accent, ink, onAccent)
+            "indigo" -> Ink(indigo, text, onIndigo)
+            "khaki" -> Ink(khaki, text, muted)
+            "lime" -> Ink(lime, ink, onLime)
+            "magenta" -> Ink(magenta, text, text)
+            else -> Ink(surface, text, muted)
+        }
+    }
+
+    fun onLight(): Ink = Ink(accent, ink, onAccent)
+
+    fun offTile(): Ink = Ink(surface, text, muted)
+}
+
+data class Ink(
+    val bg: Int,
+    val fg: Int,
+    val sub: Int,
+)

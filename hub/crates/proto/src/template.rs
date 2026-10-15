@@ -1,0 +1,535 @@
+//! Per-frame template. The file is not an envelope.
+//!
+//! Pages are `grid` or `fullscreen`. Widgets sit on a 6×4 grid. The frame
+//! draws unknown `kind`s as placeholders, so validation accepts them.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
+use serde::ser::Serializer;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Rail entry that opens the all-pages overview. It is not a page id.
+pub const OVERVIEW_PAGE: &str = "__overview";
+
+pub const GRID_COLS: u32 = 6;
+pub const GRID_ROWS: u32 = 4;
+
+/// S 1×1, M 2×1, L 2×2, 2×3, the 6×1 scene bar, and the fixed XL spans.
+const ALLOWED_SIZES: &[(u32, u32)] = &[
+    (1, 1),
+    (2, 1),
+    (6, 1),
+    (2, 2),
+    (2, 3),
+    (4, 2),
+    (6, 2),
+    (6, 4),
+];
+
+const DEFAULT_IDLE_S: u32 = 60;
+
+fn default_idle_timeout() -> u32 {
+    DEFAULT_IDLE_S
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntityRef {
+    None,
+    One(String),
+    Many(Vec<String>),
+}
+
+impl EntityRef {
+    pub fn ids(&self) -> &[String] {
+        match self {
+            Self::None => &[],
+            Self::One(id) => std::slice::from_ref(id),
+            Self::Many(ids) => ids,
+        }
+    }
+}
+
+impl Serialize for EntityRef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::None => serializer.serialize_none(),
+            Self::One(id) => serializer.serialize_str(id),
+            Self::Many(ids) => ids.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for EntityRef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(EntityRefVisitor)
+    }
+}
+
+struct EntityRefVisitor;
+
+impl<'de> Visitor<'de> for EntityRefVisitor {
+    type Value = EntityRef;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a string, an array of strings, or null")
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(EntityRef::None)
+    }
+
+    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(EntityRef::None)
+    }
+
+    fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+        Ok(EntityRef::One(value.to_string()))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut ids = Vec::new();
+        while let Some(id) = seq.next_element::<String>()? {
+            ids.push(id);
+        }
+        Ok(EntityRef::Many(ids))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PageType {
+    Grid,
+    Fullscreen,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarSource {
+    pub id: String,
+    pub label: String,
+    pub entity_id: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Widget {
+    pub id: String,
+    pub kind: String,
+    pub entity_id: EntityRef,
+    pub col: u32,
+    pub row: u32,
+    pub w: u32,
+    pub h: u32,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub options: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Page {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(rename = "type")]
+    pub page_type: PageType,
+    pub widgets: Vec<Widget>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub options: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailItem {
+    pub page: String,
+    pub icon: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Idle {
+    pub home_page: String,
+    #[serde(default = "default_idle_timeout")]
+    pub timeout_s: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Night {
+    pub lux_on: u32,
+    pub lux_off: u32,
+    pub delay_s: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameTemplate {
+    pub version: u32,
+    pub frame_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calendars: Vec<CalendarSource>,
+    pub pages: Vec<Page>,
+    pub rail: Vec<RailItem>,
+    pub idle: Idle,
+    pub night: Night,
+}
+
+impl FrameTemplate {
+    pub fn page(&self, id: &str) -> Option<&Page> {
+        self.pages.iter().find(|page| page.id == id)
+    }
+
+    /// Geometry, identity, and references. Unknown widget kinds are allowed.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.version != 1 {
+            return Err(format!("unsupported template version {}", self.version));
+        }
+        nonempty("frame_id", &self.frame_id)?;
+        if self.pages.is_empty() {
+            return Err("template has no pages".to_string());
+        }
+
+        let mut page_ids = HashSet::new();
+        let mut pages = HashMap::new();
+        for page in &self.pages {
+            nonempty("page.id", &page.id)?;
+            nonempty("page.title", &page.title)?;
+            if !page_ids.insert(page.id.as_str()) {
+                return Err(format!("duplicate page id {}", page.id));
+            }
+            pages.insert(page.id.as_str(), page);
+            validate_widgets(page)?;
+        }
+
+        let mut calendar_ids = HashSet::new();
+        for calendar in &self.calendars {
+            nonempty("calendar.id", &calendar.id)?;
+            nonempty("calendar.label", &calendar.label)?;
+            nonempty("calendar.entity_id", &calendar.entity_id)?;
+            nonempty("calendar.color", &calendar.color)?;
+            if !calendar_ids.insert(calendar.id.as_str()) {
+                return Err(format!("duplicate calendar id {}", calendar.id));
+            }
+        }
+        for page in &self.pages {
+            for widget in &page.widgets {
+                check_calendar_refs(&page.id, &widget.id, &widget.options, &calendar_ids)?;
+            }
+        }
+
+        validate_rail(&self.rail, &pages)?;
+
+        if !page_ids.contains(self.idle.home_page.as_str()) {
+            return Err(format!(
+                "idle home_page {} is not a page",
+                self.idle.home_page
+            ));
+        }
+        if self.idle.timeout_s == 0 {
+            return Err("idle timeout_s must be at least 1".to_string());
+        }
+        if self.night.lux_on >= self.night.lux_off {
+            return Err("night lux_on must be below lux_off".to_string());
+        }
+        Ok(())
+    }
+}
+
+fn validate_widgets(page: &Page) -> Result<(), String> {
+    let mut ids = HashSet::new();
+    for widget in &page.widgets {
+        nonempty("widget.id", &widget.id)?;
+        nonempty("widget.kind", &widget.kind)?;
+        if !ids.insert(widget.id.as_str()) {
+            return Err(format!(
+                "duplicate widget id {} on page {}",
+                widget.id, page.id
+            ));
+        }
+        for entity in widget.entity_id.ids() {
+            if entity.is_empty() {
+                return Err(format!(
+                    "widget {} on page {} has an empty entity_id",
+                    widget.id, page.id
+                ));
+            }
+        }
+        if matches!(&widget.entity_id, EntityRef::Many(ids) if ids.is_empty()) {
+            return Err(format!(
+                "widget {} on page {} has an empty entity_id list",
+                widget.id, page.id
+            ));
+        }
+        if !ALLOWED_SIZES.contains(&(widget.w, widget.h)) {
+            return Err(format!(
+                "widget {} on page {} has size {}x{} (allowed: S 1x1, M 2x1, L 2x2, 2x3, 6x1, 4x2, 6x2, 6x4)",
+                widget.id, page.id, widget.w, widget.h
+            ));
+        }
+        if widget.col.saturating_add(widget.w) > GRID_COLS
+            || widget.row.saturating_add(widget.h) > GRID_ROWS
+        {
+            return Err(format!(
+                "widget {} on page {} is outside the {}x{} grid",
+                widget.id, page.id, GRID_COLS, GRID_ROWS
+            ));
+        }
+    }
+    for (index, widget) in page.widgets.iter().enumerate() {
+        for other in page.widgets.iter().skip(index + 1) {
+            if overlaps(widget, other) {
+                return Err(format!(
+                    "widgets {} and {} overlap on page {}",
+                    widget.id, other.id, page.id
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn overlaps(a: &Widget, b: &Widget) -> bool {
+    a.col < b.col + b.w && b.col < a.col + a.w && a.row < b.row + b.h && b.row < a.row + a.h
+}
+
+fn check_calendar_refs(
+    page: &str,
+    widget: &str,
+    options: &Map<String, Value>,
+    registry: &HashSet<&str>,
+) -> Result<(), String> {
+    let Some(value) = options.get("calendars") else {
+        return Ok(());
+    };
+    let Some(items) = value.as_array() else {
+        return Err(format!(
+            "widget {widget} on page {page} options.calendars must be an array of ids"
+        ));
+    };
+    for item in items {
+        let Some(id) = item.as_str() else {
+            return Err(format!(
+                "widget {widget} on page {page} options.calendars must be an array of ids"
+            ));
+        };
+        if !registry.contains(id) {
+            return Err(format!(
+                "widget {widget} on page {page} references unknown calendar {id}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_rail(rail: &[RailItem], pages: &HashMap<&str, &Page>) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    let mut bottoms = 0u32;
+    for item in rail {
+        nonempty("rail.page", &item.page)?;
+        nonempty("rail.icon", &item.icon)?;
+        nonempty("rail.label", &item.label)?;
+        if !seen.insert(item.page.as_str()) {
+            return Err(format!("duplicate rail entry {}", item.page));
+        }
+        match item.position.as_deref() {
+            None => {}
+            Some("bottom") => bottoms += 1,
+            Some(other) => return Err(format!("unknown rail position {other}")),
+        }
+        if item.page == OVERVIEW_PAGE {
+            if item.position.as_deref() != Some("bottom") {
+                return Err("overview rail item must use position bottom".to_string());
+            }
+            continue;
+        }
+        if item.position.as_deref() == Some("bottom") {
+            return Err("only the overview rail item can use position bottom".to_string());
+        }
+        let Some(page) = pages.get(item.page.as_str()) else {
+            return Err(format!("rail entry {} is not a page", item.page));
+        };
+        if page.hidden {
+            return Err(format!("hidden page {} is listed on the rail", item.page));
+        }
+    }
+    if bottoms > 1 {
+        return Err("only one rail item can use position bottom".to_string());
+    }
+    Ok(())
+}
+
+fn nonempty(field: &str, value: &str) -> Result<(), String> {
+    if value.is_empty() {
+        Err(format!("{field} is empty"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn templates_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../protocol/templates")
+    }
+
+    fn load(name: &str) -> FrameTemplate {
+        let text = fs::read_to_string(templates_dir().join(name)).unwrap();
+        let template: FrameTemplate = serde_json::from_str(&text).unwrap();
+        template.validate().unwrap();
+        template
+    }
+
+    fn widget(id: &str, col: u32, row: u32, w: u32, h: u32) -> Widget {
+        Widget {
+            id: id.to_string(),
+            kind: "light".to_string(),
+            entity_id: EntityRef::One(format!("light.{id}")),
+            col,
+            row,
+            w,
+            h,
+            options: Map::new(),
+        }
+    }
+
+    fn page(widgets: Vec<Widget>) -> FrameTemplate {
+        FrameTemplate {
+            version: 1,
+            frame_id: "demo".to_string(),
+            calendars: Vec::new(),
+            pages: vec![Page {
+                id: "home".to_string(),
+                title: "Home".to_string(),
+                hidden: false,
+                page_type: PageType::Grid,
+                widgets,
+                options: Map::new(),
+            }],
+            rail: vec![RailItem {
+                page: "home".to_string(),
+                icon: "house".to_string(),
+                label: "Home".to_string(),
+                position: None,
+            }],
+            idle: Idle {
+                home_page: "home".to_string(),
+                timeout_s: 60,
+            },
+            night: Night {
+                lux_on: 3,
+                lux_off: 12,
+                delay_s: 30,
+            },
+        }
+    }
+
+    #[test]
+    fn kueche_flur_and_home_templates_validate() {
+        let family = load("kueche-flur.json");
+        assert_eq!(family.frame_id, "kueche-flur");
+        assert_eq!(family.pages.len(), 5);
+        assert!(family
+            .pages
+            .iter()
+            .any(|page| page.hidden && page.id == "diagnose"));
+        assert_eq!(family.idle.timeout_s, 60);
+        assert_eq!(family.calendars.len(), 2);
+        let home = family.page("home").unwrap();
+        let clock = home
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "uhr")
+            .unwrap();
+        assert_eq!((clock.col, clock.row, clock.w, clock.h), (0, 0, 4, 2));
+        assert!(home.widgets.iter().any(|widget| widget.kind == "light"));
+
+        let sample = load("home.json");
+        assert_eq!(sample.frame_id, "fernanzeiger-flur-eg");
+        assert!(sample.pages.iter().any(|page| page.widgets.is_empty()));
+    }
+
+    #[test]
+    fn unknown_widget_kind_is_valid() {
+        let mut template = page(vec![widget("a", 0, 0, 1, 1)]);
+        template.pages[0].widgets[0].kind = "not-a-real-widget".to_string();
+        assert!(template.validate().is_ok());
+    }
+
+    #[test]
+    fn overlap_out_of_bounds_and_bad_size_fail() {
+        let overlap = page(vec![widget("a", 0, 0, 2, 1), widget("b", 1, 0, 1, 1)]);
+        assert!(overlap.validate().unwrap_err().contains("overlap"));
+
+        let outside = page(vec![widget("a", 5, 0, 2, 1)]);
+        assert!(outside.validate().unwrap_err().contains("outside"));
+
+        let size = page(vec![widget("a", 0, 0, 3, 1)]);
+        assert!(size.validate().unwrap_err().contains("size"));
+    }
+
+    #[test]
+    fn documented_spans_fit_the_grid() {
+        for (w, h) in ALLOWED_SIZES {
+            let template = page(vec![widget("a", 0, 0, *w, *h)]);
+            assert!(template.validate().is_ok(), "{w}x{h}");
+        }
+    }
+
+    #[test]
+    fn the_same_widget_id_may_repeat_on_another_page() {
+        let mut template = page(vec![widget("t", 0, 0, 2, 1)]);
+        template.pages.push(Page {
+            id: "licht".to_string(),
+            title: "Licht".to_string(),
+            hidden: false,
+            page_type: PageType::Grid,
+            widgets: vec![widget("t", 0, 0, 2, 1)],
+            options: Map::new(),
+        });
+        assert!(template.validate().is_ok());
+    }
+
+    #[test]
+    fn missing_idle_timeout_defaults_to_60() {
+        let parsed: FrameTemplate = serde_json::from_str(
+            r#"{
+                "version": 1,
+                "frame_id": "demo",
+                "pages": [{"id": "home", "title": "Home", "type": "grid", "widgets": []}],
+                "rail": [],
+                "idle": {"home_page": "home"},
+                "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.idle.timeout_s, 60);
+        assert!(parsed.validate().is_ok());
+    }
+
+    #[test]
+    fn a_hidden_rail_page_and_a_bad_calendar_ref_fail() {
+        let mut template = page(vec![]);
+        template.pages[0].hidden = true;
+        assert!(template.validate().unwrap_err().contains("hidden"));
+
+        let mut template = page(vec![widget("a", 0, 0, 1, 1)]);
+        template.pages[0].widgets[0]
+            .options
+            .insert("calendars".to_string(), serde_json::json!(["missing"]));
+        assert!(template
+            .validate()
+            .unwrap_err()
+            .contains("unknown calendar"));
+    }
+}

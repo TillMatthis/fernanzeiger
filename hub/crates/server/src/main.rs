@@ -2,35 +2,49 @@
 //!
 //! `FERNANZEIGER_BIND` overrides the listen address (default `0.0.0.0:8787`).
 //! `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` connect Home Assistant.
-//! Either one missing leaves the snapshot empty. `FERNANZEIGER_LAYOUT` is the
-//! tile file; unset means an empty `config`. mDNS failure does not stop the
-//! HTTP server.
+//! Either one missing leaves the snapshot empty. `FERNANZEIGER_TEMPLATE` is the
+//! template file (`FERNANZEIGER_LAYOUT` is the same path if `TEMPLATE` is unset).
+//! Unset means an empty `config`. mDNS failure does not stop the HTTP server.
 
 #![forbid(unsafe_code)]
 
 use std::env;
 
 use fernanzeiger_ha::HaConfig;
-use fernanzeiger_server::{advertise, empty_layout, load_layout, serve_with, AppState};
+use fernanzeiger_server::{advertise, empty_layout, load_template, serve_with, AppState};
 use std::path::Path;
 use tokio::net::TcpListener;
 
 const DEFAULT_BIND: &str = "0.0.0.0:8787";
 
+fn template_path() -> Option<String> {
+    env::var("FERNANZEIGER_TEMPLATE")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .or_else(|| {
+            env::var("FERNANZEIGER_LAYOUT")
+                .ok()
+                .filter(|path| !path.is_empty())
+        })
+}
+
 fn read_layout() -> fernanzeiger_proto::Config {
-    match env::var("FERNANZEIGER_LAYOUT") {
-        Ok(path) => match load_layout(Path::new(&path)) {
-            Ok(layout) => {
-                eprintln!("layout loaded from {path} ({} tiles)", layout.tiles.len());
-                layout
-            }
-            Err(err) => {
-                eprintln!("layout file {path} failed ({err}); sending no tiles");
-                empty_layout()
-            }
-        },
-        Err(_) => {
-            eprintln!("FERNANZEIGER_LAYOUT is unset; sending no tiles");
+    let Some(path) = template_path() else {
+        eprintln!("FERNANZEIGER_TEMPLATE is unset; sending no template");
+        return empty_layout();
+    };
+    match load_template(Path::new(&path)) {
+        Ok(layout) => {
+            let pages = layout
+                .template
+                .as_ref()
+                .map(|template| template.pages.len())
+                .unwrap_or(0);
+            eprintln!("template loaded from {path} ({pages} pages)");
+            layout
+        }
+        Err(err) => {
+            eprintln!("template file {path} failed ({err}); sending no template");
             empty_layout()
         }
     }

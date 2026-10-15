@@ -1,6 +1,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::template::FrameTemplate;
+
 /// v1 command name. Further commands can be added without a new envelope.
 pub const CALL_SERVICE: &str = "call_service";
 
@@ -106,28 +108,13 @@ pub enum NightMode {
     Off,
 }
 
-/// What the frame draws for one entity. `light` toggles. `dimmer` also slides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TileKind {
-    Light,
-    Dimmer,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Tile {
-    pub entity_id: String,
-    pub label: String,
-    pub kind: TileKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub night_mode: NightMode,
-    #[serde(default)]
-    pub tiles: Vec<Tile>,
+    /// Omitted when the hub has no template file. The frame then keeps its cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<FrameTemplate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
