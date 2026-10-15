@@ -35,6 +35,9 @@ object PanelTheme {
     const val martina = 0xFF3F9C95.toInt()
     const val nightMartina = 0xFF2A6B66.toInt()
     const val DOT_RING = 2f
+
+    /** Khaki text for the indoor line. The khaki surface token is a tile fill. */
+    const val indoorLabel = muted
     const val critical = 0xFFB8322A.toInt()
     const val onAccent = 0xFF5A3D10.toInt()
     const val onCream = 0xFF6B6450.toInt()

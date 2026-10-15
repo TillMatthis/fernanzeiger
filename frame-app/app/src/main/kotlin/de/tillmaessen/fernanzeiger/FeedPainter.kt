@@ -193,13 +193,11 @@ internal class FeedPainter(view: View) {
     }
 
     private fun climateLine(canvas: Canvas, band: Box, face: ClimateFace?, alpha: Float) {
-        val current = face?.current?.let { "${ClimateText.degrees(it)}°" } ?: "—"
-        val mode = face?.let { ClimateText.modeLabel(it.mode) } ?: "—"
-        val valueColor = if (ClimateText.heating(face?.action)) PanelTheme.accent else PanelTheme.text
-        style(16f, sans, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
-        canvas.drawText("Innen", band.left + 16f, band.top + 38f, text)
-        style(22f, mono, Paint.Align.LEFT, 0f, valueColor, alpha)
-        canvas.drawText("$current · $mode", band.left + 92f, band.top + 40f, text)
+        style(16f, sans, Paint.Align.LEFT, 0f, PanelTheme.indoorLabel, alpha)
+        canvas.drawText(ClimateText.INDOOR, band.left + 16f, band.top + 38f, text)
+        style(22f, mono, Paint.Align.LEFT, 0f, ClimateText.indoorValueColor(face?.action), alpha)
+        val value = ClimateText.indoorValue(face?.current, face?.mode)
+        canvas.drawText(value, band.left + 92f, band.top + 40f, text)
     }
 
     private fun drawToday(

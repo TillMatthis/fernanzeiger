@@ -27,6 +27,10 @@ class TemplateValidationTest {
         assertEquals(0, weather.row)
         assertEquals(2, weather.w)
         assertEquals(2, weather.h)
+        assertEquals(
+            "climate.zuhause_zone_1_circuit_0_climate",
+            weather.optionText("climate"),
+        )
         assertTrue(family.pages.flatMap { it.widgets }.none { it.kind == "climate" })
         assertEquals("Guten Morgen", homePage.widgets.first { it.id == "sz_morgen" }.optionText("label"))
         assertEquals("martina", family.calendars.first { it.id == "martina" }.color)

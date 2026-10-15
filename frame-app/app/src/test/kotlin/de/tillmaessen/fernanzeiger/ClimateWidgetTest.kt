@@ -11,22 +11,27 @@ import java.io.File
 
 class ClimateWidgetTest {
     @Test
-    fun mediumTileOpensTheSheetAndTheKitchenTemplateLeavesItUnplaced() {
+    fun homeWeatherStaysLargeAndTheIndoorLineOpensTheSheet() {
         val kitchen = template("kueche-flur.json")
         assertTrue(kitchen.pages.flatMap { it.widgets }.none { it.kind == "climate" })
-        val placed = template("climate-widget.json")
-        val heat = placed.page("home")!!.widgets.first { it.kind == "climate" }
-        val weather = placed.page("home")!!.widgets.first { it.kind == "weather" }
-        assertEquals("climate.zuhause_zone_1_circuit_0_climate", heat.entity.single())
-        assertEquals(4, heat.col)
-        assertEquals(1, heat.row)
-        assertEquals(2, heat.w)
-        assertEquals(1, heat.h)
-        assertEquals(1, weather.h)
-        val box = PanelGrid.rect(heat.col, heat.row, heat.w, heat.h)
-        assertEquals(TileAction.OpenHeat, PanelHit.climateAction(heat, box.left + 24f, box.bottom - 24f))
-        assertEquals(TileAction.OpenHeat, PanelHit.climateAction(heat, box.right - 20f, box.top + 28f))
-        assertTrue(PanelHit.opensDetails("climate"))
+        val weather = kitchen.page("home")!!.widgets.first { it.id == "wetter" }
+        assertEquals(4, weather.col)
+        assertEquals(0, weather.row)
+        assertEquals(2, weather.w)
+        assertEquals(2, weather.h)
+        assertEquals("climate.zuhause_zone_1_circuit_0_climate", weather.optionText("climate"))
+        val box = PanelGrid.rect(weather.col, weather.row, weather.w, weather.h)
+        val band = PanelHit.climateBand(box)
+        assertEquals(box.left, band.left)
+        assertEquals(box.right, band.right)
+        assertTrue(band.height >= 64f)
+        assertTrue(band.contains(box.left + 4f, box.bottom - 8f))
+        assertTrue(band.contains(box.right - 4f, box.bottom - 8f))
+        assertEquals(false, band.contains(box.left + 8f, band.top - 8f))
+        assertEquals("20,6° · Auto", ClimateText.indoorValue(206, "auto"))
+        assertEquals(PanelTheme.accent, ClimateText.indoorValueColor("heating"))
+        assertEquals(PanelTheme.text, ClimateText.indoorValueColor("idle"))
+        assertEquals(PanelTheme.muted, PanelTheme.indoorLabel)
     }
 
     @Test

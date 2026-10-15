@@ -530,20 +530,13 @@ mod tests {
                 .and_then(serde_json::Value::as_str),
             Some("Guten Morgen")
         );
-
-        let climate = load("climate-widget.json");
-        let heat = climate
-            .page("home")
-            .unwrap()
-            .widgets
-            .iter()
-            .find(|widget| widget.kind == "climate")
-            .unwrap();
         assert_eq!(
-            heat.entity_id,
-            EntityRef::One("climate.zuhause_zone_1_circuit_0_climate".to_string())
+            weather
+                .options
+                .get("climate")
+                .and_then(serde_json::Value::as_str),
+            Some("climate.zuhause_zone_1_circuit_0_climate")
         );
-        assert_eq!((heat.col, heat.row, heat.w, heat.h), (4, 1, 2, 1));
 
         let sample = load("home.json");
         assert_eq!(sample.frame_id, "fernanzeiger-flur-eg");

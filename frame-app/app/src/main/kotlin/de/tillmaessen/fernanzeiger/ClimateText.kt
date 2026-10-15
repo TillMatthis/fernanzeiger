@@ -59,6 +59,20 @@ object ClimateText {
 
     fun presetLabel(name: String, tenths: Int): String = "$name ${degrees(tenths)}°"
 
+    const val INDOOR = "Innen"
+
+    /** `206` and `auto` → `20,6° · Auto`. */
+    fun indoorValue(tenths: Int?, mode: String?): String {
+        val current = tenths?.let { "${degrees(it)}°" } ?: "—"
+        val word = mode?.let { modeLabel(it) } ?: "—"
+        return "$current · $word"
+    }
+
+    /** Amber only while the circuit is heating. Otherwise the value stays cream. */
+    fun indoorValueColor(action: String?): Int {
+        return if (heating(action)) PanelTheme.accent else PanelTheme.text
+    }
+
     fun snap(tenths: Int): Int {
         val clamped = tenths.coerceIn(MIN_X10, MAX_X10)
         val steps = ((clamped - MIN_X10).toFloat() / STEP_X10).roundToInt()
