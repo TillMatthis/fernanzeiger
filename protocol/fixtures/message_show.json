@@ -1,0 +1,15 @@
+{
+  "t": "message_show",
+  "v": 1,
+  "seq": 4,
+  "body": {
+    "id": "m1",
+    "text": "The doorbell rang",
+    "title": "Door",
+    "priority": "normal",
+    "surface": "bubble",
+    "sender": "api",
+    "show_ms": 12000,
+    "unread": 1
+  }
+}

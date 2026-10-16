@@ -33,6 +33,7 @@ curl -s -H "Authorization: Bearer $FERNANZEIGER_API_TOKEN" -H 'Content-Type: app
   -d '{"preset":"freut_sich"}' http://127.0.0.1:8787/api/v1/assistant
 hub/scripts/fz frames
 hub/scripts/fz assistant freut_sich
+hub/scripts/fz msg "The doorbell rang" --prio normal
 ```
 
 `GET /api/v1/events` is a server-sent stream of connect, disconnect, tap, and ack. MCP is not implemented yet. The plan is `docs/system-api-plan.md`.

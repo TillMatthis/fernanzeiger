@@ -19,6 +19,9 @@ const FIXTURES: &[&str] = &[
     "event.json",
     "forecast.json",
     "hello.json",
+    "message_ack.json",
+    "message_clear.json",
+    "message_show.json",
     "snapshot.json",
     "theme.json",
 ];
@@ -81,7 +84,10 @@ fn command_fixture_is_call_service() {
 fn hub_inbound_rejects_hub_to_frame_fixtures() {
     for name in FIXTURES {
         let text = fs::read_to_string(fixtures_dir().join(name)).unwrap();
-        let from_frame = matches!(*name, "hello.json" | "command.json" | "event.json");
+        let from_frame = matches!(
+            *name,
+            "hello.json" | "command.json" | "event.json" | "message_ack.json"
+        );
         match accept_inbound(&text, 1) {
             Accept::Message(_) => assert!(from_frame, "{name} should be frame-to-hub"),
             Accept::Reject(envelope) => {

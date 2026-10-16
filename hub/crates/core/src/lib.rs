@@ -5,8 +5,13 @@
 
 #![forbid(unsafe_code)]
 
+mod queue;
 mod system;
 
+pub use queue::{
+    in_quiet_hours, ClearReason, Effect, EnqueueResult, ListedMessage, MessageQueue, NewMessage,
+    Priority, QueueConfig, QueueError, Show, Surface,
+};
 pub use system::{
     bearer_matches, parse_assistant_request, AssistantRequest, ClockChoice, FrameTarget, LookAt,
 };

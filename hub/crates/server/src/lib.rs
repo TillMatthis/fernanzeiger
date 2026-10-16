@@ -10,6 +10,7 @@ mod api;
 mod catalog;
 mod feeds;
 mod frames;
+mod inbox;
 mod layout;
 mod mdns;
 mod session;
@@ -35,6 +36,7 @@ pub struct AppState {
     catalog: catalog::Catalog,
     feeds: feeds::Feeds,
     directory: frames::FrameDirectory,
+    inbox: inbox::Inbox,
     api_token: Option<String>,
     api_on_hub: bool,
     ha: Option<fernanzeiger_ha::HaHandle>,
@@ -44,10 +46,12 @@ pub struct AppState {
 impl AppState {
     /// Hub with an empty snapshot and `home_assistant_not_configured` acks.
     pub fn standalone() -> Self {
+        let directory = frames::FrameDirectory::new();
         Self {
             catalog: catalog::Catalog::new(),
             feeds: feeds::Feeds::new(),
-            directory: frames::FrameDirectory::new(),
+            inbox: inbox::Inbox::new(directory.clone()),
+            directory,
             api_token: None,
             api_on_hub: false,
             ha: None,
@@ -78,6 +82,14 @@ impl AppState {
 
     pub(crate) fn catalog(&self) -> catalog::Catalog {
         self.catalog.clone()
+    }
+
+    pub(crate) fn inbox(&self) -> inbox::Inbox {
+        self.inbox.clone()
+    }
+
+    pub(crate) fn tick_messages(&self) {
+        self.inbox.tick();
     }
 
     /// Replace the template sent after each `hello`.
@@ -144,16 +156,25 @@ pub async fn serve_on(listener: TcpListener) -> std::io::Result<()> {
 
 /// Serve `state` on an already-bound listener.
 pub async fn serve_with(listener: TcpListener, state: AppState) -> std::io::Result<()> {
+    let ticking = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_millis(200));
+        loop {
+            interval.tick().await;
+            ticking.tick_messages();
+        }
+    });
     axum::serve(listener, router(state)).await
 }
 
 async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
     let directory = state.directory.clone();
+    let inbox = state.inbox.clone();
     let catalog = state.catalog.clone();
     let ha = state.ha.clone();
     let layout = state.layout.clone();
     let feeds = state.feeds.clone();
-    ws.on_upgrade(move |socket| session::run(socket, directory, catalog, ha, layout, feeds))
+    ws.on_upgrade(move |socket| session::run(socket, directory, inbox, catalog, ha, layout, feeds))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

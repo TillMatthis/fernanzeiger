@@ -12,7 +12,7 @@ if [[ -z "$token" ]]; then
 fi
 
 usage() {
-  echo "usage: fz frames | fz state | fz events | fz assistant <preset> | fz assistant --preset NAME [--frame ID] [--sequence NAME] [--look X,Y] [--clock auto|small|large|hidden]" >&2
+  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio info|normal|important|critical] | fz assistant <preset>" >&2
   exit 2
 }
 
@@ -32,6 +32,56 @@ case "$cmd" in
     ;;
   events)
     curl -NsS "${auth[@]}" -H "Accept: text/event-stream" "${base}/api/v1/events"
+    ;;
+  msg)
+    prio="normal"
+    title=""
+    frame=""
+    ttl=""
+    dedupe=""
+    sender=""
+    text=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --prio) prio="${2:-}"; shift 2 ;;
+        --title) title="${2:-}"; shift 2 ;;
+        --frame) frame="${2:-}"; shift 2 ;;
+        --ttl) ttl="${2:-}"; shift 2 ;;
+        --dedupe) dedupe="${2:-}"; shift 2 ;;
+        --sender) sender="${2:-}"; shift 2 ;;
+        --*) echo "unknown argument: $1" >&2; usage ;;
+        *)
+          if [[ -n "$text" ]]; then
+            text="$text $1"
+          else
+            text="$1"
+          fi
+          shift
+          ;;
+      esac
+    done
+    if [[ -z "$text" ]]; then
+      usage
+    fi
+    body="$(python3 - "$text" "$prio" "$title" "$frame" "$ttl" "$dedupe" "$sender" <<'PY'
+import json, sys
+text, prio, title, frame, ttl, dedupe, sender = sys.argv[1:]
+body = {"text": text, "priority": prio or "normal"}
+if title:
+    body["title"] = title
+if frame:
+    body["frame"] = frame
+if ttl:
+    body["ttl_s"] = int(ttl)
+if dedupe:
+    body["dedupe_key"] = dedupe
+if sender:
+    body["sender"] = sender
+print(json.dumps(body))
+PY
+)"
+    curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/messages"
+    echo
     ;;
   assistant)
     frame="all"

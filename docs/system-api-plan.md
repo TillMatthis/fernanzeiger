@@ -43,7 +43,7 @@ Sleep is the `sleep_close` sequence (slit variant A). Three `z` glyphs then drif
 
 ## Phase 2 — message queue
 
-One queue for the whole house, presented on the frames. The machine-readable contract is `messaging` inside `assistant-motion.json`. Bubbles, badges, and the full-screen takeover are not drawn yet. This is the behaviour they will follow.
+Implemented: `POST/GET/DELETE /api/v1/messages`, per-frame presentation, dedupe, an 8-per-minute sender limit, TTL, quiet hours (22:00–07:00, critical still takes over), and SSE `shown` / `acked` / `expired`. The frame draws info as a badge, normal and important as the growing habitat bubble (`message` sequence, clock hidden by 180 ms, bubble from 300 ms), and critical as a takeover. Sound, swipe-to-snooze, and the idle badge rotation are still later.
 
 A message has `id`, `source` (`botId`, `name`, `icon`, optional `color`), `priority` (`info`, `normal`, `important`, `critical`), `type` (`text`, `question`, `reminder`, `announcement`), `title`, `body`, up to two actions in the habitat (three on a takeover), `ttlSec`, `sticky`, `quietHours` (`respect` or `override`), `sound`, `dedupeKey`, and `target` (`device`, `room`, or `all`).
 

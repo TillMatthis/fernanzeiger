@@ -8,6 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Added
 
+- Message queue. `POST /api/v1/messages` accepts text, priority, TTL, sender, frame, and a dedupe key. The hub shows one bubble or takeover per frame, keeps info as a badge, and lets critical through quiet hours. The frame draws the bubble and the takeover and taps back `message_ack`. `fz msg` sends one.
 - Phase 1 HTTP API on `/api/v1` when `FERNANZEIGER_API_TOKEN` is set: connected frames, the entity snapshot, an assistant cue (`preset`, `sequence`, `look`, `clock`), and a server-sent event stream. `hub/scripts/fz` calls it. The plan for the rest of the system API, the message queue, and sound is `docs/system-api-plan.md`.
 - Protocol `assistant` (hub → frame) and `event` (frame → hub, a tap). The habitat tile applies the cue. A short tap on that tile plays `bounce_happy`; five taps in ten seconds play `wuetend`, then return to `wach_neutral`. The tap is published on the event stream. Long-press still opens the bench.
 - Habitat clock from assistant-motion v5. It is anchored 24 px from the bottom-left, Gravitas at 40 px, and scales to 4× while the assistant sleeps. `options.clock` is `auto` (default), `small`, `large`, or `hidden`. `small` hides in 180 ms. Sleep uses `sleep_close`. Three staggered z glyphs drift up-right (opacity, position, and size only).

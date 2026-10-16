@@ -125,6 +125,51 @@ async fn assistant_cue_reaches_the_frame_and_a_tap_is_an_event() {
     assert!(state.contains("\"entities\""), "{state}");
 }
 
+#[tokio::test]
+async fn a_message_is_shown_on_the_frame_and_an_ack_clears_it() {
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"The doorbell rang","title":"Door","priority":"normal","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"id\""), "{body}");
+    let shown = next_text(&mut socket).await;
+    assert_eq!(shown["t"], "message_show");
+    assert_eq!(shown["body"]["surface"], "bubble");
+    assert_eq!(shown["body"]["text"], "The doorbell rang");
+    let id = shown["body"]["id"].as_str().unwrap();
+
+    socket
+        .send(Message::Text(
+            json!({
+                "t": "message_ack",
+                "v": 1,
+                "seq": 2,
+                "body": {"id": id}
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    let cleared = next_text(&mut socket).await;
+    assert_eq!(cleared["t"], "message_clear");
+    assert_eq!(cleared["body"]["reason"], "ack");
+
+    let (status, listed) = http(addr, "GET", "/api/v1/messages", Some(TOKEN), None).await;
+    assert_eq!(status, 200, "{listed}");
+    assert!(listed.contains("acked"), "{listed}");
+}
+
 async fn read_events(addr: std::net::SocketAddr) -> String {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let request = format!(

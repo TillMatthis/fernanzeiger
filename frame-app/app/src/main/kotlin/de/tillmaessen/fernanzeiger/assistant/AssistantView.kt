@@ -13,6 +13,8 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewOutlineProvider
 import de.tillmaessen.fernanzeiger.ClockFormat
+import de.tillmaessen.fernanzeiger.proto.Message
+import de.tillmaessen.fernanzeiger.proto.MessageSurface
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -40,7 +42,11 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
     private var pendingCue: AssistantCue? = null
     private var pendingTemplate: ClockOption? = null
     var onShortTap: (() -> Unit)? = null
+    var onMessageAck: ((String) -> Unit)? = null
+    var onTakeover: ((Message.MessageShow) -> Unit)? = null
     var tapWidgetId: String = "assistant"
+    private var shown: ShownMessage? = null
+    private var pendingMessage: Message.MessageShow? = null
     private val frameCallback = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
     private var running = false
     private var haveClock = false
@@ -75,6 +81,11 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         isHapticFeedbackEnabled = false
         contentDescription = "Assistent"
         setOnClickListener {
+            val current = shown
+            if (current != null && current.surface != "takeover") {
+                onMessageAck?.invoke(current.id)
+                return@setOnClickListener
+            }
             onShortTap?.invoke()
             val cue = taps.onTap(frameNow, runtime.doc.presets.keys, runtime.doc.sequences.keys)
             if (cue.preset != null || cue.sequence != null) {
@@ -247,6 +258,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             displayFace,
             sansFace,
         )
+        drawer.drawMessage(canvas, shown, width.toFloat(), height.toFloat(), frameNow)
     }
 
     private fun onFrame(nanos: Long) {
@@ -276,6 +288,11 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             pendingCue = null
             applyCue(cue, allowPending = false)
         }
+        pendingMessage?.let { message ->
+            pendingMessage = null
+            showMessage(message)
+        }
+        demoteBubble(now)
         val calm = taps.calmPreset(now, runtime.doc.presets.keys)
         if (calm != null) {
             applyCue(AssistantCue(preset = calm), allowPending = false)
@@ -401,6 +418,66 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         }
         outlineRadius = radius
         invalidateOutline()
+    }
+
+    fun showMessage(message: Message.MessageShow) {
+        if (!haveClock) {
+            pendingMessage = message
+            return
+        }
+        if (message.coalesced && shown?.id == message.id) {
+            shown = shown?.copy(title = message.title, text = message.text, unread = message.unread)
+            invalidate()
+            return
+        }
+        val now = frameNow
+        shown = ShownMessage(
+            id = message.id,
+            title = message.title,
+            text = message.text,
+            priority = message.priority.wire,
+            surface = message.surface.wire,
+            showMs = message.showMs,
+            unread = message.unread,
+            startedAt = now,
+        )
+        when (message.surface) {
+            MessageSurface.Badge -> {
+                if (message.eyes == "doest") {
+                    applyCue(AssistantCue(preset = "doest"), allowPending = false)
+                } else {
+                    applyCue(AssistantCue(preset = "hat_nachricht"), allowPending = false)
+                }
+            }
+            MessageSurface.Bubble -> applyCue(AssistantCue(sequence = "message"), allowPending = false)
+            MessageSurface.Takeover -> {
+                applyCue(AssistantCue(preset = "alarm", clock = "hidden"), allowPending = false)
+                onTakeover?.invoke(message)
+            }
+        }
+        wake()
+    }
+
+    fun clearMessage(id: String) {
+        if (shown?.id != id) {
+            return
+        }
+        shown = null
+        applyCue(AssistantCue(preset = "wach_neutral"), allowPending = false)
+        invalidate()
+    }
+
+    private fun demoteBubble(now: Long) {
+        val current = shown ?: return
+        if (current.surface != "bubble") {
+            return
+        }
+        val limit = current.showMs ?: return
+        if (now - current.startedAt < limit) {
+            return
+        }
+        shown = current.copy(surface = "badge")
+        applyCue(AssistantCue(preset = "hat_nachricht"), allowPending = false)
     }
 
     fun setTemplateClock(raw: String?) {
@@ -538,6 +615,17 @@ internal object FramePace {
     }
 }
 
+private data class ShownMessage(
+    val id: String,
+    val title: String?,
+    val text: String,
+    val priority: String,
+    val surface: String,
+    val showMs: Long?,
+    val unread: Int,
+    val startedAt: Long,
+)
+
 /** Reused paths, paints, and point buffers for one tile. */
 private class EyeDrawer {
     private val shapePath = Path()
@@ -616,6 +704,61 @@ private class EyeDrawer {
         if (showFps) {
             drawFps(canvas, fpsText, density)
         }
+    }
+
+    fun drawMessage(canvas: Canvas, shown: ShownMessage?, width: Float, height: Float, now: Long) {
+        val message = shown ?: return
+        if (message.surface == "takeover" || width < 1f || height < 1f) {
+            return
+        }
+        if (message.surface == "badge") {
+            drawBadge(canvas, message, width)
+            return
+        }
+        val fraction = MessageLayout.bubbleFraction(now - message.startedAt)
+        if (fraction <= 0f) {
+            return
+        }
+        val inset = 16f
+        val bubbleH = (height - inset * 2f) * fraction
+        val left = width * 0.30f
+        val right = width - inset
+        val bottom = height - inset
+        val top = bottom - bubbleH
+        paint.style = Paint.Style.FILL
+        paint.color = if (message.priority == "important") 0xFF7A5520.toInt() else 0xFF12151C.toInt()
+        rect.set(left, top, right, bottom)
+        canvas.drawRoundRect(rect, 16f, 16f, paint)
+        paint.color = 0xFFF6EFD3.toInt()
+        textPaint.color = 0xFFF6EFD3.toInt()
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.alpha = 255
+        var y = top + 28f
+        if (!message.title.isNullOrEmpty()) {
+            textPaint.textSize = 16f
+            canvas.drawText(message.title, left + 16f, y, textPaint)
+            y += 22f
+        }
+        textPaint.textSize = 18f
+        for (line in message.text.lineSequence().take(3)) {
+            canvas.drawText(line, left + 16f, y, textPaint)
+            y += 24f
+            if (y > bottom - 8f) break
+        }
+    }
+
+    private fun drawBadge(canvas: Canvas, message: ShownMessage, width: Float) {
+        val label = if (message.unread > 9) "9+" else if (message.unread > 1) message.unread.toString() else "1"
+        textPaint.textSize = 14f
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = 0xFF12151C.toInt()
+        textPaint.alpha = 255
+        val cx = width - 28f
+        val cy = 28f
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFFFFB249.toInt()
+        canvas.drawCircle(cx, cy, 14f, paint)
+        canvas.drawText(label, cx, cy + 5f, textPaint)
     }
 
     private fun drawClock(

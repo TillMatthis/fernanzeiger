@@ -8,7 +8,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fernanzeiger_core::FrameTarget;
-use fernanzeiger_proto::{Assistant, Hello};
+use fernanzeiger_proto::{Assistant, Hello, MessageClear, MessageShow};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 
@@ -28,7 +28,14 @@ struct State {
 struct LiveFrame {
     info: FrameInfo,
     generation: u64,
-    tx: mpsc::Sender<Assistant>,
+    tx: mpsc::Sender<FrameCue>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum FrameCue {
+    Assistant(Assistant),
+    Show(MessageShow),
+    Clear(MessageClear),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +93,17 @@ impl FrameDirectory {
     }
 
     /// Replace any previous session with the same id. Returns the generation to unregister.
-    pub(crate) fn register(&self, hello: &Hello, tx: mpsc::Sender<Assistant>) -> u64 {
+    pub(crate) fn frame_ids(&self) -> Vec<String> {
+        self.inner
+            .read()
+            .expect("frames")
+            .frames
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn register(&self, hello: &Hello, tx: mpsc::Sender<FrameCue>) -> u64 {
         let info = FrameInfo {
             id: hello.frame_id.clone(),
             app_version: hello.app_version.clone(),
@@ -143,6 +160,10 @@ impl FrameDirectory {
     }
 
     pub(crate) fn send_assistant(&self, target: &FrameTarget, cue: Assistant) -> AssistDelivery {
+        self.send_cue(target, FrameCue::Assistant(cue))
+    }
+
+    pub(crate) fn send_cue(&self, target: &FrameTarget, cue: FrameCue) -> AssistDelivery {
         let state = self.inner.read().expect("frames");
         let ids: Vec<String> = match target {
             FrameTarget::All => state.frames.keys().cloned().collect(),

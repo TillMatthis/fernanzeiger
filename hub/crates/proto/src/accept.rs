@@ -114,6 +114,8 @@ fn is_hub_to_frame(message_type: &str) -> bool {
             | "forecast"
             | "calendar"
             | "assistant"
+            | "message_show"
+            | "message_clear"
             | "error"
     )
 }
@@ -178,6 +180,9 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         "calendar" => Message::Calendar(parse(body)?),
         "assistant" => Message::Assistant(parse(body)?),
         "event" => Message::Event(parse(body)?),
+        "message_show" => Message::MessageShow(parse(body)?),
+        "message_clear" => Message::MessageClear(parse(body)?),
+        "message_ack" => Message::MessageAck(parse(body)?),
         "error" => Message::Error(parse(body)?),
         other => {
             return Err(Reason {
@@ -200,6 +205,7 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
         "ack" => &["error"],
         "alert" => &["ttl_ms"],
         "assistant" => &["preset", "sequence", "look", "clock"],
+        "message_show" => &["title", "show_ms", "eyes"],
         "config" => &["template"],
         "error" => &["peer_v"],
         _ => &[],
@@ -252,6 +258,9 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
         Message::Calendar(calendar) => validate_calendar(calendar),
         Message::Assistant(assistant) => validate_assistant(assistant),
         Message::Event(event) => validate_event(event),
+        Message::MessageShow(show) => validate_message_show(show),
+        Message::MessageClear(clear) => nonempty("id", &clear.id),
+        Message::MessageAck(ack) => nonempty("id", &ack.id),
         Message::Error(error) => nonempty("text", &error.text),
     }
 }
@@ -361,6 +370,19 @@ fn validate_assistant(assistant: &Assistant) -> Result<(), Reason> {
         return Err(Reason::malformed(
             "assistant needs preset, sequence, look, or clock",
         ));
+    }
+    Ok(())
+}
+
+fn validate_message_show(show: &crate::messages::MessageShow) -> Result<(), Reason> {
+    nonempty("id", &show.id)?;
+    nonempty("text", &show.text)?;
+    nonempty("sender", &show.sender)?;
+    if let Some(title) = &show.title {
+        nonempty("title", title)?;
+    }
+    if let Some(eyes) = &show.eyes {
+        nonempty("eyes", eyes)?;
     }
     Ok(())
 }

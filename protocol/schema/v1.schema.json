@@ -20,6 +20,9 @@
         "theme",
         "assistant",
         "event",
+        "message_show",
+        "message_clear",
+        "message_ack",
         "error"
       ]
     },
@@ -40,6 +43,9 @@
     { "$ref": "#/$defs/whenTheme" },
     { "$ref": "#/$defs/whenAssistant" },
     { "$ref": "#/$defs/whenEvent" },
+    { "$ref": "#/$defs/whenMessageShow" },
+    { "$ref": "#/$defs/whenMessageClear" },
+    { "$ref": "#/$defs/whenMessageAck" },
     { "$ref": "#/$defs/whenError" }
   ],
   "$defs": {
@@ -275,6 +281,50 @@
     "whenTheme": {
       "if": { "properties": { "t": { "const": "theme" } }, "required": ["t"] },
       "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/theme" } } }
+    },
+    "messageShow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "priority", "surface", "sender", "unread"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "text": { "$ref": "#/$defs/nonEmpty" },
+        "title": { "$ref": "#/$defs/nonEmpty" },
+        "priority": { "enum": ["info", "normal", "important", "critical"] },
+        "surface": { "enum": ["badge", "bubble", "takeover"] },
+        "sender": { "$ref": "#/$defs/nonEmpty" },
+        "show_ms": { "type": "integer", "minimum": 0 },
+        "unread": { "type": "integer", "minimum": 0 },
+        "eyes": { "$ref": "#/$defs/nonEmpty" },
+        "coalesced": { "type": "boolean" }
+      }
+    },
+    "messageClear": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reason"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "reason": { "enum": ["ack", "expired", "deleted", "replaced"] }
+      }
+    },
+    "messageAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": { "id": { "$ref": "#/$defs/nonEmpty" } }
+    },
+    "whenMessageShow": {
+      "if": { "properties": { "t": { "const": "message_show" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageShow" } } }
+    },
+    "whenMessageClear": {
+      "if": { "properties": { "t": { "const": "message_clear" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageClear" } } }
+    },
+    "whenMessageAck": {
+      "if": { "properties": { "t": { "const": "message_ack" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageAck" } } }
     },
     "whenError": {
       "if": { "properties": { "t": { "const": "error" } }, "required": ["t"] },

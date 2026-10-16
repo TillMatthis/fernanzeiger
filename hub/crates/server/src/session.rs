@@ -10,8 +10,8 @@ use std::borrow::Cow;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
-    accept_inbound, Accept, Ack, Assistant, Command, Config, Decoded, Envelope, ErrorBody,
-    ErrorCode, Hello, Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
+    accept_inbound, Accept, Ack, Command, Config, Decoded, Envelope, ErrorBody, ErrorCode, Hello,
+    Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
@@ -19,7 +19,8 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::catalog::{Catalog, CatalogEvent};
 use crate::feeds::Feeds;
-use crate::frames::FrameDirectory;
+use crate::frames::{FrameCue, FrameDirectory};
+use crate::inbox::Inbox;
 
 /// Outbound texts waiting on a slow frame. Pings share this bound.
 pub(crate) const OUTBOUND_QUEUE: usize = 16;
@@ -53,7 +54,8 @@ struct Session {
     layout: Config,
     feeds: Feeds,
     directory: FrameDirectory,
-    cues: mpsc::Sender<Assistant>,
+    inbox: Inbox,
+    cues: mpsc::Sender<FrameCue>,
     frame_id: Option<String>,
     generation: Option<u64>,
     ready: bool,
@@ -112,6 +114,12 @@ impl Session {
                     );
                 }
                 Action::Call(command)
+            }
+            Proto::MessageAck(ack) => {
+                if let Some(frame_id) = &self.frame_id {
+                    self.inbox.ack(&ack.id, frame_id);
+                }
+                Action::Continue
             }
             Proto::Event(event) => {
                 if let Some(frame_id) = &self.frame_id {
@@ -208,6 +216,7 @@ impl Session {
         let generation = self.directory.register(hello, self.cues.clone());
         self.frame_id = Some(hello.frame_id.clone());
         self.generation = Some(generation);
+        self.inbox.tick();
     }
 
     fn unregister(&mut self) {
@@ -299,6 +308,7 @@ fn step_action(step: Step) -> Action {
 pub(crate) async fn run(
     socket: WebSocket,
     directory: FrameDirectory,
+    inbox: Inbox,
     catalog: Catalog,
     ha: Option<HaHandle>,
     layout: Config,
@@ -338,6 +348,7 @@ pub(crate) async fn run(
         layout,
         feeds,
         directory,
+        inbox,
         cues,
         frame_id: None,
         generation: None,
@@ -383,7 +394,9 @@ pub(crate) async fn run(
             }
             cue = cue_rx.recv() => {
                 let step = match cue {
-                    Some(cue) => session.send_message(Proto::Assistant(cue)),
+                    Some(FrameCue::Assistant(cue)) => session.send_message(Proto::Assistant(cue)),
+                    Some(FrameCue::Show(show)) => session.send_message(Proto::MessageShow(show)),
+                    Some(FrameCue::Clear(clear)) => session.send_message(Proto::MessageClear(clear)),
                     None => Step::Continue,
                 };
                 if step == Step::Stop {

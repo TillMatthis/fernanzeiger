@@ -306,6 +306,67 @@ pub struct CalendarFeed {
     pub events: Vec<CalendarEvent>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessagePriority {
+    Info,
+    Normal,
+    Important,
+    Critical,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageSurface {
+    Badge,
+    Bubble,
+    Takeover,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClearReason {
+    Ack,
+    Expired,
+    Deleted,
+    Replaced,
+}
+
+/// Hub → frame. One visible message on that frame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageShow {
+    pub id: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub priority: MessagePriority,
+    pub surface: MessageSurface,
+    pub sender: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_ms: Option<u64>,
+    pub unread: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eyes: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coalesced: bool,
+}
+
+/// Hub → frame. Remove the message if it is the one on screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageClear {
+    pub id: String,
+    pub reason: ClearReason,
+}
+
+/// Frame → hub. A tap on the badge, bubble, or takeover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageAck {
+    pub id: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     Hello(Hello),
@@ -320,6 +381,9 @@ pub enum Message {
     Calendar(CalendarFeed),
     Assistant(Assistant),
     Event(PanelEvent),
+    MessageShow(MessageShow),
+    MessageClear(MessageClear),
+    MessageAck(MessageAck),
     Error(ErrorBody),
 }
 
@@ -338,6 +402,9 @@ impl Message {
             Self::Calendar(_) => "calendar",
             Self::Assistant(_) => "assistant",
             Self::Event(_) => "event",
+            Self::MessageShow(_) => "message_show",
+            Self::MessageClear(_) => "message_clear",
+            Self::MessageAck(_) => "message_ack",
             Self::Error(_) => "error",
         }
     }
@@ -356,6 +423,9 @@ impl Message {
             Self::Calendar(body) => as_json(body),
             Self::Assistant(body) => as_json(body),
             Self::Event(body) => as_json(body),
+            Self::MessageShow(body) => as_json(body),
+            Self::MessageClear(body) => as_json(body),
+            Self::MessageAck(body) => as_json(body),
             Self::Error(body) => as_json(body),
         }
     }

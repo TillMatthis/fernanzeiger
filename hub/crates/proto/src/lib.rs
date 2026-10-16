@@ -12,9 +12,10 @@ mod template;
 pub use accept::{accept_inbound, decode_message, Accept, VERSION_MISMATCH_TEXT};
 pub use envelope::{Decoded, Envelope};
 pub use messages::{
-    Ack, Alert, AlertLevel, Assistant, CalendarEvent, CalendarFeed, ClockMode, Command, Config,
-    Deci, EntityDelta, EntityKind, EntityState, ErrorBody, ErrorCode, Forecast, ForecastReport,
-    ForecastSlot, Hello, Layout, Look, Message, NightMode, PanelEvent, Screen, Snapshot, Theme,
+    Ack, Alert, AlertLevel, Assistant, CalendarEvent, CalendarFeed, ClearReason, ClockMode,
+    Command, Config, Deci, EntityDelta, EntityKind, EntityState, ErrorBody, ErrorCode, Forecast,
+    ForecastReport, ForecastSlot, Hello, Layout, Look, Message, MessageAck, MessageClear,
+    MessagePriority, MessageShow, MessageSurface, NightMode, PanelEvent, Screen, Snapshot, Theme,
     CALL_SERVICE,
 };
 pub use seq::{SeqGate, SEQ_GAP_TEXT};

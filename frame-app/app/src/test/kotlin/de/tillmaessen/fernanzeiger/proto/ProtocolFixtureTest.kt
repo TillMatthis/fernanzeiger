@@ -24,7 +24,7 @@ class ProtocolFixtureTest {
             assertTrue(parsed.seq >= 1L)
             val expectedType = if (name == "ack_ok.json") "ack" else name.removeSuffix(".json")
             assertEquals(expectedType, parsed.t)
-            if (name == "hello.json" || name == "command.json" || name == "event.json") {
+            if (name == "hello.json" || name == "command.json" || name == "event.json" || name == "message_ack.json") {
                 val rejected = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
                 assertTrue(rejected is ProtocolException)
                 assertEquals("wrong_direction", rejected?.message)
@@ -138,6 +138,24 @@ class ProtocolFixtureTest {
                 assertEquals(0.25, assistant.look.y, 0.0001)
                 assertEquals(ClockMode.Small, assistant.clock)
             }
+            "message_show.json" -> {
+                val show = envelope.message as Message.MessageShow
+                assertEquals("m1", show.id)
+                assertEquals("The doorbell rang", show.text)
+                assertEquals(MessagePriority.Normal, show.priority)
+                assertEquals(MessageSurface.Bubble, show.surface)
+                assertEquals(12_000L, show.showMs)
+                assertEquals(1, show.unread)
+            }
+            "message_clear.json" -> {
+                val clear = envelope.message as Message.MessageClear
+                assertEquals("m1", clear.id)
+                assertEquals(ClearReason.Expired, clear.reason)
+            }
+            "message_ack.json" -> {
+                val ack = envelope.message as Message.MessageAck
+                assertEquals("m1", ack.id)
+            }
             "event.json" -> {
                 val event = envelope.message as Message.Event
                 assertEquals("tap", event.name)
@@ -167,6 +185,9 @@ class ProtocolFixtureTest {
             "event.json",
             "forecast.json",
             "hello.json",
+            "message_ack.json",
+            "message_clear.json",
+            "message_show.json",
             "snapshot.json",
             "theme.json",
         )

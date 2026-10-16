@@ -1,0 +1,9 @@
+{
+  "t": "message_clear",
+  "v": 1,
+  "seq": 5,
+  "body": {
+    "id": "m1",
+    "reason": "expired"
+  }
+}

@@ -2,14 +2,15 @@
 
 use std::convert::Infallible;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use fernanzeiger_core::{
     bearer_matches, parse_assistant_request, AssistantRequest, ClockChoice, FrameTarget,
+    NewMessage, Priority, QueueError,
 };
 use fernanzeiger_proto::{Assistant, ClockMode, Look};
 use futures_util::stream::unfold;
@@ -24,6 +25,8 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/frames", get(frames))
         .route("/api/v1/state", get(entity_state))
         .route("/api/v1/assistant", post(assistant))
+        .route("/api/v1/messages", get(list_messages).post(post_message))
+        .route("/api/v1/messages/{id}", delete(delete_message))
         .route("/api/v1/events", get(events))
 }
 
@@ -162,6 +165,165 @@ async fn events(
         }
     });
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+}
+
+async fn list_messages(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = authorize(&state, &headers) {
+        return response;
+    }
+    let (active, history) = state.inbox().list();
+    Json(json!({
+        "messages": active.into_iter().map(listed_json).collect::<Vec<_>>(),
+        "history": history.into_iter().map(listed_json).collect::<Vec<_>>(),
+    }))
+    .into_response()
+}
+
+async fn post_message(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if let Err(response) = authorize(&state, &headers) {
+        return response;
+    }
+    let Json(value) = match body {
+        Ok(value) => value,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"ok": false, "error": "malformed", "text": "body must be JSON"})),
+            )
+                .into_response();
+        }
+    };
+    let message = match parse_message(&value) {
+        Ok(message) => message,
+        Err(text) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"ok": false, "error": "malformed", "text": text})),
+            )
+                .into_response();
+        }
+    };
+    match state.inbox().post(message) {
+        Ok(result) => Json(json!({
+            "ok": true,
+            "id": result.id,
+            "replaced": result.replaced,
+        }))
+        .into_response(),
+        Err(QueueError::RateLimited) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"ok": false, "error": "rate_limited"})),
+        )
+            .into_response(),
+        Err(QueueError::Full) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"ok": false, "error": "queue_full"})),
+        )
+            .into_response(),
+        Err(QueueError::EmptyText) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"ok": false, "error": "malformed", "text": "text is empty"})),
+        )
+            .into_response(),
+        Err(QueueError::TitleTooLong) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"ok": false, "error": "malformed", "text": "title is too long"})),
+        )
+            .into_response(),
+    }
+}
+
+async fn delete_message(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(response) = authorize(&state, &headers) {
+        return response;
+    }
+    if state.inbox().delete(&id) {
+        Json(json!({"ok": true, "id": id})).into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"ok": false, "error": "not_found", "id": id})),
+        )
+            .into_response()
+    }
+}
+
+fn parse_message(value: &Value) -> Result<NewMessage, String> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "body must be an object".to_string())?;
+    for key in obj.keys() {
+        if !matches!(
+            key.as_str(),
+            "text" | "title" | "priority" | "ttl_s" | "sender" | "frame" | "dedupe_key"
+        ) {
+            return Err(format!("unknown field {key}"));
+        }
+    }
+    let text = obj
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "text must be a string".to_string())?
+        .to_string();
+    let title = optional_string(obj.get("title"), "title")?;
+    let priority = obj
+        .get("priority")
+        .and_then(Value::as_str)
+        .and_then(Priority::parse)
+        .ok_or_else(|| "priority must be info, normal, important, or critical".to_string())?;
+    let ttl_s = match obj.get("ttl_s") {
+        None => None,
+        Some(Value::Number(number)) => Some(
+            number
+                .as_u64()
+                .ok_or_else(|| "ttl_s must be a positive integer".to_string())?,
+        ),
+        Some(_) => return Err("ttl_s must be a positive integer".to_string()),
+    };
+    let sender = optional_string(obj.get("sender"), "sender")?.unwrap_or_else(|| "api".to_string());
+    let frame = optional_string(obj.get("frame"), "frame")?;
+    let dedupe_key = optional_string(obj.get("dedupe_key"), "dedupe_key")?;
+    Ok(NewMessage {
+        text,
+        title,
+        priority,
+        ttl_s,
+        sender,
+        frame,
+        dedupe_key,
+    })
+}
+
+fn optional_string(value: Option<&Value>, field: &str) -> Result<Option<String>, String> {
+    match value {
+        None => Ok(None),
+        Some(Value::String(text)) if !text.is_empty() => Ok(Some(text.clone())),
+        Some(Value::String(_)) => Err(format!("{field} is empty")),
+        Some(_) => Err(format!("{field} must be a string")),
+    }
+}
+
+fn listed_json(message: fernanzeiger_core::ListedMessage) -> Value {
+    json!({
+        "id": message.id,
+        "text": message.text,
+        "title": message.title,
+        "priority": message.priority.as_wire(),
+        "sender": message.sender,
+        "frame": message.frame,
+        "dedupe_key": message.dedupe_key,
+        "status": message.status,
+        "created_ms": message.created_ms,
+        "expires_ms": message.expires_ms,
+    })
 }
 
 fn to_wire(request: &AssistantRequest) -> Assistant {
