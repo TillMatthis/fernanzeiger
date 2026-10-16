@@ -192,7 +192,9 @@ object TileMetrics {
         if (w >= 900f || h >= 640f) {
             return "fullscreen"
         }
-        if (h < w * 0.65f) {
+        // A 2×1 strip is one row tall (~176dp). A 4×2 habitat is two rows tall, so it
+        // keeps the 2×2 eye even though it is wider than it is tall.
+        if (h < 240f && h < w * 0.65f) {
             return "2x1"
         }
         return "2x2"

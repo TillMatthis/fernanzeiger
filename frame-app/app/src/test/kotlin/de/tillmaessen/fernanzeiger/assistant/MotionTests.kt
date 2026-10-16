@@ -297,6 +297,7 @@ class MotionInterpTest {
     fun tileBucketsFollowThePanelSpans() {
         assertEquals("2x2", TileMetrics.bucket(368, 368, 1f))
         assertEquals("2x1", TileMetrics.bucket(368, 176, 1f))
+        assertEquals("2x2", TileMetrics.bucket(752, 368, 1f))
         assertEquals("fullscreen", TileMetrics.bucket(1280, 800, 1f))
     }
 }
@@ -439,6 +440,15 @@ class RigRuntimeTest {
         rig.advanceTo(160L)
         assertEquals("tri", rig.left.swap.shape)
         assertEquals("tri", rig.right.swap.shape)
+    }
+}
+
+class FramePaceTest {
+    @Test
+    fun animatingTakesTheNextVsyncAndIdleSleeps() {
+        assertEquals(0L, FramePace.delayMs(animating = true, now = 1_000L, deadline = 5_000L))
+        assertEquals(4_000L, FramePace.delayMs(animating = false, now = 1_000L, deadline = 5_000L))
+        assertEquals(10_000L, FramePace.delayMs(animating = false, now = 1_000L, deadline = Long.MAX_VALUE))
     }
 }
 

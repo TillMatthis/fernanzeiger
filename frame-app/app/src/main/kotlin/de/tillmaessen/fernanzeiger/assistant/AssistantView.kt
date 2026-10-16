@@ -2,13 +2,16 @@ package de.tillmaessen.fernanzeiger.assistant
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.AttributeSet
+import android.util.Log
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewOutlineProvider
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -17,7 +20,8 @@ import kotlin.math.tan
 
 /**
  * Two flat eyes. Paths and paints are reused; [onDraw] does not allocate.
- * The choreographer steps the rig and [invalidate]s only this view.
+ * The choreographer [invalidate]s only this view. Active motion takes the next
+ * vsync; a settled rig sleeps until the next idle event.
  */
 class AssistantView(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     val runtime: RigRuntime = RigRuntime(load(context))
@@ -37,13 +41,24 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
     private var fpsWindow = 0L
     private var fpsShown = -1
     private var fpsText = "0 fps"
+    private var density = 1f
+    private var outlineRadius = -1f
     private var pendingPreset: String? = null
     private var pendingSequence: String? = null
     private var presentUntil = 0L
 
     init {
         setBackgroundColor(0)
-        setLayerType(LAYER_TYPE_HARDWARE, null)
+        // A hardware layer re-renders an offscreen buffer on every invalidate.
+        // On API 23 that, plus clipPath, measured about 21 fps. This view is already
+        // separate from FrameView, so the window display list isolates the redraw.
+        setLayerType(LAYER_TYPE_NONE, null)
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, outlineRadius.coerceAtLeast(0f))
+            }
+        }
+        clipToOutline = true
         isLongClickable = true
         isHapticFeedbackEnabled = false
         contentDescription = "Assistent"
@@ -185,12 +200,17 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateScale()
+        syncOutline()
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) {
             return
         }
         updateScale()
-        val corner = TileMetrics.CORNER_DP * tilePx
         drawer.draw(
             canvas,
             runtime,
@@ -198,11 +218,10 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             height.toFloat(),
             eyePx,
             tilePx,
-            corner,
             frameNow,
             showFps,
             fpsText,
-            resources.displayMetrics.density,
+            density,
         )
     }
 
@@ -240,36 +259,58 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         val due = runtime.nextDeadline(now) <= now
         val presenting = now <= presentUntil
         val first = lastDraw == 0L
-        if (!first && !presenting && !runtime.needsFrames(now) && !due) {
-            val wait = (runtime.nextDeadline(now) - now).coerceIn(1L, 10_000L)
-            choreographer.postFrameCallbackDelayed(frameCallback, wait)
+        val animating = first || presenting || due || runtime.needsFrames(now)
+        if (!animating) {
+            choreographer.postFrameCallbackDelayed(
+                frameCallback,
+                FramePace.delayMs(animating = false, now = now, deadline = runtime.nextDeadline(now)),
+            )
             return
         }
-        val budget = runtime.frameIntervalMs(now)
-        if (lastDraw != 0L && now - lastDraw < budget) {
-            choreographer.postFrameCallbackDelayed(frameCallback, budget - (now - lastDraw))
-            return
-        }
+        val startedNs = System.nanoTime()
         runtime.step(now)
         lastDraw = now
-        noteFps(now)
+        val still = now <= presentUntil || runtime.needsFrames(now)
+        noteFps(now, still)
+        // invalidate() dirties this view only. FrameView is a sibling and keeps its display list.
         invalidate()
-        val next = runtime.frameIntervalMs(now)
-        if (presenting || runtime.needsFrames(now) || runtime.nextDeadline(now) <= now + next) {
-            choreographer.postFrameCallbackDelayed(frameCallback, next)
+        val breathOnly = still && breathOnly(now)
+        if (breathOnly) {
+            val spent = (System.nanoTime() - startedNs) / 1_000_000L
+            choreographer.postFrameCallbackDelayed(frameCallback, (runtime.frameIntervalMs(now) - spent).coerceAtLeast(0L))
+        } else if (still || runtime.nextDeadline(now) <= now + VSYNC_MS) {
+            choreographer.postFrameCallback(frameCallback)
         } else {
-            val wait = (runtime.nextDeadline(now) - now).coerceIn(next, 10_000L)
-            choreographer.postFrameCallbackDelayed(frameCallback, wait)
+            choreographer.postFrameCallbackDelayed(
+                frameCallback,
+                FramePace.delayMs(animating = false, now = now, deadline = runtime.nextDeadline(now)),
+            )
         }
     }
 
-    private fun noteFps(now: Long) {
+    /** Night breathing is the only motion. Springs have settled, so 30 fps is enough. */
+    private fun breathOnly(now: Long): Boolean {
+        return runtime.night &&
+            runtime.settled() &&
+            !runtime.blink.active &&
+            !runtime.sequence.playing &&
+            !runtime.left.swap.active &&
+            !runtime.right.swap.active &&
+            now >= runtime.manualUntil
+    }
+
+    private fun noteFps(now: Long, animating: Boolean) {
+        if (!animating) {
+            frames = 0
+            fpsWindow = 0L
+            return
+        }
         if (fpsWindow == 0L) {
             fpsWindow = now
         }
         frames++
         val span = now - fpsWindow
-        if (span < 500L) {
+        if (span < 1000L) {
             return
         }
         val fps = ((frames * 1000f) / span.toFloat()).roundToInt()
@@ -277,6 +318,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             fpsShown = fps
             fpsText = "$fps fps"
         }
+        Log.i(LOG_TAG, "fps=$fps")
         frames = 0
         fpsWindow = now
     }
@@ -286,6 +328,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         if (width <= 0 || height <= 0 || density <= 0f) {
             return
         }
+        this.density = density
         val bucket = TileMetrics.bucket(width, height, density)
         val authored = runtime.doc.eye.w
         val sizeW = runtime.doc.sizes[bucket]?.w ?: authored
@@ -308,6 +351,15 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             "fullscreen" -> TileMetrics.FULL_H_DP
             else -> TileMetrics.REF_TILE_DP
         }
+    }
+
+    private fun syncOutline() {
+        val radius = TileMetrics.CORNER_DP * tilePx
+        if (radius == outlineRadius) {
+            return
+        }
+        outlineRadius = radius
+        invalidateOutline()
     }
 
     private fun holdFrame() {
@@ -335,6 +387,24 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         }
 
         const val BG_FADE_MS = 200L
+        const val LOG_TAG = "FzAssistant"
+        const val VSYNC_MS = 16L
+    }
+}
+
+/**
+ * Active motion asks for the next vsync (delay 0). Idle sleeps until the next blink,
+ * saccade, or wander. A post-draw delay of 33 ms on top of the draw itself measured ~21 fps.
+ */
+internal object FramePace {
+    fun delayMs(animating: Boolean, now: Long, deadline: Long): Long {
+        if (animating) {
+            return 0L
+        }
+        if (deadline == Long.MAX_VALUE) {
+            return 10_000L
+        }
+        return (deadline - now).coerceIn(1L, 10_000L)
     }
 }
 
@@ -342,7 +412,8 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
 private class EyeDrawer {
     private val shapePath = Path()
     private val fillPath = Path()
-    private val clipPath = Path()
+    private val leftShape = ShapeCache()
+    private val rightShape = ShapeCache()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
@@ -368,19 +439,14 @@ private class EyeDrawer {
         height: Float,
         eyePx: Float,
         tilePx: Float,
-        corner: Float,
         now: Long,
         showFps: Boolean,
         fpsText: String,
         density: Float,
     ) {
         val background = hexToArgb(runtime.background())
+        val corner = TileMetrics.CORNER_DP * tilePx
         drawBackground(canvas, background, now, width, height, corner)
-        clipPath.rewind()
-        rect.set(0f, 0f, width, height)
-        clipPath.addRoundRect(rect, corner, corner, Path.Direction.CW)
-        canvas.save()
-        canvas.clipPath(clipPath)
         val inset = runtime.doc.pair.boundsInset * tilePx
         val innerW = (width - 2f * inset).coerceAtLeast(1f)
         val innerH = (height - 2f * inset).coerceAtLeast(1f)
@@ -397,6 +463,7 @@ private class EyeDrawer {
             py,
             eyePx,
             now,
+            leftShape,
         )
         drawEye(
             canvas,
@@ -406,8 +473,8 @@ private class EyeDrawer {
             py,
             eyePx,
             now,
+            rightShape,
         )
-        canvas.restore()
         if (showFps) {
             drawFps(canvas, fpsText, density)
         }
@@ -453,6 +520,7 @@ private class EyeDrawer {
         cy: Float,
         eyePx: Float,
         now: Long,
+        cache: ShapeCache,
     ) {
         val w = eye.w.value * eyePx
         val h = eye.h.value * eyePx
@@ -470,41 +538,51 @@ private class EyeDrawer {
         canvas.scale(sx, sy)
         paint.color = hexToArgb(runtime.eyeColor(eye))
         paint.alpha = 255
+        paint.style = Paint.Style.FILL
+        paint.strokeWidth = 0f
         if (shape == "crescent") {
             strokeCrescent(canvas, w, h)
             canvas.restore()
             return
         }
-        buildShape(shapePath, shape, w, h, eye.radius.value)
-        canvas.save()
-        canvas.clipPath(shapePath)
         val outline = eye.outline.value * eyePx
         val ol = if (outline > 0.5f) outline else 0f
-        if (ol > 0f) {
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = ol * 2f
-            canvas.drawPath(shapePath, paint)
+        val fill = runtime.fillOf(eye)
+        val cut = eye.fillCut.value
+        val solid = fill >= 0.999f && abs(cut) < 0.01f
+        if (solid) {
+            canvas.drawPath(cache.pathFor(shape, w, h, eye.radius.value), paint)
+            canvas.restore()
+            return
         }
         val iw = if (ol > 0f) w - 2f * ol else w
         val ih = if (ol > 0f) h - 2f * ol else h
-        val fill = runtime.fillOf(eye)
-        val cut = eye.fillCut.value
-        if (iw > 1f && ih > 1f && fill > 0f) {
-            if (fill >= 0.999f && abs(cut) < 0.01f) {
-                paint.style = Paint.Style.FILL
-                paint.strokeWidth = 0f
-                if (ol > 0f) {
-                    buildShape(fillPath, shape, iw, ih, eye.radius.value)
-                    canvas.drawPath(fillPath, paint)
-                } else {
-                    canvas.drawPath(shapePath, paint)
-                }
-            } else {
-                drawRoundedFill(canvas, shape, w, iw, ih, eye.radius.value, fill, cut, runtime.fillFromOf(eye), ol)
-            }
+        if (fill > 0f && iw > 1f && ih > 1f) {
+            drawRoundedFill(canvas, shape, w, iw, ih, eye.radius.value, fill, cut, runtime.fillFromOf(eye), ol)
+        }
+        if (ol > 0f && iw > 1f && ih > 1f) {
+            drawRing(canvas, shape, w, h, iw, ih, eye.radius.value)
         }
         canvas.restore()
-        canvas.restore()
+    }
+
+    /** Outline ring as an even-odd fill, so the silhouette stays put without clipPath. */
+    private fun drawRing(
+        canvas: Canvas,
+        shape: String,
+        w: Float,
+        h: Float,
+        iw: Float,
+        ih: Float,
+        radius: Float,
+    ) {
+        shapePath.rewind()
+        shapePath.fillType = Path.FillType.EVEN_ODD
+        addShape(shapePath, shape, w, h, radius)
+        addShape(shapePath, shape, iw, ih, radius)
+        paint.style = Paint.Style.FILL
+        paint.strokeWidth = 0f
+        canvas.drawPath(shapePath, paint)
     }
 
     private fun drawRoundedFill(
@@ -565,60 +643,6 @@ private class EyeDrawer {
         canvas.drawPath(shapePath, paint)
     }
 
-    private fun buildShape(path: Path, shape: String, w: Float, h: Float, radius: Float) {
-        path.rewind()
-        when (shape) {
-            "oval", "circle" -> {
-                rect.set(-w / 2f, -h / 2f, w / 2f, h / 2f)
-                path.addOval(rect, Path.Direction.CW)
-            }
-            "half" -> half(path, w, h)
-            "bowl" -> bowl(path, w, h)
-            "tri" -> tri(path, w, h)
-            else -> {
-                val cap = (min(w, h) / 2f * radius.coerceIn(0.05f, 1f)).coerceAtMost(min(w, h) / 2f)
-                rect.set(-w / 2f, -h / 2f, w / 2f, h / 2f)
-                path.addRoundRect(rect, cap, cap, Path.Direction.CW)
-            }
-        }
-    }
-
-    private fun half(path: Path, w: Float, h: Float) {
-        val a = w / 2f
-        val b = h / 2f
-        val rr = min(w, h) * 0.18f
-        val cy = b - rr
-        val ry = (h - rr).coerceAtLeast(1f)
-        rect.set(-a, cy - ry, a, cy + ry)
-        path.moveTo(-a, cy)
-        path.arcTo(rect, 180f, 180f)
-        path.quadTo(a, b, a - rr, b)
-        path.lineTo(-a + rr, b)
-        path.quadTo(-a, b, -a, cy)
-        path.close()
-    }
-
-    private fun bowl(path: Path, w: Float, h: Float) {
-        val a = w / 2f
-        val b = h / 2f
-        rect.set(-a, -b - h, a, -b + h)
-        path.moveTo(-a, -b)
-        path.arcTo(rect, 180f, -180f)
-        path.close()
-    }
-
-    private fun tri(path: Path, w: Float, h: Float) {
-        val a = w / 2f
-        val b = h / 2f
-        path.moveTo(0f, -b)
-        path.quadTo(a * 0.25f, -b, a, b * 0.7f)
-        path.quadTo(a, b, a * 0.7f, b)
-        path.lineTo(-a * 0.7f, b)
-        path.quadTo(-a, b, -a, b * 0.7f)
-        path.quadTo(-a * 0.25f, -b, 0f, -b)
-        path.close()
-    }
-
     private fun crescent(path: Path, w: Float, h: Float, thickness: Float) {
         val a = w / 2f
         val cy = h / 2f - thickness / 2f
@@ -643,3 +667,77 @@ private class EyeDrawer {
         canvas.drawText(text, pad * 2f, pad + textPaint.textSize, textPaint)
     }
 }
+
+/** One eye's silhouette. Rebuilt only when the quantized size or shape changes. */
+private class ShapeCache {
+    val path: Path = Path()
+    private var shape: String = ""
+    private var w: Int = Int.MIN_VALUE
+    private var h: Int = Int.MIN_VALUE
+    private var radius: Int = Int.MIN_VALUE
+
+    fun pathFor(shape: String, width: Float, height: Float, radiusFactor: Float): Path {
+        val qw = (width * 4f).toInt()
+        val qh = (height * 4f).toInt()
+        val qr = (radiusFactor * 100f).toInt()
+        if (shape != this.shape || qw != w || qh != h || qr != radius) {
+            path.rewind()
+            addShape(path, shape, width, height, radiusFactor)
+            this.shape = shape
+            w = qw
+            h = qh
+            radius = qr
+        }
+        return path
+    }
+}
+
+private fun addShape(path: Path, shape: String, w: Float, h: Float, radius: Float) {
+    val rect = SHARED_RECT
+    when (shape) {
+        "oval", "circle" -> {
+            rect.set(-w / 2f, -h / 2f, w / 2f, h / 2f)
+            path.addOval(rect, Path.Direction.CW)
+        }
+        "half" -> {
+            val a = w / 2f
+            val b = h / 2f
+            val rr = min(w, h) * 0.18f
+            val cy = b - rr
+            val ry = (h - rr).coerceAtLeast(1f)
+            rect.set(-a, cy - ry, a, cy + ry)
+            path.moveTo(-a, cy)
+            path.arcTo(rect, 180f, 180f)
+            path.quadTo(a, b, a - rr, b)
+            path.lineTo(-a + rr, b)
+            path.quadTo(-a, b, -a, cy)
+            path.close()
+        }
+        "bowl" -> {
+            val a = w / 2f
+            val b = h / 2f
+            rect.set(-a, -b - h, a, -b + h)
+            path.moveTo(-a, -b)
+            path.arcTo(rect, 180f, -180f)
+            path.close()
+        }
+        "tri" -> {
+            val a = w / 2f
+            val b = h / 2f
+            path.moveTo(0f, -b)
+            path.quadTo(a * 0.25f, -b, a, b * 0.7f)
+            path.quadTo(a, b, a * 0.7f, b)
+            path.lineTo(-a * 0.7f, b)
+            path.quadTo(-a, b, -a, b * 0.7f)
+            path.quadTo(-a * 0.25f, -b, 0f, -b)
+            path.close()
+        }
+        else -> {
+            val cap = (min(w, h) / 2f * radius.coerceIn(0.05f, 1f)).coerceAtMost(min(w, h) / 2f)
+            rect.set(-w / 2f, -h / 2f, w / 2f, h / 2f)
+            path.addRoundRect(rect, cap, cap, Path.Direction.CW)
+        }
+    }
+}
+
+private val SHARED_RECT = RectF()
