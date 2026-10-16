@@ -205,6 +205,9 @@ class FrameActivity : Activity() {
             climate.applyDelta(entities)
             show()
         }
+        socket.onAssistant = { cue ->
+            assistant?.applyAssistant(cue.preset, cue.sequence, cue.look?.x?.toFloat(), cue.look?.y?.toFloat(), cue.clock?.wire)
+        }
         socket.onAck = { ack ->
             board.onAck(ack.requestId, ack.ok)
             climate.onAck(ack.requestId, ack.ok)
@@ -348,6 +351,11 @@ class FrameActivity : Activity() {
             eyes.visibility = View.VISIBLE
         }
         eyes.setIdle(wander = widget.optionBool("wander", true))
+        eyes.tapWidgetId = widget.id
+        eyes.setTemplateClock(widget.optionText("clock"))
+        eyes.onShortTap = {
+            hub?.sendEvent(Message.Event(name = "tap", widgetId = eyes.tapWidgetId))
+        }
     }
 
     private fun openAssistantDebug() {

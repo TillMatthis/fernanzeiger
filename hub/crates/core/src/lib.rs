@@ -1,6 +1,15 @@
 //! In-memory entity model shared by the HTTP API and MCP.
+//!
+//! Request checks for the external API live in [`system`] so a later MCP server
+//! calls the same functions as the HTTP routes.
 
 #![forbid(unsafe_code)]
+
+mod system;
+
+pub use system::{
+    bearer_matches, parse_assistant_request, AssistantRequest, ClockChoice, FrameTarget, LookAt,
+};
 
 use std::collections::BTreeMap;
 

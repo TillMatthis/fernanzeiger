@@ -18,14 +18,14 @@ class MotionLoaderTest {
         val bytes = File(motionPath()).readBytes()
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hex = digest.joinToString("") { "%02x".format(it) }
-        assertEquals("6a4c24c5e0d8414603aba3864623f680a7e7fb5075164cee232e304e9d2aaf7a", hex)
+        assertEquals("b4ca9ff8b37ae6012ac2400f16874cc68f5abe1ba64c19188055f9bd9b1d8291", hex)
     }
 
     @Test
     fun parsesTheBundledRig() {
         val doc = loadBundled()
         assertFalse(doc.recovered)
-        assertEquals(1, doc.version)
+        assertEquals(5, doc.version)
         assertEquals("pill", doc.eye.shape)
         assertEquals(34f, doc.eye.w, 0.001f)
         assertEquals(95f, doc.eye.h, 0.001f)
@@ -43,18 +43,20 @@ class MotionLoaderTest {
         assertEquals("#b8322a", doc.tile("critical").nightBg)
         assertEquals("#a99e84", doc.tile("offline").dayEyes)
         assertEquals(24, doc.presets.size)
-        assertEquals(0.12f, doc.presets.getValue("schlaeft").left.fill!!, 0.001f)
+        assertEquals(1f, doc.presets.getValue("schlaeft").left.fill!!, 0.001f)
+        assertEquals(0.12f, doc.presets.getValue("schlaeft").left.squashY!!, 0.001f)
         assertEquals("sleep", doc.presets.getValue("schlaeft").tile)
-        assertEquals(0.78f, doc.presets.getValue("schlaeft").pair.pairY!!, 0.001f)
+        assertEquals(0.2f, doc.presets.getValue("schlaeft").pair.pairY!!, 0.001f)
         assertEquals(-22f, doc.presets.getValue("traurig").right.fillCut!!, 0.001f)
         assertEquals(null, doc.presets.getValue("traurig").left.outline)
         assertEquals(89.2f, doc.presets.getValue("wach_neutral").right.h!!, 0.001f)
         assertEquals("spring", doc.defaultTransition.type)
         assertEquals(220f, doc.defaultTransition.stiffness, 0.001f)
         assertEquals(22f, doc.defaultTransition.damping, 0.001f)
-        assertEquals(180f, doc.transition("offsetX", null).stiffness, 0.001f)
-        assertEquals(220L, doc.transition("fill", null).durationMs)
-        assertEquals("linear", doc.transition("fill", null).easing)
+        assertEquals(200f, doc.transition("offsetX", null).stiffness, 0.001f)
+        assertEquals(16f, doc.transition("offsetX", null).damping, 0.001f)
+        assertEquals(240L, doc.transition("fill", null).durationMs)
+        assertEquals("cubic-bezier(0.45,0,0.55,1)", doc.transition("fill", null).easing)
         assertEquals(1200L, doc.transition("fill", "schlaeft").durationMs)
         assertEquals(500f, doc.transition("h", "ueberrascht").stiffness, 0.001f)
         assertEquals(14f, doc.transition("h", "ueberrascht").damping, 0.001f)
@@ -70,13 +72,31 @@ class MotionLoaderTest {
         assertEquals(4000L, doc.breath.periodMs)
         assertEquals(30, doc.fps.loops)
         assertEquals(60, doc.fps.gestures)
-        assertEquals(8, doc.sequences.size)
+        assertEquals("small", doc.presets.getValue("wach_neutral").clockMode)
+        assertEquals("large", doc.presets.getValue("schlaeft").clockMode)
+        assertEquals("hidden", doc.presets.getValue("alarm").clockMode)
+        assertEquals(24f, doc.habitat.anchorX, 0.001f)
+        assertEquals(344f, doc.habitat.anchorY, 0.001f)
+        assertEquals(40f, doc.habitat.basePx, 0.001f)
+        assertEquals(1f, doc.habitat.layout("small").clockScale, 0.001f)
+        assertEquals(4f, doc.habitat.layout("large").clockScale, 0.001f)
+        assertEquals(0f, doc.habitat.layout("hidden").clockScale, 0.001f)
+        assertEquals(180L, doc.clockMoves.getValue("small->hidden").scale.durationMs)
+        assertEquals(3, doc.sleepZz.count)
+        assertEquals(800L, doc.sleepZz.staggerMs)
+        assertEquals(96f, doc.sleepZz.driftDx, 0.001f)
+        assertEquals(-64f, doc.sleepZz.riseDy, 0.001f)
+        assertEquals(18f, doc.sleepZz.sizeFrom, 0.001f)
+        assertEquals(28f, doc.sleepZz.sizeTo, 0.001f)
+        assertEquals(60L, doc.minPoseHoldMs)
+        assertEquals(11, doc.sequences.size)
+        assertTrue(doc.sequences.containsKey("sleep_close"))
         assertTrue(doc.sequences.getValue("think_loop").loop)
         assertEquals(1200L, doc.sequences.getValue("think_loop").periodMs)
         assertEquals(10000L, doc.sequences.getValue("alarm").maxMs)
         assertEquals("alarm", doc.sequences.getValue("alarm").preset)
         assertFalse(doc.sequences.getValue("blink").loop)
-        assertEquals(4, doc.sequences.getValue("blink").keys.size)
+        assertEquals(5, doc.sequences.getValue("blink").keys.size)
     }
 
     @Test
@@ -103,6 +123,16 @@ class MotionLoaderTest {
         assertEquals(null, doc.presets.getValue("ok").right.fill)
         assertEquals(220f, doc.defaultTransition.stiffness, 0.001f)
         assertEquals(180f, doc.transition("offsetX", null).stiffness, 0.001f)
+    }
+
+    @Test
+    fun messagingSectionDoesNotChangeTheRig() {
+        val doc = MotionLoader.parse(
+            """{"version":3,"messaging":{"queue":{"oneAtATime":true}},"presets":{"ok":{"clockMode":"small"}}}""",
+        )
+        assertFalse(doc.recovered)
+        assertEquals("small", doc.presets.getValue("ok").clockMode)
+        assertEquals(3, doc.version)
     }
 
     @Test
@@ -297,7 +327,8 @@ class MotionInterpTest {
     fun tileBucketsFollowThePanelSpans() {
         assertEquals("2x2", TileMetrics.bucket(368, 368, 1f))
         assertEquals("2x1", TileMetrics.bucket(368, 176, 1f))
-        assertEquals("2x2", TileMetrics.bucket(752, 368, 1f))
+        assertEquals("4x2", TileMetrics.bucket(752, 368, 1f))
+        assertEquals("6x2", TileMetrics.bucket(1136, 368, 1f))
         assertEquals("fullscreen", TileMetrics.bucket(1280, 800, 1f))
     }
 }
@@ -337,12 +368,12 @@ class RigRuntimeTest {
         rig.start(0L)
         rig.applyPreset("schlaeft", 0L)
         assertEquals("sleep", rig.tileState)
-        assertEquals(0.12f, rig.left.fill.target, 0.001f)
-        assertEquals(0.78f, rig.pairY.target, 0.001f)
+        assertEquals(0.12f, rig.left.squashY.target, 0.001f)
+        assertEquals(0.2f, rig.pairY.target, 0.001f)
+        assertEquals("large", rig.clockLayout())
+        assertEquals(4f, rig.clock.scale.target, 0.001f)
+        assertTrue(rig.zzSince >= 0L)
         assertTrue(rig.lockPair)
-        rig.advanceTo(1200L)
-        assertEquals(0.12f, rig.left.fill.value, 0.02f)
-        assertEquals(0.78f, rig.pairY.value, 0.02f)
     }
 
     @Test
@@ -380,11 +411,11 @@ class RigRuntimeTest {
         rig.playSequence("think_loop", 0L)
         assertEquals(0.55f, rig.left.fill.target, 0.001f)
         assertEquals(-8f, rig.right.offsetY.target, 0.001f)
-        rig.advanceTo(220L)
+        rig.advanceTo(240L)
         assertEquals(0.55f, rig.left.fill.value, 0.03f)
         rig.advanceTo(600L)
         assertEquals(0.7f, rig.left.fill.target, 0.001f)
-        rig.advanceTo(820L)
+        rig.advanceTo(840L)
         assertEquals(0.7f, rig.left.fill.value, 0.03f)
     }
 
@@ -422,7 +453,9 @@ class RigRuntimeTest {
         assertEquals(0.15f, rig.blink.scale, 0.02f)
         assertEquals(0f, rig.blink.fill, 0.02f)
         assertEquals("top", rig.fillFromOf(rig.left))
-        rig.step(180L)
+        rig.step(119L)
+        assertEquals(0.15f, rig.blink.scale, 0.02f)
+        rig.step(200L)
         assertFalse(rig.blink.active)
         assertEquals(1f, rig.blink.scale, 0.001f)
     }
@@ -440,6 +473,123 @@ class RigRuntimeTest {
         rig.advanceTo(160L)
         assertEquals("tri", rig.left.swap.shape)
         assertEquals("tri", rig.right.swap.shape)
+    }
+
+    @Test
+    fun unknownPresetIsIgnored() {
+        val rig = runtime()
+        rig.start(0L)
+        rig.applyPreset("not-a-preset", 0L)
+        assertEquals("wach_neutral", rig.activePreset)
+    }
+
+    @Test
+    fun lookAtClampsAndLocksThePair() {
+        val rig = runtime()
+        rig.start(0L)
+        rig.lookAt(1.4f, -0.2f, 0L)
+        assertEquals(1f, rig.pairX.target, 0.001f)
+        assertEquals(0f, rig.pairY.target, 0.001f)
+        assertTrue(rig.lockPair)
+    }
+
+    @Test
+    fun clockHidesIn180msBeforeABubble() {
+        val rig = runtime()
+        rig.start(0L)
+        assertEquals("small", rig.clockLayout())
+        assertEquals(1f, rig.clock.scale.value, 0.01f)
+        rig.playSequence("message", 0L)
+        assertEquals("hidden", rig.clockLayout())
+        assertEquals(0f, rig.clock.scale.target, 0.001f)
+        rig.advanceTo(179L)
+        assertTrue(rig.clock.scale.value > 0.02f)
+        rig.advanceTo(180L)
+        assertEquals(0f, rig.clock.scale.value, 0.05f)
+        rig.advanceTo(200L)
+        assertEquals(0.08f, rig.pairX.target, 0.02f)
+        assertEquals(0.7f, rig.pairScale.target, 0.02f)
+    }
+
+    @Test
+    fun fixedSubstepWaitsForOneHundredTwentieth() {
+        val rig = RigRuntime(AssistantMotion(), seed = 1L)
+        rig.start(0L)
+        rig.setRigParam("offsetX", 20f, 0L)
+        rig.step(8L)
+        assertEquals(0f, rig.left.offsetX.value, 0.0001f)
+        rig.step(9L)
+        assertTrue(rig.left.offsetX.value > 0f)
+    }
+
+    @Test
+    fun sleepCloseTurnsTheZzzOn() {
+        val rig = runtime()
+        rig.start(0L)
+        rig.playSequence("sleep_close", 0L)
+        assertEquals("large", rig.clockLayout())
+        assertTrue(rig.zzSince < 0L)
+        rig.advanceTo(3600L)
+        assertTrue(rig.zzSince >= 0L)
+        val first = SleepZzMath.frame(rig.doc.sleepZz, rig.zzSince, rig.zzSince, 0)
+        requireNotNull(first)
+        assertEquals(0f, first.dx, 0.001f)
+        assertEquals(0f, first.opacity, 0.001f)
+        assertEquals(null, SleepZzMath.frame(rig.doc.sleepZz, rig.zzSince, rig.zzSince, 1))
+        val mid = SleepZzMath.frame(rig.doc.sleepZz, rig.zzSince, rig.zzSince + 1200L, 0)
+        requireNotNull(mid)
+        assertTrue(mid.dx > 0f)
+        assertTrue(mid.dy < 0f)
+        assertTrue(mid.size in 18f..28f)
+        val late = SleepZzMath.frame(rig.doc.sleepZz, rig.zzSince, rig.zzSince + 2200L, 0)
+        requireNotNull(late)
+        assertTrue(late.opacity < 0.5f)
+    }
+}
+
+class AssistantTapTest {
+    @Test
+    fun fifthTapInTheWindowGetsAnnoyedThenCalms() {
+        val taps = AssistantTaps()
+        val presets = setOf("wuetend", "wach_neutral", "freut_sich")
+        val sequences = setOf("bounce_happy")
+        repeat(4) { index ->
+            val reaction = taps.onTap(index * 1000L, presets, sequences)
+            assertEquals("bounce_happy", reaction.sequence)
+            assertFalse(reaction.annoyed)
+        }
+        val annoyed = taps.onTap(4_000L, presets, sequences)
+        assertTrue(annoyed.annoyed)
+        assertEquals("wuetend", annoyed.preset)
+        assertEquals(null, taps.onTap(5_000L, presets, sequences).preset)
+        assertEquals(null, taps.calmPreset(7_999L, presets))
+        assertEquals("wach_neutral", taps.calmPreset(8_000L, presets))
+    }
+
+    @Test
+    fun tapsOutsideTheWindowDoNotAccumulate() {
+        val taps = AssistantTaps(windowMs = 10_000L, annoyAt = 5)
+        val presets = setOf("wuetend")
+        repeat(4) { taps.onTap(it * 3_000L, presets, emptySet()) }
+        val reaction = taps.onTap(13_001L, presets, emptySet())
+        assertFalse(reaction.annoyed)
+    }
+}
+
+class ClockOptionTest {
+    @Test
+    fun templateAutoFollowsThePresetAndAForceWins() {
+        val clock = HabitatClock(loadBundled())
+        assertEquals("small", clock.resolve("small", "default"))
+        assertEquals("large", clock.resolve("large", "sleep"))
+        assertEquals("hidden", clock.resolve("hidden", "critical"))
+        clock.setTemplate(ClockOption.SMALL, "hidden", "critical", 0L)
+        assertEquals("small", clock.resolve("hidden", "critical"))
+        clock.setTemplate(ClockOption.AUTO, "hidden", "critical", 1L)
+        assertEquals("hidden", clock.resolve("hidden", "critical"))
+        assertEquals(ClockOption.SMALL, ClockOption.parse("small"))
+        assertEquals(null, ClockOption.parse("nope"))
+        assertEquals(ClockOption.AUTO, ClockOption.parse(null) ?: ClockOption.AUTO)
     }
 }
 

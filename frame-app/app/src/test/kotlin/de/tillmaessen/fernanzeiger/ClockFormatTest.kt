@@ -16,5 +16,6 @@ class ClockFormatTest {
         assertEquals("11:07", face.time)
         assertEquals("Donnerstag, 15. Oktober", face.date)
         assertEquals("KW 42", face.week)
+        assertEquals("Do 15. Okt", ClockFormat.compactDate(calendar.timeInMillis, zone))
     }
 }

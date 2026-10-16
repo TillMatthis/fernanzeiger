@@ -31,6 +31,20 @@ enum class AlertLevel(val wire: String) {
     }
 }
 
+enum class ClockMode(val wire: String) {
+    Auto("auto"),
+    Large("large"),
+    Small("small"),
+    Hidden("hidden"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): ClockMode = entries.wire(value, "clock")
+    }
+}
+
+data class Look(val x: Double, val y: Double)
+
 enum class NightMode(val wire: String) {
     Auto("auto"),
     On("on"),
@@ -180,6 +194,22 @@ sealed class Message {
         override val t: String = "theme"
     }
 
+    data class Assistant(
+        val preset: String? = null,
+        val sequence: String? = null,
+        val look: Look? = null,
+        val clock: ClockMode? = null,
+    ) : Message() {
+        override val t: String = "assistant"
+    }
+
+    data class Event(
+        val name: String,
+        val widgetId: String,
+    ) : Message() {
+        override val t: String = "event"
+    }
+
     data class Error(
         val code: ErrorCode,
         val text: String,
@@ -203,6 +233,7 @@ private fun <E> List<E>.wire(value: String, label: String): E where E : Enum<E> 
             is EntityKind -> entry.wire
             is AlertLevel -> entry.wire
             is NightMode -> entry.wire
+            is ClockMode -> entry.wire
             is ErrorCode -> entry.wire
             else -> throw ProtocolException("not a wire enum")
         }

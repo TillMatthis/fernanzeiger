@@ -15,3 +15,5 @@ services:
       # FERNANZEIGER_HA_URL: "http://192.168.178.10:8123"
       # FERNANZEIGER_HA_TOKEN: ""
       # FERNANZEIGER_TEMPLATE: "/etc/fernanzeiger/kueche-flur.json"
+      # FERNANZEIGER_API_TOKEN: ""
+      # FERNANZEIGER_API_BIND: "0.0.0.0:8788"

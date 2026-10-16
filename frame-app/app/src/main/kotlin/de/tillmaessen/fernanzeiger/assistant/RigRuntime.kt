@@ -19,6 +19,8 @@ class RigRuntime(
     val pairX = FloatChannel(document.pair.pairX)
     val pairY = FloatChannel(document.pair.pairY)
     val spacing = FloatChannel(document.pair.spacing)
+    val pairScale = FloatChannel(document.pair.pairScale)
+    val clock = HabitatClock(document)
     val saccadeX = FloatChannel(0f)
     val saccadeY = FloatChannel(0f)
     val saccadeR = FloatChannel(0f)
@@ -37,12 +39,17 @@ class RigRuntime(
         private set
     var lockPair: Boolean = false
         private set
+    var zzSince: Long = -1L
+        private set
     var manualUntil: Long = 0L
         private set
     var blinkClosed: Float = 0.15f
         private set
 
     private val rng = Rng(seed)
+    private var residualMs = 0.0
+    private var squashBackAt = Long.MAX_VALUE
+    private var squashBack = 1f
     val blink = BlinkPlayer(rng)
     val saccade = SaccadePlayer(rng)
     val wander = WanderPlayer(rng, WANDER_EASE)
@@ -81,7 +88,8 @@ class RigRuntime(
         blink.step(now, blinkEnabled && !night, doc.blink, blinkClosed)
         val saccadeSpring = doc.transition("offsetX", null)
         saccade.step(now, saccadeEnabled && !night, doc.saccade, saccadeX, saccadeY, saccadeR, saccadeSpring)
-        if (wanderEnabled && !night && !lockPair && !sequence.playing) {
+        if (canWander()) {
+            val box = clock.wanderBox()
             wander.launch(
                 now,
                 doc.wander,
@@ -92,7 +100,17 @@ class RigRuntime(
                 pairY,
                 doc.transition("pairX", null),
                 doc.transition("pairY", null),
+                x0 = box?.get(0) ?: WanderPlayer.WANDER_X0,
+                x1 = box?.get(1) ?: WanderPlayer.WANDER_X1,
+                y0 = box?.get(2) ?: WanderPlayer.WANDER_Y0,
+                y1 = box?.get(3) ?: WanderPlayer.WANDER_Y1,
             )
+        }
+        applyClockCommands(clock.pump(now), now)
+        if (now >= squashBackAt) {
+            left.retarget("squashY", squashBack, activePreset, now, doc)
+            right.retarget("squashY", squashBack, activePreset, now, doc)
+            squashBackAt = Long.MAX_VALUE
         }
         sequence.pump(now)
         left.sync(now)
@@ -100,29 +118,23 @@ class RigRuntime(
         pairX.sync(now)
         pairY.sync(now)
         spacing.sync(now)
+        pairScale.sync(now)
+        clock.sync(now)
         saccadeX.sync(now)
         saccadeY.sync(now)
         saccadeR.sync(now)
         if (from < 0L) {
             return
         }
-        var remaining = (now - from).coerceIn(0L, 250L)
-        while (remaining > 0L) {
-            val slice = min(16L, remaining)
-            val dt = slice / 1000f
-            left.integrate(dt)
-            right.integrate(dt)
-            pairX.integrate(dt)
-            pairY.integrate(dt)
-            spacing.integrate(dt)
-            saccadeX.integrate(dt)
-            saccadeY.integrate(dt)
-            saccadeR.integrate(dt)
-            remaining -= slice
+        var budget = (now - from).toDouble().coerceIn(0.0, RigTiming.DT_CAP_MS.toDouble()) + residualMs
+        while (budget + 1e-9 >= RigTiming.SUBSTEP_MS) {
+            integrateAll(RigTiming.SUBSTEP_SEC)
+            budget -= RigTiming.SUBSTEP_MS
         }
+        residualMs = budget
     }
 
-    /** Steps at 16 ms so springs see a stable dt. */
+    /** Substeps at 1/120 s. A single call integrates at most [RigTiming.DT_CAP_MS]. */
     fun advanceTo(now: Long) {
         if (!started) {
             start(0L)
@@ -131,8 +143,8 @@ class RigRuntime(
         if (now < t) {
             return
         }
-        while (t + 16L < now) {
-            t += 16L
+        while (t + RigTiming.DT_CAP_MS < now) {
+            t += RigTiming.DT_CAP_MS
             step(t)
         }
         if (t < now) {
@@ -149,11 +161,78 @@ class RigRuntime(
         lockPair = preset.pair.locksPosition
         left.applyFull(doc.eye, preset.left, name, now, doc)
         right.applyFull(doc.eye, preset.right, name, now, doc)
-        pairX.retarget(preset.pair.pairX ?: doc.pair.pairX, doc.transition("pairX", name), now)
-        pairY.retarget(preset.pair.pairY ?: doc.pair.pairY, doc.transition("pairY", name), now)
         spacing.retarget(preset.pair.spacing ?: doc.pair.spacing, doc.transition("spacing", name), now)
         updateTile(name, preset)
+        val staged = clock.followPreset(preset.clockMode, tileState, now)
+        applyClockCommands(staged, now)
+        if (preset.companion == "z" || preset.tile == "sleep") {
+            if (zzSince < 0L) {
+                zzSince = now
+            }
+        } else if (!fromSequence) {
+            zzSince = -1L
+        }
+        if (preset.pair.pairX != null) {
+            pairX.retarget(preset.pair.pairX, doc.transition("pairX", name), now)
+        }
+        if (preset.pair.pairY != null) {
+            pairY.retarget(preset.pair.pairY, doc.transition("pairY", name), now)
+        }
     }
+
+    private fun canWander(): Boolean {
+        return wanderEnabled && !night && !lockPair && !clock.locksPair && !sequence.playing
+    }
+
+    private fun integrateAll(dt: Float) {
+        left.integrate(dt)
+        right.integrate(dt)
+        pairX.integrate(dt)
+        pairY.integrate(dt)
+        spacing.integrate(dt)
+        pairScale.integrate(dt)
+        clock.integrate(dt)
+        saccadeX.integrate(dt)
+        saccadeY.integrate(dt)
+        saccadeR.integrate(dt)
+    }
+
+    private fun applyClockCommands(commands: List<ClockCommand>, now: Long) {
+        for (command in commands) {
+            pairX.retarget(command.x, command.transition, now)
+            pairY.retarget(command.y, doc.transition("pairY", activePreset), now)
+            pairScale.retarget(command.scale, doc.transition("pairScale", activePreset), now)
+        }
+    }
+
+    fun showZz(now: Long) {
+        if (zzSince < 0L) {
+            zzSince = now
+        }
+    }
+
+    fun lookAt(x: Float, y: Float, now: Long) {
+        if (!x.isFinite() || !y.isFinite()) {
+            return
+        }
+        sequence.stop()
+        lockPair = true
+        manualUntil = now + 600L
+        pairX.retarget(x.coerceIn(0f, 1f), doc.transition("pairX", activePreset), now)
+        pairY.retarget(y.coerceIn(0f, 1f), doc.transition("pairY", activePreset), now)
+    }
+
+    fun setTemplateClock(option: ClockOption, now: Long) {
+        val mode = activePreset?.let { doc.presets[it]?.clockMode }
+        applyClockCommands(clock.setTemplate(option, mode, tileState, now), now)
+    }
+
+    fun setClockOption(option: ClockOption?, now: Long) {
+        val mode = activePreset?.let { doc.presets[it]?.clockMode }
+        applyClockCommands(clock.setOverride(option, mode, tileState, now), now)
+    }
+
+    fun clockLayout(): String = clock.layoutName
 
     fun playSequence(name: String, now: Long) {
         sequence.play(name, now)
@@ -166,6 +245,7 @@ class RigRuntime(
             "pairX" -> pairX.retarget(value, doc.transition("pairX", activePreset), now)
             "pairY" -> pairY.retarget(value, doc.transition("pairY", activePreset), now)
             "spacing" -> spacing.retarget(value, doc.transition("spacing", activePreset), now)
+            "pairScale" -> pairScale.retarget(value, doc.transition("pairScale", activePreset), now)
             else -> {
                 left.retarget(name, value, activePreset, now, doc)
                 val mirrored = if (name in MIRRORED) -value else value
@@ -179,6 +259,7 @@ class RigRuntime(
             "pairX" -> pairX.target
             "pairY" -> pairY.target
             "spacing" -> spacing.target
+            "pairScale" -> pairScale.target
             else -> left.channel(name)?.target ?: 0f
         }
     }
@@ -274,8 +355,12 @@ class RigRuntime(
         if (saccadeEnabled && !night) {
             whenMs = minOf(whenMs, saccade.nextAt)
         }
-        if (wanderEnabled && !night && !lockPair && !sequence.playing) {
+        if (canWander()) {
             whenMs = minOf(whenMs, wander.nextAt)
+        }
+        whenMs = minOf(whenMs, clock.nextDeadline(now))
+        if (squashBackAt != Long.MAX_VALUE) {
+            whenMs = minOf(whenMs, squashBackAt)
         }
         if (manualUntil > now) {
             whenMs = minOf(whenMs, manualUntil)
@@ -285,8 +370,9 @@ class RigRuntime(
 
     fun settled(): Boolean {
         return left.settled() && right.settled() &&
-            pairX.settled() && pairY.settled() && spacing.settled() &&
-            saccadeX.settled() && saccadeY.settled() && saccadeR.settled()
+            pairX.settled() && pairY.settled() && spacing.settled() && pairScale.settled() &&
+            saccadeX.settled() && saccadeY.settled() && saccadeR.settled() &&
+            clock.settled()
     }
 
     private fun snapAll() {
@@ -295,6 +381,8 @@ class RigRuntime(
         pairX.snap()
         pairY.snap()
         spacing.snap()
+        pairScale.snap()
+        clock.snap()
         saccadeX.snap()
         saccadeY.snap()
         saccadeR.snap()
@@ -321,9 +409,19 @@ class RigRuntime(
         params["pairX"]?.let { pairX.retarget(it, doc.transition("pairX", preset), now) }
         params["pairY"]?.let { pairY.retarget(it, doc.transition("pairY", preset), now) }
         params["spacing"]?.let { spacing.retarget(it, doc.transition("spacing", preset), now) }
+        params["pairScale"]?.let { pairScale.retarget(it, doc.transition("pairScale", preset), now) }
     }
 
     private fun applyKey(key: Keyframe, now: Long, sequenceName: String) {
+        if (key.tile != null) {
+            setTile(key.tile)
+        }
+        if (key.zz) {
+            showZz(now)
+        }
+        if (key.clockMode != null) {
+            applyClockCommands(clock.applyNamed(key.clockMode, tileState, now), now)
+        }
         if (key.preset != null) {
             applyPreset(key.preset, now, fromSequence = true)
         }
@@ -369,6 +467,9 @@ class RigRuntime(
             cursor = 0
             cycle = 0L
             playing = true
+            if (next.clockMode != null) {
+                applyClockCommands(clock.applyNamed(next.clockMode, tileState, now), now)
+            }
             if (next.preset != null) {
                 applyPreset(next.preset, now, fromSequence = true)
             }
@@ -512,7 +613,7 @@ class EyePose(spec: EyeSpec) {
         mirrorRotation: Boolean,
     ) {
         for ((key, value) in params) {
-            if (key == "pairX" || key == "pairY" || key == "spacing") {
+            if (key == "pairX" || key == "pairY" || key == "spacing" || key == "pairScale") {
                 continue
             }
             val signed = if (mirrorRotation && key == "rotation") -value else value
@@ -597,8 +698,9 @@ class BlinkPlayer(private val rng: Rng) {
             return
         }
         val elapsed = now - startedAt
-        scale = BlinkCurve.sample(elapsed, spec.closeMs, spec.holdMs, spec.openMs, closedSquash)
-        fill = BlinkCurve.sample(elapsed, spec.closeMs, spec.holdMs, spec.openMs, 0f)
+        val hold = poseHold(spec.holdMs)
+        scale = BlinkCurve.sample(elapsed, spec.closeMs, hold, spec.openMs, closedSquash)
+        fill = BlinkCurve.sample(elapsed, spec.closeMs, hold, spec.openMs, 0f)
         if (elapsed >= blinkLength(spec)) {
             active = false
             scale = 1f
@@ -617,9 +719,11 @@ class BlinkPlayer(private val rng: Rng) {
     }
 
     private fun blinkLength(spec: BlinkSpec): Long {
-        val phases = spec.closeMs + spec.holdMs + spec.openMs
+        val phases = spec.closeMs + poseHold(spec.holdMs) + spec.openMs
         return if (phases > 0L) phases else spec.durationMs.coerceAtLeast(0L)
     }
+
+    private fun poseHold(holdMs: Long): Long = holdMs.coerceAtLeast(RigTiming.MIN_POSE_HOLD_MS)
 }
 
 class SaccadePlayer(private val rng: Rng) {
@@ -685,12 +789,16 @@ class WanderPlayer(
         pairY: FloatChannel,
         springX: TransitionSpec,
         springY: TransitionSpec,
+        x0: Float = WANDER_X0,
+        x1: Float = WANDER_X1,
+        y0: Float = WANDER_Y0,
+        y1: Float = WANDER_Y1,
     ) {
         if (now < nextAt) {
             return
         }
-        val x = WANDER_X0 + rng.nextUnit() * (WANDER_X1 - WANDER_X0)
-        val y = WANDER_Y0 + rng.nextUnit() * (WANDER_Y1 - WANDER_Y0)
+        val x = x0 + rng.nextUnit() * (x1 - x0)
+        val y = y0 + rng.nextUnit() * (y1 - y0)
         val move = WanderMath.moveMs(x - pairX.value, y - pairY.value, spanX, spanY, speed)
         val pause = rng.between(spec.pauseMinMs, spec.pauseMaxMs)
         val retarget = rng.between(spec.retargetMinMs, spec.retargetMaxMs)

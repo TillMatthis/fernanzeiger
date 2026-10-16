@@ -28,9 +28,13 @@ object MotionLoader {
         val ratio = rig?.optJSONObject("ratio")
         val transitions = root.optJSONObject("transitions")
         val idle = root.optJSONObject("idle")
-        val defaultTransition = transitions?.optJSONObject("default")?.let { readTransition(it, base.defaultTransition) }
+        // `messaging` is the queue contract. The frame does not render bubbles from it.
+        val easing = readEaseTokens(root.optJSONObject("easing"))
+        val springs = readSprings(root.optJSONObject("springs"), easing)
+        val defaultTransition = transitions?.optJSONObject("default")?.let { readTransition(it, base.defaultTransition, easing, springs) }
             ?: base.defaultTransition
-        val paramTransitions = readParamTransitions(transitions?.optJSONObject("params"), base.paramTransitions)
+        val paramTransitions = readParamTransitions(transitions?.optJSONObject("params"), base.paramTransitions, easing, springs)
+        val runtime = root.optJSONObject("runtime")
         return AssistantMotion(
             version = intNum(root, "version", base.version),
             eye = eye,
@@ -48,6 +52,8 @@ object MotionLoader {
                 transitions?.optJSONObject("presets"),
                 paramTransitions,
                 defaultTransition,
+                easing,
+                springs,
             ),
             blink = idle?.optJSONObject("blink")?.let { readBlink(it, base.blink) } ?: base.blink,
             saccade = idle?.optJSONObject("saccade")?.let { readSaccade(it, base.saccade) } ?: base.saccade,
@@ -55,6 +61,12 @@ object MotionLoader {
             breath = idle?.optJSONObject("breathNight")?.let { readBreath(it, base.breath) } ?: base.breath,
             fps = idle?.optJSONObject("fps")?.let { readFps(it, base.fps) } ?: base.fps,
             sequences = readSequences(root.optJSONObject("sequences")),
+            habitat = readHabitat(rig),
+            clockMoves = readClockMoves(transitions?.optJSONObject("clock"), easing, springs, base.clockMoves),
+            clockModeByState = readClockModes(rig),
+            sleepZz = readSleepZz(root.optJSONObject("sleep")?.optJSONObject("zz"), base.sleepZz),
+            minPoseHoldMs = runtime?.let { longNum(it, "minPoseHoldMs", base.minPoseHoldMs) }?.coerceAtLeast(0L)
+                ?: base.minPoseHoldMs,
             recovered = false,
         )
     }
@@ -86,6 +98,7 @@ object MotionLoader {
             boundsInset = finite(obj, "boundsInset", base.boundsInset).let { if (it < 0f) base.boundsInset else it },
             peekOverflow = finite(obj, "peekOverflow", base.peekOverflow).let { if (it < 0f) base.peekOverflow else it },
             wanderSpeed = finite(obj, "wanderSpeed", base.wanderSpeed).let { if (it < 0f) base.wanderSpeed else it },
+            pairScale = positive(obj, "pairScale", base.pairScale),
         )
     }
 
@@ -136,34 +149,43 @@ object MotionLoader {
             ),
             tile = textOrNull(obj, "tile"),
             companion = textOrNull(obj, "companion"),
+            clockMode = textOrNull(obj, "clockMode"),
         )
     }
 
-    private fun readTransition(obj: JSONObject, fallback: TransitionSpec): TransitionSpec {
+    private fun readTransition(
+        obj: JSONObject,
+        fallback: TransitionSpec,
+        easing: Map<String, String> = emptyMap(),
+        springs: Map<String, TransitionSpec> = emptyMap(),
+    ): TransitionSpec {
         val type = obj.optString("type", "").trim()
-        return when (type) {
-            "tween" -> {
-                val easing = obj.optString("easing", fallback.easing).ifBlank { "linear" }
+        val token = textOrNull(obj, "token")
+        val named = token?.let { springs[it] }
+        return when {
+            type == "tween" -> {
+                val name = obj.optString("easing", fallback.easing).ifBlank { "linear" }
+                val curve = easing[name] ?: name
                 TransitionSpec(
                     type = "tween",
                     stiffness = fallback.stiffness,
                     damping = fallback.damping,
                     durationMs = longNum(obj, "durationMs", fallback.durationMs).coerceAtLeast(0L),
-                    easing = easing,
-                    ease = Easing.parse(easing),
+                    easing = curve,
+                    ease = Easing.parse(curve),
                 )
             }
-            "swap" -> TransitionSpec(
+            type == "swap" -> TransitionSpec(
                 type = "swap",
                 viaSquashY = finite(obj, "viaSquashY", fallback.viaSquashY),
                 halfMs = longNum(obj, "halfMs", fallback.halfMs).coerceAtLeast(1L),
                 ease = Easing.linear,
                 easing = "linear",
             )
-            "spring" -> TransitionSpec(
+            type == "spring" || named != null -> TransitionSpec(
                 type = "spring",
-                stiffness = positive(obj, "stiffness", fallback.stiffness),
-                damping = positive(obj, "damping", fallback.damping),
+                stiffness = if (obj.has("stiffness")) positive(obj, "stiffness", fallback.stiffness) else named?.stiffness ?: fallback.stiffness,
+                damping = if (obj.has("damping")) positive(obj, "damping", fallback.damping) else named?.damping ?: fallback.damping,
                 ease = Easing.linear,
                 easing = "linear",
             )
@@ -174,6 +196,8 @@ object MotionLoader {
     private fun readParamTransitions(
         obj: JSONObject?,
         base: Map<String, TransitionSpec>,
+        easing: Map<String, String>,
+        springs: Map<String, TransitionSpec>,
     ): Map<String, TransitionSpec> {
         if (obj == null) {
             return base
@@ -185,7 +209,7 @@ object MotionLoader {
             val value = obj.opt(name)
             if (value is JSONObject) {
                 val fallback = base[name] ?: MotionDefaults.SPRING
-                out[name] = readTransition(value, fallback)
+                out[name] = readTransition(value, fallback, easing, springs)
             }
         }
         return out
@@ -195,6 +219,8 @@ object MotionLoader {
         obj: JSONObject?,
         params: Map<String, TransitionSpec>,
         fallback: TransitionSpec,
+        easing: Map<String, String>,
+        springs: Map<String, TransitionSpec>,
     ): Map<String, Map<String, TransitionSpec>> {
         if (obj == null) {
             return emptyMap()
@@ -205,7 +231,7 @@ object MotionLoader {
             val name = names.next()
             val value = obj.opt(name)
             if (value is JSONObject) {
-                out[name] = readNamedTransitions(value, params, fallback)
+                out[name] = readNamedTransitions(value, params, fallback, easing, springs)
             }
         }
         return out
@@ -215,6 +241,8 @@ object MotionLoader {
         obj: JSONObject,
         params: Map<String, TransitionSpec>,
         fallback: TransitionSpec,
+        easing: Map<String, String>,
+        springs: Map<String, TransitionSpec>,
     ): Map<String, TransitionSpec> {
         val out = LinkedHashMap<String, TransitionSpec>()
         val names = obj.keys()
@@ -222,7 +250,7 @@ object MotionLoader {
             val name = names.next()
             val value = obj.opt(name)
             if (value is JSONObject) {
-                out[name] = readTransition(value, params[name] ?: fallback)
+                out[name] = readTransition(value, params[name] ?: fallback, easing, springs)
             }
         }
         return out
@@ -253,6 +281,7 @@ object MotionLoader {
                 periodMs = longNum(value, "periodMs", 0L).coerceAtLeast(0L),
                 maxMs = longNum(value, "maxMs", 0L).coerceAtLeast(0L),
                 preset = textOrNull(value, "preset"),
+                clockMode = textOrNull(value, "clockMode"),
             )
             else -> null
         }
@@ -269,6 +298,9 @@ object MotionLoader {
                     params = readParams(obj.optJSONObject("params")),
                     left = obj.optJSONObject("left")?.let { readOverride(it) } ?: EyeOverride(),
                     right = obj.optJSONObject("right")?.let { readOverride(it) } ?: EyeOverride(),
+                    clockMode = textOrNull(obj, "clockMode"),
+                    tile = textOrNull(obj, "tile"),
+                    zz = obj.opt("zz") == true,
                 ),
             )
         }
@@ -287,6 +319,150 @@ object MotionLoader {
             out[name] = number
         }
         return out
+    }
+
+    private fun readEaseTokens(obj: JSONObject?): Map<String, String> {
+        if (obj == null) {
+            return emptyMap()
+        }
+        val out = LinkedHashMap<String, String>()
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val text = textOrNull(obj, name) ?: continue
+            out[name] = text
+        }
+        return out
+    }
+
+    private fun readSprings(obj: JSONObject?, easing: Map<String, String>): Map<String, TransitionSpec> {
+        if (obj == null) {
+            return emptyMap()
+        }
+        val out = LinkedHashMap<String, TransitionSpec>()
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val value = obj.optJSONObject(name) ?: continue
+            out[name] = readTransition(value, MotionDefaults.SETTLE, easing, emptyMap())
+        }
+        return out
+    }
+
+    private fun readHabitat(rig: JSONObject?): HabitatSpec {
+        val base = HabitatSpec.fallback()
+        val habitat = rig?.optJSONObject("habitat") ?: return base
+        val box = habitat.optJSONObject("4x2")
+        val clock = rig.optJSONObject("clock")
+        val anchor = clock?.optJSONObject("anchor")
+        return HabitatSpec(
+            refW = box?.let { positive(it, "w", base.refW) } ?: base.refW,
+            refH = box?.let { positive(it, "h", base.refH) } ?: base.refH,
+            anchorX = anchor?.let { finite(it, "x", base.anchorX) } ?: base.anchorX,
+            anchorY = anchor?.let { finite(it, "y", base.anchorY) } ?: base.anchorY,
+            basePx = clock?.let { positive(it, "baseSizePx", base.basePx) } ?: base.basePx,
+            layouts = readLayouts(habitat.optJSONObject("layouts"), base.layouts),
+        )
+    }
+
+    private fun readLayouts(obj: JSONObject?, base: Map<String, HabitatLayout>): Map<String, HabitatLayout> {
+        if (obj == null) {
+            return base
+        }
+        val out = LinkedHashMap(base)
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val value = obj.optJSONObject(name) ?: continue
+            val fallback = base[name] ?: base.getValue("small")
+            val clock = value.optJSONObject("clock")
+            val pair = value.optJSONObject("pair")
+            val wander = value.optJSONObject("wander")
+            val wanderX = wander?.optJSONArray("pairX")
+            val wanderY = wander?.optJSONArray("pairY")
+            out[name] = fallback.copy(
+                clockScale = clock?.let { finite(it, "clockScale", fallback.clockScale) } ?: fallback.clockScale,
+                clockOpacity = clock?.let { finite(it, "clockOpacity", fallback.clockOpacity) } ?: fallback.clockOpacity,
+                pairX = pair?.let { finite(it, "pairX", fallback.pairX) } ?: fallback.pairX,
+                pairY = pair?.let { finite(it, "pairY", fallback.pairY) } ?: fallback.pairY,
+                pairScale = pair?.let { positive(it, "pairScale", fallback.pairScale) } ?: fallback.pairScale,
+                wanderX0 = wanderX?.optDouble(0)?.takeIf { it.isFinite() }?.toFloat() ?: fallback.wanderX0,
+                wanderX1 = wanderX?.optDouble(1)?.takeIf { it.isFinite() }?.toFloat() ?: fallback.wanderX1,
+                wanderY0 = wanderY?.optDouble(0)?.takeIf { it.isFinite() }?.toFloat() ?: fallback.wanderY0,
+                wanderY1 = wanderY?.optDouble(1)?.takeIf { it.isFinite() }?.toFloat() ?: fallback.wanderY1,
+            )
+        }
+        return out
+    }
+
+    private fun readSleepZz(obj: JSONObject?, base: SleepZz): SleepZz {
+        if (obj == null) {
+            return base
+        }
+        val size = obj.optJSONArray("size")
+        val easingName = textOrNull(obj, "easing")
+        return base.copy(
+            count = intNum(obj, "count", base.count).coerceAtLeast(0),
+            staggerMs = longNum(obj, "staggerMs", base.staggerMs).coerceAtLeast(0L),
+            periodMs = longNum(obj, "periodMs", base.periodMs).coerceAtLeast(1L),
+            driftDx = finite(obj, "driftDx", base.driftDx),
+            riseDy = finite(obj, "riseDy", base.riseDy),
+            sizeFrom = size?.optDouble(0)?.takeIf { it.isFinite() && it > 0.0 }?.toFloat() ?: base.sizeFrom,
+            sizeTo = size?.optDouble(1)?.takeIf { it.isFinite() && it > 0.0 }?.toFloat() ?: base.sizeTo,
+            fadeIn = finite(obj, "fadeIn", base.fadeIn).coerceIn(0f, 1f),
+            fadeOutFrom = finite(obj, "fadeOutFrom", base.fadeOutFrom).coerceIn(0f, 1f),
+            ease = if (easingName == null) base.ease else Easing.parse(easingName),
+        )
+    }
+
+    private fun readClockModes(rig: JSONObject?): Map<String, String> {
+        val obj = rig?.optJSONObject("clock")?.optJSONObject("clockModeByState") ?: return HabitatSpec.MODES_BY_STATE
+        val out = LinkedHashMap(HabitatSpec.MODES_BY_STATE)
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val mode = textOrNull(obj, name) ?: continue
+            out[name] = mode
+        }
+        return out
+    }
+
+    private fun readClockMoves(
+        obj: JSONObject?,
+        easing: Map<String, String>,
+        springs: Map<String, TransitionSpec>,
+        base: Map<String, ClockMove>,
+    ): Map<String, ClockMove> {
+        if (obj == null) {
+            return base
+        }
+        val out = LinkedHashMap(base)
+        val names = obj.keys()
+        while (names.hasNext()) {
+            val name = names.next()
+            val value = obj.optJSONObject(name) ?: continue
+            val fallback = base[name] ?: base["default"] ?: ClockMove()
+            out[name] = readClockMove(name, value, fallback, easing, springs)
+        }
+        return out
+    }
+
+    private fun readClockMove(
+        name: String,
+        obj: JSONObject,
+        base: ClockMove,
+        easing: Map<String, String>,
+        springs: Map<String, TransitionSpec>,
+    ): ClockMove {
+        val scale = obj.optJSONObject("clockScale")?.let { readTransition(it, base.scale, easing, springs) } ?: base.scale
+        val opacity = obj.optJSONObject("clockOpacity")?.let { readTransition(it, base.opacity, easing, springs) }
+            ?: base.opacity
+        return base.copy(
+            clockDelayMs = if (obj.has("delayMs")) longNum(obj, "delayMs", base.clockDelayMs).coerceAtLeast(0L) else base.clockDelayMs,
+            pairDelayMs = if (obj.has("pairDelayMs")) longNum(obj, "pairDelayMs", base.pairDelayMs).coerceAtLeast(0L) else base.pairDelayMs,
+            scale = scale,
+            opacity = opacity,
+        )
     }
 
     private fun readBlink(obj: JSONObject, base: BlinkSpec): BlinkSpec {

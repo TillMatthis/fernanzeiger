@@ -18,6 +18,8 @@
         "forecast",
         "calendar",
         "theme",
+        "assistant",
+        "event",
         "error"
       ]
     },
@@ -36,6 +38,8 @@
     { "$ref": "#/$defs/whenForecast" },
     { "$ref": "#/$defs/whenCalendar" },
     { "$ref": "#/$defs/whenTheme" },
+    { "$ref": "#/$defs/whenAssistant" },
+    { "$ref": "#/$defs/whenEvent" },
     { "$ref": "#/$defs/whenError" }
   ],
   "$defs": {
@@ -226,6 +230,47 @@
     "whenCalendar": {
       "if": { "properties": { "t": { "const": "calendar" } }, "required": ["t"] },
       "then": { "required": ["body"], "properties": { "body": { "type": "object" } } }
+    },
+    "assistant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": { "$ref": "#/$defs/nonEmpty" },
+        "sequence": { "$ref": "#/$defs/nonEmpty" },
+        "look": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "clock": { "enum": ["auto", "large", "small", "hidden"] }
+      },
+      "anyOf": [
+        { "required": ["preset"] },
+        { "required": ["sequence"] },
+        { "required": ["look"] },
+        { "required": ["clock"] }
+      ]
+    },
+    "panelEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "widget_id"],
+      "properties": {
+        "name": { "const": "tap" },
+        "widget_id": { "$ref": "#/$defs/nonEmpty" }
+      }
+    },
+    "whenAssistant": {
+      "if": { "properties": { "t": { "const": "assistant" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/assistant" } } }
+    },
+    "whenEvent": {
+      "if": { "properties": { "t": { "const": "event" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/panelEvent" } } }
     },
     "whenTheme": {
       "if": { "properties": { "t": { "const": "theme" } }, "required": ["t"] },

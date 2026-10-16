@@ -24,7 +24,7 @@ class ProtocolFixtureTest {
             assertTrue(parsed.seq >= 1L)
             val expectedType = if (name == "ack_ok.json") "ack" else name.removeSuffix(".json")
             assertEquals(expectedType, parsed.t)
-            if (name == "hello.json" || name == "command.json") {
+            if (name == "hello.json" || name == "command.json" || name == "event.json") {
                 val rejected = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
                 assertTrue(rejected is ProtocolException)
                 assertEquals("wrong_direction", rejected?.message)
@@ -130,6 +130,19 @@ class ProtocolFixtureTest {
                 assertEquals("Schwimmen", event.summary)
                 assertEquals(false, event.allDay)
             }
+            "assistant.json" -> {
+                val assistant = envelope.message as Message.Assistant
+                assertEquals("freut_sich", assistant.preset)
+                assertEquals("bounce_happy", assistant.sequence)
+                assertEquals(0.5, assistant.look!!.x, 0.0001)
+                assertEquals(0.25, assistant.look.y, 0.0001)
+                assertEquals(ClockMode.Small, assistant.clock)
+            }
+            "event.json" -> {
+                val event = envelope.message as Message.Event
+                assertEquals("tap", event.name)
+                assertEquals("assistent", event.widgetId)
+            }
             "error.json" -> {
                 val error = envelope.message as Message.Error
                 assertEquals(ErrorCode.VersionMismatch, error.code)
@@ -145,11 +158,13 @@ class ProtocolFixtureTest {
             "ack.json",
             "ack_ok.json",
             "alert.json",
+            "assistant.json",
             "calendar.json",
             "command.json",
             "config.json",
             "entity_delta.json",
             "error.json",
+            "event.json",
             "forecast.json",
             "hello.json",
             "snapshot.json",

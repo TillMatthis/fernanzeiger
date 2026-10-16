@@ -11,7 +11,9 @@
 use std::env;
 
 use fernanzeiger_ha::HaConfig;
-use fernanzeiger_server::{advertise, empty_layout, load_template, serve_with, AppState};
+use fernanzeiger_server::{
+    advertise, api_router, empty_layout, load_template, serve_with, AppState,
+};
 use std::path::Path;
 use tokio::net::TcpListener;
 
@@ -73,6 +75,35 @@ async fn main() {
         }
     };
     state.set_layout(read_layout());
+    match env::var("FERNANZEIGER_API_TOKEN") {
+        Ok(token) if !token.is_empty() => {
+            let separate = env::var("FERNANZEIGER_API_BIND")
+                .ok()
+                .filter(|value| !value.is_empty());
+            if let Some(api_bind) = separate {
+                match TcpListener::bind(&api_bind).await {
+                    Ok(api_listener) => {
+                        state.enable_api(token, false);
+                        let api_state = state.clone();
+                        eprintln!("fernanzeiger API listening on {api_bind}");
+                        tokio::spawn(async move {
+                            if let Err(err) = axum::serve(api_listener, api_router(api_state)).await
+                            {
+                                eprintln!("fernanzeiger API stopped: {err}");
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        eprintln!("FERNANZEIGER_API_BIND {api_bind} failed ({err}); API disabled");
+                    }
+                }
+            } else {
+                state.enable_api(token, true);
+                eprintln!("fernanzeiger API on the hub port");
+            }
+        }
+        _ => eprintln!("FERNANZEIGER_API_TOKEN is unset; HTTP API disabled"),
+    }
     let _advertisement = match advertise(port) {
         Ok(advertisement) => {
             eprintln!("mdns advertising _fernanzeiger._tcp on port {port}");

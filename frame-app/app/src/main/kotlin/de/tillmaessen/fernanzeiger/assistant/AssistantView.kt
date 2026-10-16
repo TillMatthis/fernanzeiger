@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewOutlineProvider
+import de.tillmaessen.fernanzeiger.ClockFormat
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -30,6 +31,16 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
     var onOpenDebug: (() -> Unit)? = null
 
     private val drawer = EyeDrawer()
+    private val displayFace = loadFace(context)
+    private val sansFace = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val taps = AssistantTaps()
+    private var timeText = ""
+    private var dateText = ""
+    private var shownMinute = Long.MIN_VALUE
+    private var pendingCue: AssistantCue? = null
+    private var pendingTemplate: ClockOption? = null
+    var onShortTap: (() -> Unit)? = null
+    var tapWidgetId: String = "assistant"
     private val frameCallback = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
     private var running = false
     private var haveClock = false
@@ -59,9 +70,18 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             }
         }
         clipToOutline = true
+        isClickable = true
         isLongClickable = true
         isHapticFeedbackEnabled = false
         contentDescription = "Assistent"
+        setOnClickListener {
+            onShortTap?.invoke()
+            val cue = taps.onTap(frameNow, runtime.doc.presets.keys, runtime.doc.sequences.keys)
+            if (cue.preset != null || cue.sequence != null) {
+                applyCue(AssistantCue(preset = cue.preset, sequence = cue.sequence), allowPending = false)
+            }
+            wake()
+        }
         setOnLongClickListener {
             val open = onOpenDebug ?: return@setOnLongClickListener false
             open()
@@ -222,6 +242,10 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             showFps,
             fpsText,
             density,
+            timeText,
+            dateText,
+            displayFace,
+            sansFace,
         )
     }
 
@@ -244,6 +268,19 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         if (!runtime.started) {
             runtime.start(now)
         }
+        pendingTemplate?.let { option ->
+            pendingTemplate = null
+            runtime.setTemplateClock(option, now)
+        }
+        pendingCue?.let { cue ->
+            pendingCue = null
+            applyCue(cue, allowPending = false)
+        }
+        val calm = taps.calmPreset(now, runtime.doc.presets.keys)
+        if (calm != null) {
+            applyCue(AssistantCue(preset = calm), allowPending = false)
+        }
+        val clockDirty = syncClockLabels()
         val preset = pendingPreset
         if (preset != null) {
             pendingPreset = null
@@ -256,14 +293,18 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             runtime.playSequence(sequence, now)
             presentUntil = now + BG_FADE_MS
         }
-        val due = runtime.nextDeadline(now) <= now
+        val deadline = paceDeadline(now)
+        val due = deadline <= now
         val presenting = now <= presentUntil
         val first = lastDraw == 0L
         val animating = first || presenting || due || runtime.needsFrames(now)
         if (!animating) {
+            if (clockDirty) {
+                invalidate()
+            }
             choreographer.postFrameCallbackDelayed(
                 frameCallback,
-                FramePace.delayMs(animating = false, now = now, deadline = runtime.nextDeadline(now)),
+                FramePace.delayMs(animating = false, now = now, deadline = deadline),
             )
             return
         }
@@ -283,7 +324,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         } else {
             choreographer.postFrameCallbackDelayed(
                 frameCallback,
-                FramePace.delayMs(animating = false, now = now, deadline = runtime.nextDeadline(now)),
+                FramePace.delayMs(animating = false, now = now, deadline = paceDeadline(now)),
             )
         }
     }
@@ -362,6 +403,87 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         invalidateOutline()
     }
 
+    fun setTemplateClock(raw: String?) {
+        val option = ClockOption.parse(raw) ?: ClockOption.AUTO
+        if (!haveClock) {
+            pendingTemplate = option
+            return
+        }
+        runtime.setTemplateClock(option, frameNow)
+        wake()
+    }
+
+    fun applyAssistant(preset: String?, sequence: String?, lookX: Float?, lookY: Float?, clock: String?) {
+        applyCue(
+            AssistantCue(preset = preset, sequence = sequence, lookX = lookX, lookY = lookY, clock = clock),
+            allowPending = true,
+        )
+    }
+
+    private fun applyCue(cue: AssistantCue, allowPending: Boolean) {
+        if (!haveClock) {
+            if (allowPending) {
+                pendingCue = cue
+            }
+            return
+        }
+        val now = frameNow
+        var changed = false
+        if (cue.preset != null && runtime.doc.presets.containsKey(cue.preset)) {
+            runtime.applyPreset(cue.preset, now)
+            changed = true
+        }
+        if (cue.sequence != null && runtime.doc.sequences.containsKey(cue.sequence)) {
+            runtime.playSequence(cue.sequence, now)
+            changed = true
+        }
+        if (cue.lookX != null && cue.lookY != null) {
+            runtime.lookAt(cue.lookX, cue.lookY, now)
+            changed = true
+        }
+        if (cue.clock != null) {
+            val option = ClockOption.parse(cue.clock)
+            if (option != null) {
+                runtime.setClockOption(option, now)
+                changed = true
+            }
+        }
+        if (changed) {
+            holdFrame()
+            wake()
+        }
+    }
+
+    private fun syncClockLabels(): Boolean {
+        if (runtime.clock.opacity.target <= 0.02f && runtime.clock.opacity.value <= 0.02f) {
+            return false
+        }
+        val wall = System.currentTimeMillis()
+        val minute = wall / 60_000L
+        if (minute == shownMinute && timeText.isNotEmpty()) {
+            return false
+        }
+        shownMinute = minute
+        val face = ClockFormat.face(wall)
+        timeText = face.time
+        dateText = ClockFormat.compactDate(wall)
+        return true
+    }
+
+    private fun paceDeadline(now: Long): Long {
+        var deadline = runtime.nextDeadline(now)
+        val calm = taps.holdUntil()
+        if (calm > now) {
+            deadline = minOf(deadline, calm)
+        }
+        if (runtime.clock.opacity.target > 0.02f) {
+            val wall = System.currentTimeMillis()
+            val remain = 60_000L - (wall % 60_000L)
+            deadline = minOf(deadline, now + remain.coerceAtLeast(1L))
+        }
+        return deadline
+    }
+
     private fun holdFrame() {
         if (haveClock) {
             presentUntil = frameNow + BG_FADE_MS
@@ -383,6 +505,14 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
                 }
             } catch (_: Exception) {
                 MotionDefaults.document(recovered = true)
+            }
+        }
+
+        private fun loadFace(context: Context): Typeface {
+            return try {
+                Typeface.createFromAsset(context.assets, "fonts/GravitasOne-Regular.ttf")
+            } catch (_: Exception) {
+                Typeface.SERIF
             }
         }
 
@@ -443,6 +573,10 @@ private class EyeDrawer {
         showFps: Boolean,
         fpsText: String,
         density: Float,
+        timeText: String,
+        dateText: String,
+        display: Typeface,
+        sans: Typeface,
     ) {
         val background = hexToArgb(runtime.background())
         val corner = TileMetrics.CORNER_DP * tilePx
@@ -452,8 +586,9 @@ private class EyeDrawer {
         val innerH = (height - 2f * inset).coerceAtLeast(1f)
         val px = inset + runtime.pairX.value * innerW
         val py = inset + runtime.pairY.value * innerH
-        val leftW = runtime.left.w.value * eyePx
-        val rightW = runtime.right.w.value * eyePx
+        val scale = runtime.pairScale.value.coerceIn(0.05f, 2.5f)
+        val leftW = runtime.left.w.value * eyePx * scale
+        val rightW = runtime.right.w.value * eyePx * scale
         val gap = runtime.spacing.value * leftW
         drawEye(
             canvas,
@@ -461,7 +596,7 @@ private class EyeDrawer {
             runtime.left,
             px - gap / 2f - leftW / 2f,
             py,
-            eyePx,
+            eyePx * scale,
             now,
             leftShape,
         )
@@ -471,13 +606,90 @@ private class EyeDrawer {
             runtime.right,
             px + gap / 2f + rightW / 2f,
             py,
-            eyePx,
+            eyePx * scale,
             now,
             rightShape,
         )
+        val leftEdge = px - gap / 2f - leftW / 2f
+        drawClock(canvas, runtime, width, height, timeText, dateText, display, sans)
+        drawZz(canvas, runtime, leftEdge, py, width, height, now, display)
         if (showFps) {
             drawFps(canvas, fpsText, density)
         }
+    }
+
+    private fun drawClock(
+        canvas: Canvas,
+        runtime: RigRuntime,
+        width: Float,
+        height: Float,
+        timeText: String,
+        dateText: String,
+        display: Typeface,
+        sans: Typeface,
+    ) {
+        val clock = runtime.clock
+        val scale = clock.scale.value
+        val opacity = clock.opacity.value
+        if (scale <= 0.02f || opacity <= 0.02f || timeText.isEmpty() || width < 1f || height < 1f) {
+            return
+        }
+        val habitat = runtime.doc.habitat
+        val sx = width / habitat.refW
+        val sy = height / habitat.refH
+        canvas.save()
+        canvas.translate(habitat.anchorX * sx, habitat.anchorY * sy)
+        canvas.scale(scale, scale)
+        textPaint.typeface = display
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.color = 0xFF12151C.toInt()
+        textPaint.textSize = habitat.basePx * sy
+        textPaint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+        canvas.drawText(timeText, 0f, 0f, textPaint)
+        if (clock.layoutName == "small" && dateText.isNotEmpty()) {
+            textPaint.typeface = sans
+            textPaint.textSize = 14f * sy
+            textPaint.alpha = (opacity * 180f).toInt().coerceIn(0, 255)
+            canvas.drawText(dateText, 0f, -habitat.basePx * sy * 0.72f, textPaint)
+        }
+        textPaint.alpha = 255
+        canvas.restore()
+    }
+
+    /** Three z glyphs. Opacity, position, and size only — no blur. */
+    private fun drawZz(
+        canvas: Canvas,
+        runtime: RigRuntime,
+        leftEdge: Float,
+        eyeY: Float,
+        width: Float,
+        height: Float,
+        now: Long,
+        display: Typeface,
+    ) {
+        val start = runtime.zzSince
+        if (start < 0L || width < 1f || height < 1f) {
+            return
+        }
+        val spec = runtime.doc.sleepZz
+        val habitat = runtime.doc.habitat
+        val sx = width / habitat.refW
+        val sy = height / habitat.refH
+        val originX = leftEdge + spec.anchorDx * sx
+        val originY = eyeY + spec.anchorDy * sy
+        textPaint.typeface = display
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.color = 0xFF12151C.toInt()
+        for (index in 0 until spec.count) {
+            val frame = SleepZzMath.frame(spec, start, now, index) ?: continue
+            if (frame.opacity <= 0.01f) {
+                continue
+            }
+            textPaint.textSize = frame.size * sy
+            textPaint.alpha = (frame.opacity * 255f).toInt().coerceIn(0, 255)
+            canvas.drawText("z", originX + frame.dx * sx, originY + frame.dy * sy, textPaint)
+        }
+        textPaint.alpha = 255
     }
 
     private fun drawBackground(canvas: Canvas, color: Int, now: Long, width: Float, height: Float, corner: Float) {

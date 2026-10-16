@@ -43,6 +43,8 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `forecast` | hub → frame | Weather reports: current `condition` and `temperature`, plus `daily` and `hourly` slots (`at`, `temperature`, `condition`, optional `precipitation`). |
 | `calendar` | hub → frame | Calendar `events`: `entity_id`, `summary`, `start_ms`, `end_ms`, `all_day`. All-day instants are UTC midnight of the calendar date. |
 | `theme` | hub → frame | Placeholder. `id` plus `#rrggbb` `background`, `foreground`, and `accent`. |
+| `assistant` | hub → frame | Optional `preset`, `sequence`, `look` (`x`, `y` in 0..1), and `clock` (`auto`, `small`, `large`, `hidden`). At least one field. The frame ignores an unknown preset or sequence. |
+| `event` | frame → hub | `name` is `tap`. `widget_id` is the tile. The hub publishes it on the HTTP event stream. |
 | `error` | hub → frame | Protocol failure. Not an `ack`. `code`, `text`, optional `peer_v`. |
 
 `config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.
@@ -94,6 +96,8 @@ The file on disk is the template object, not the envelope and not the old tile l
 
 Pages are `grid` or `fullscreen`. Widgets sit on a 6×4 grid. Allowed spans are 1×1, 2×1, 2×2, 2×3, 6×1, 4×2, 6×2, and 6×4. Cells may touch; they may not overlap or leave the grid. `entity_id` is a string, an array of strings, or `null`. `kind` is a free string. The frame draws `light` and `switch` (a light becomes a dimmer when it has `brightness`, or when `options.dimmer` / `options.presets` is set). Any other kind is a placeholder. `options.calendars` on a widget, when present, is an array of ids from the top-level `calendars` list.
 
+An `assistant` or `habitat` widget may set `options.clock` to `auto`, `small`, `large`, or `hidden`. Omitted means `auto`: the clock follows the preset `clockMode` in `assistant-motion.json`. `small` is Gravitas at 40 px, anchored 24 px from the bottom-left of the 4×2 habitat. `large` is the same anchor at 4×, used while the assistant sleeps. `hidden` scales the clock to 0. A runtime `assistant.clock` overrides the template until the next preset. The digits do not move; only the scale changes. `small` hides in 180 ms, before a message bubble would start.
+
 `rail` lists the pages on the left, in order. `__overview` with `position` `bottom` is the All button. Hidden pages stay off the rail and still appear in the overview. `idle.timeout_s` defaults to 60 when omitted. `idle.home_page` must be a page id.
 
 `FERNANZEIGER_TEMPLATE` is the path. `FERNANZEIGER_LAYOUT` is read only when `TEMPLATE` is unset, and it must be this template format. If the variable is unset or the file fails validation, the hub sends `night_mode` `auto` and no template. A valid `hello` is answered with `snapshot`, then `config`.
@@ -118,7 +122,7 @@ The hub speaks version 1 only.
 3. A missing `v`, or any other envelope the hub cannot read, is `malformed`, not a version mismatch.
 4. If the envelope is v1 but `hello.protocol_version` disagrees, the hub replies `inconsistent_version` with `peer_v` set to the body value and does not register the frame.
 5. `seq` 0 is `reserved_seq`. The socket stays open. This is checked after direction, so a hub-to-frame message with `seq` 0 is `wrong_direction`.
-6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `theme`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello` and `command` the same way.
+6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `forecast`, `calendar`, `theme`, `assistant`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello`, `command`, and `event` the same way.
 7. After a message is accepted, `SeqGate` requires the next `seq` to be exactly one higher than the last accepted value, starting at 1. A gap or a replay is `seq_gap`. The gate does not advance. `0` never reaches the gate.
 8. `malformed`, `unknown_type`, and `unknown_command` are replied to and the socket stays open.
 

@@ -157,6 +157,44 @@ pub struct Alert {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum ClockMode {
+    Auto,
+    Large,
+    Small,
+    Hidden,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Hub → frame. Omitted fields stay as they are. Unknown preset names are ignored by the frame.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Assistant {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<ClockMode>,
+}
+
+/// Frame → hub. v1 accepts `tap` only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelEvent {
+    pub name: String,
+    pub widget_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NightMode {
     Auto,
     On,
@@ -280,6 +318,8 @@ pub enum Message {
     Theme(Theme),
     Forecast(Forecast),
     Calendar(CalendarFeed),
+    Assistant(Assistant),
+    Event(PanelEvent),
     Error(ErrorBody),
 }
 
@@ -296,6 +336,8 @@ impl Message {
             Self::Theme(_) => "theme",
             Self::Forecast(_) => "forecast",
             Self::Calendar(_) => "calendar",
+            Self::Assistant(_) => "assistant",
+            Self::Event(_) => "event",
             Self::Error(_) => "error",
         }
     }
@@ -312,6 +354,8 @@ impl Message {
             Self::Theme(body) => as_json(body),
             Self::Forecast(body) => as_json(body),
             Self::Calendar(body) => as_json(body),
+            Self::Assistant(body) => as_json(body),
+            Self::Event(body) => as_json(body),
             Self::Error(body) => as_json(body),
         }
     }
