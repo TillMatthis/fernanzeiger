@@ -12,6 +12,7 @@ class MessageTakeover(context: Context) : View(context) {
     var text: String = ""
     var onAck: (() -> Unit)? = null
 
+    private val fonts = PanelType(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val card = RectF()
 
@@ -30,6 +31,8 @@ class MessageTakeover(context: Context) : View(context) {
         canvas.drawRoundRect(card, 24f, 24f, paint)
         paint.color = 0xFFF6EFD3.toInt()
         paint.textAlign = Paint.Align.LEFT
+        paint.letterSpacing = 0f
+        paint.typeface = fonts.semi
         paint.textSize = 28f * resources.displayMetrics.density
         val left = card.left + pad * 0.6f
         var y = card.top + pad
@@ -37,12 +40,15 @@ class MessageTakeover(context: Context) : View(context) {
             canvas.drawText(title, left, y, paint)
             y += paint.textSize * 1.4f
         }
+        paint.typeface = fonts.regular
         paint.textSize = 22f * resources.displayMetrics.density
         for (line in text.lineSequence().take(6)) {
             canvas.drawText(line, left, y, paint)
             y += paint.textSize * 1.3f
         }
-        paint.textSize = 16f * resources.displayMetrics.density
-        canvas.drawText("Tippen zum Schließen", left, card.bottom - pad * 0.4f, paint)
+        paint.typeface = fonts.bold
+        paint.letterSpacing = PanelTheme.trackButton
+        paint.textSize = PanelTheme.button * resources.displayMetrics.density
+        canvas.drawText(FrameLabels.upper("Tippen zum Schließen"), left, card.bottom - pad * 0.4f, paint)
     }
 }

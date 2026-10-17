@@ -19,9 +19,11 @@ import kotlin.math.min
 
 /** Draws the rail, pages, overview miniatures, and the slider sheet. */
 internal class FramePainter(view: View) {
-    private val display = loadDisplay(view)
-    private val sans = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val sansBold = Typeface.create("sans-serif", Typeface.BOLD)
+    private val fonts = PanelType(view)
+    private val display = fonts.display
+    private val regular = fonts.regular
+    private val semi = fonts.semi
+    private val bold = fonts.bold
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val layer = Paint()
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -73,7 +75,7 @@ internal class FramePainter(view: View) {
             val iconLeft = slot.box.left + (slot.box.width - PanelGrid.ICON) / 2f
             val iconTop = slot.box.top + 16f
             drawIcon(canvas, icon, iconLeft, iconTop, PanelGrid.ICON.toFloat(), fg, 1f)
-            style(PanelTheme.railLabel, sansBold, Paint.Align.CENTER, PanelTheme.trackRail, fg, 1f)
+            style(PanelTheme.railLabel, bold, Paint.Align.CENTER, PanelTheme.trackRail, fg, 1f)
             val label = fit(FrameLabels.upper(slot.label), slot.box.width - 8f)
             canvas.drawText(label, slot.box.left + slot.box.width / 2f, slot.box.top + 64f, text)
         }
@@ -117,7 +119,7 @@ internal class FramePainter(view: View) {
         style(PanelTheme.title, display, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
         canvas.drawText(FrameLabels.OVERVIEW, PanelGrid.CONTENT_X.toFloat(), 72f, text)
         val hidden = template.pages.count { it.hidden }
-        style(PanelTheme.body, sans, Paint.Align.RIGHT, 0f, PanelTheme.muted, 1f)
+        style(PanelTheme.body, regular, Paint.Align.RIGHT, 0f, PanelTheme.muted, 1f)
         canvas.drawText(
             FrameLabels.overviewCaption(template.pages.size, hidden),
             (PanelGrid.CONTENT_X + PanelGrid.span(PanelGrid.COLS)).toFloat(),
@@ -156,7 +158,7 @@ internal class FramePainter(view: View) {
                 canvas.drawRoundRect(rect, PanelGrid.RADIUS_SM, PanelGrid.RADIUS_SM, stroke)
                 stroke.pathEffect = null
             }
-            style(PanelTheme.overviewName, sansBold, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
+            style(PanelTheme.overviewName, semi, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
             val nameTop = card.preview.bottom + 8f
             canvas.drawText(fit(card.page.title, card.outer.width * 0.62f), card.outer.left + 12f, nameTop + 18f, text)
             if (card.page.hidden) {
@@ -171,7 +173,7 @@ internal class FramePainter(view: View) {
     }
 
     fun drawEmpty(canvas: Canvas) {
-        style(PanelTheme.body, sans, Paint.Align.CENTER, 0f, PanelTheme.muted, 1f)
+        style(PanelTheme.body, regular, Paint.Align.CENTER, 0f, PanelTheme.muted, 1f)
         canvas.drawText(
             FrameLabels.EMPTY,
             PanelGrid.CONTENT_X + PanelGrid.span(PanelGrid.COLS) / 2f,
@@ -203,7 +205,7 @@ internal class FramePainter(view: View) {
         fill.ink(PanelTheme.surface2, 1f)
         canvas.drawCircle(close.left + close.width / 2f, close.top + close.height / 2f, 32f, fill)
         drawIcon(canvas, Icons.x, close.left + 16f, close.top + 16f, 32f, PanelTheme.text, 1f)
-        style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         val kindWord = if (widget.kind == "switch") FrameLabels.SWITCH else FrameLabels.LIGHT
         canvas.drawText(
             FrameLabels.upper("${page.title} · $kindWord"),
@@ -239,24 +241,24 @@ internal class FramePainter(view: View) {
             1f,
         )
         val column = slider.right + 40f
-        style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         canvas.drawText(FrameLabels.upper(FrameLabels.BRIGHTNESS), column, slider.top + 18f, text)
         val percent = TileBoard.percent(face?.brightness ?: 0)
-        style(PanelTheme.valueXl, sansBold, Paint.Align.LEFT, PanelTheme.trackValue, PanelTheme.text, 1f)
+        style(PanelTheme.valueXl, semi, Paint.Align.LEFT, PanelTheme.trackValue, PanelTheme.text, 1f)
         val number = if (face?.unavailable == true) FrameLabels.UNAVAILABLE else percent.toString()
         canvas.drawText(number, column, slider.top + 140f, text)
         if (face?.unavailable != true) {
             val numberWidth = text.measureText(number)
-            style(PanelTheme.unitXl, sansBold, Paint.Align.LEFT, 0f, PanelTheme.muted, 1f)
+            style(PanelTheme.unitXl, semi, Paint.Align.LEFT, 0f, PanelTheme.muted, 1f)
             canvas.drawText("%", column + numberWidth + 8f, slider.top + 140f, text)
         }
         val presets = PanelHit.overlayPresets(widget)
         val boxes = PanelHit.overlayPresetBoxes(presets.size)
-        style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         canvas.drawText(FrameLabels.upper(FrameLabels.PRESETS), column, boxes.first().top - 16f, text)
         presets.forEachIndexed { index, value ->
             val active = presetActive(face, value)
-            drawPill(canvas, boxes[index], presetLabel(value), active, onAmber = false)
+            drawPill(canvas, boxes[index], presetLabel(value), active, onAmber = false, overlay = true)
         }
         canvas.restore()
     }
@@ -285,7 +287,7 @@ internal class FramePainter(view: View) {
         fill.ink(PanelTheme.surface2, 1f)
         canvas.drawCircle(close.left + 32f, close.top + 32f, 32f, fill)
         drawIcon(canvas, Icons.x, close.left + 16f, close.top + 16f, 32f, PanelTheme.text, 1f)
-        style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         canvas.drawText(FrameLabels.upper(page.title), panel.left + 32f, panel.top + 48f, text)
         style(PanelTheme.title, display, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
         canvas.drawText(widget.optionText("label") ?: widget.label, panel.left + 32f, panel.top + 100f, text)
@@ -313,7 +315,7 @@ internal class FramePainter(view: View) {
             lines.add("${FrameLabels.CURRENT}: ${climate?.current?.let { "${ClimateText.degrees(it)}°" } ?: "—"}")
         }
         var y = panel.top + 160f
-        style(PanelTheme.name, sans, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
+        style(PanelTheme.name, semi, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
         for (line in lines) {
             canvas.drawText(fit(line, panel.width - 64f), panel.left + 32f, y, text)
             y += 40f
@@ -330,9 +332,11 @@ internal class FramePainter(view: View) {
         round(canvas, box, PanelGrid.RADIUS, ink.bg, fade)
         val pad = PanelGrid.TILE_PAD.toFloat()
         val label = FrameLabels.upper(widget.optionText("label") ?: widget.kind)
-        style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, ink.sub, fade)
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, fade)
         val labelMax = box.width - pad * 2f - PanelGrid.ICON - 8f
-        canvas.drawText(tracked(label, labelMax, PanelTheme.trackLabel), box.left + pad, box.top + pad + 14f, text)
+        canvas.drawText(tracked(label, labelMax, labelTrack), box.left + pad, box.top + pad + labelSize, text)
         drawIcon(
             canvas,
             Icons.forKind(widget.kind, widget.optionText("icon")),
@@ -361,18 +365,18 @@ internal class FramePainter(view: View) {
             else -> box.bottom - pad
         }
         if (word == null) {
-            style(valueSize, sansBold, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
+            style(valueSize, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
             val number = TileBoard.percent(face?.brightness ?: 0).toString()
             canvas.drawText(number, box.left + pad, valueBaseline, text)
             val width = text.measureText(number)
-            style(if (large) 28f else PanelTheme.unit, sansBold, Paint.Align.LEFT, 0f, ink.sub, fade)
+            style(if (large) 28f else PanelTheme.unit, semi, Paint.Align.LEFT, 0f, ink.sub, fade)
             canvas.drawText("%", box.left + pad + width + 2f, valueBaseline, text)
         } else {
-            style(valueSize, sansBold, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
+            style(valueSize, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
             canvas.drawText(word, box.left + pad, valueBaseline, text)
         }
         if (medium && dimmer) {
-            style(PanelTheme.body, sans, Paint.Align.LEFT, 0f, ink.sub, fade)
+            style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, ink.sub, fade)
             canvas.drawText(fit(FrameLabels.DIMMER_HINT, box.width - pad * 2), box.left + pad, box.bottom - pad - (if (on) 16f else 0f), text)
             if (on) {
                 drawBar(canvas, box.left + pad, box.right - pad, box.bottom - pad, (face?.brightness ?: 0) / TileBoard.FULL.toFloat(), ink, fade)
@@ -393,12 +397,12 @@ internal class FramePainter(view: View) {
         val face = ClockFormat.face(nowMs)
         val pad = PanelGrid.TILE_PAD.toFloat()
         if (widget.optionBool("show_date", default = true) && widget.h >= 2) {
-            style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, ink.sub, alpha)
-            canvas.drawText(FrameLabels.upper(face.date), box.left + pad, box.top + pad + 14f, text)
+            style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, ink.sub, alpha)
+            canvas.drawText(FrameLabels.upper(face.date), box.left + pad, box.top + pad + PanelTheme.label, text)
         }
         if (widget.optionBool("show_week", default = true) && widget.w >= 2 && widget.h >= 2) {
-            style(PanelTheme.label, sansBold, Paint.Align.RIGHT, PanelTheme.trackLabel, ink.sub, alpha)
-            canvas.drawText(FrameLabels.upper(face.week), box.right - pad, box.top + pad + 14f, text)
+            style(PanelTheme.label, bold, Paint.Align.RIGHT, PanelTheme.trackLabel, ink.sub, alpha)
+            canvas.drawText(FrameLabels.upper(face.week), box.right - pad, box.top + pad + PanelTheme.label, text)
         }
         val gravitas = widget.w >= 2
         val size = when {
@@ -409,10 +413,10 @@ internal class FramePainter(view: View) {
         }
         val subtitle = widget.optionText("greeting") ?: widget.optionText("subtitle")
         val clockBaseline = if (subtitle != null) box.bottom - pad - 36f else box.bottom - pad - 8f
-        style(size, if (gravitas) display else sansBold, Paint.Align.LEFT, 0f, ink.fg, alpha)
+        style(size, if (gravitas) display else semi, Paint.Align.LEFT, 0f, ink.fg, alpha)
         canvas.drawText(face.time, box.left + pad, clockBaseline, text)
         if (subtitle != null) {
-            style(PanelTheme.unit, sans, Paint.Align.LEFT, 0f, ink.sub, alpha)
+            style(PanelTheme.unit, semi, Paint.Align.LEFT, 0f, ink.sub, alpha)
             canvas.drawText(fit(subtitle, box.width - pad * 2), box.left + pad, box.bottom - pad, text)
         }
     }
@@ -425,7 +429,7 @@ internal class FramePainter(view: View) {
         canvas.drawText(fit(title, box.width - pad * 2), box.left + pad, box.top + pad + 36f, text)
         val subtitle = widget.optionText("subtitle")
         if (subtitle != null) {
-            style(PanelTheme.body, sans, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
+            style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
             canvas.drawText(fit(subtitle, box.width - pad * 2), box.left + pad, box.bottom - pad, text)
         }
     }
@@ -436,9 +440,11 @@ internal class FramePainter(view: View) {
         val pad = PanelGrid.TILE_PAD.toFloat()
         val scene = widget.kind == "scene"
         val header = if (scene) FrameLabels.SCENE else (widget.optionText("label") ?: FrameLabels.kindTitle(widget.kind))
-        style(PanelTheme.label, sansBold, Paint.Align.LEFT, PanelTheme.trackLabel, ink.sub, alpha)
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, alpha)
         val headerMax = box.width - pad * 2f - PanelGrid.ICON - 8f
-        canvas.drawText(tracked(FrameLabels.upper(header), headerMax, PanelTheme.trackLabel), box.left + pad, box.top + pad + 14f, text)
+        canvas.drawText(tracked(FrameLabels.upper(header), headerMax, labelTrack), box.left + pad, box.top + pad + labelSize, text)
         drawIcon(
             canvas,
             Icons.forKind(widget.kind, widget.optionText("icon")),
@@ -451,14 +457,14 @@ internal class FramePainter(view: View) {
         if (scene) {
             val name = widget.optionText("label") ?: widget.kind
             val max = box.width - pad * 2
-            style(20f, sansBold, Paint.Align.LEFT, 0f, ink.fg, alpha)
+            style(20f, semi, Paint.Align.LEFT, 0f, ink.fg, alpha)
             val lines = FrameLabels.wrapTwo(name) { line -> text.measureText(line) <= max }
             lines.forEachIndexed { index, line ->
                 val y = box.bottom - pad - (lines.size - 1 - index) * 22f
                 canvas.drawText(fit(line, max), box.left + pad, y, text)
             }
         } else if (widget.kind != "scene_bar") {
-            style(PanelTheme.value, sansBold, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
+            style(PanelTheme.value, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
             canvas.drawText(FrameLabels.UNAVAILABLE, box.left + pad, box.bottom - pad, text)
         }
         if (widget.placeholder) {
@@ -475,7 +481,15 @@ internal class FramePainter(view: View) {
         }
     }
 
-    private fun drawPill(canvas: Canvas, box: Box, label: String, active: Boolean, onAmber: Boolean, alpha: Float = 1f) {
+    private fun drawPill(
+        canvas: Canvas,
+        box: Box,
+        label: String,
+        active: Boolean,
+        onAmber: Boolean,
+        alpha: Float = 1f,
+        overlay: Boolean = false,
+    ) {
         val bg = when {
             active && onAmber -> PanelTheme.ink
             active -> PanelTheme.accent
@@ -489,12 +503,13 @@ internal class FramePainter(view: View) {
             else -> PanelTheme.text
         }
         round(canvas, box, box.height / 2f, bg, alpha)
-        style(PanelTheme.button, sansBold, Paint.Align.CENTER, PanelTheme.trackButton, fg, alpha)
+        val size = if (overlay) PanelTheme.buttonOverlay else PanelTheme.button
+        style(size, bold, Paint.Align.CENTER, PanelTheme.trackButton, fg, alpha)
         canvas.drawText(fit(FrameLabels.upper(label), box.width - 12f), box.left + box.width / 2f, box.top + box.height / 2f + 6f, text)
     }
 
     private fun drawChip(canvas: Canvas, label: String, right: Float, top: Float, alignRight: Boolean, alpha: Float = 1f) {
-        style(PanelTheme.railLabel, sansBold, Paint.Align.LEFT, PanelTheme.trackButton, PanelTheme.muted, alpha)
+        style(PanelTheme.railLabel, bold, Paint.Align.LEFT, PanelTheme.trackButton, PanelTheme.muted, alpha)
         val width = text.measureText(label) + 16f
         val left = if (alignRight) right - width else right
         stroke.ink(PanelTheme.muted, alpha)
@@ -593,13 +608,5 @@ internal class FramePainter(view: View) {
     private fun Paint.ink(color: Int, alpha: Float) {
         this.color = color
         this.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-    }
-
-    private fun loadDisplay(view: View): Typeface {
-        return try {
-            Typeface.createFromAsset(view.context.assets, "fonts/GravitasOne-Regular.ttf")
-        } catch (_: RuntimeException) {
-            Typeface.SERIF
-        }
     }
 }

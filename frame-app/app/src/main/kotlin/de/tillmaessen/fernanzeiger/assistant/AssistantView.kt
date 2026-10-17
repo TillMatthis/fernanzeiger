@@ -13,6 +13,7 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewOutlineProvider
 import de.tillmaessen.fernanzeiger.ClockFormat
+import de.tillmaessen.fernanzeiger.PanelType
 import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.proto.MessageSurface
 import kotlin.math.abs
@@ -33,8 +34,11 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
     var onOpenDebug: (() -> Unit)? = null
 
     private val drawer = EyeDrawer()
-    private val displayFace = loadFace(context)
-    private val sansFace = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val fonts = PanelType(context)
+    private val displayFace = fonts.display
+    private val regularFace = fonts.regular
+    private val semiFace = fonts.semi
+    private val boldFace = fonts.bold
     private val taps = AssistantTaps()
     private var timeText = ""
     private var dateText = ""
@@ -256,9 +260,18 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             timeText,
             dateText,
             displayFace,
-            sansFace,
+            regularFace,
         )
-        drawer.drawMessage(canvas, shown, width.toFloat(), height.toFloat(), frameNow)
+        drawer.drawMessage(
+            canvas,
+            shown,
+            width.toFloat(),
+            height.toFloat(),
+            frameNow,
+            regularFace,
+            semiFace,
+            boldFace,
+        )
     }
 
     private fun onFrame(nanos: Long) {
@@ -585,14 +598,6 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             }
         }
 
-        private fun loadFace(context: Context): Typeface {
-            return try {
-                Typeface.createFromAsset(context.assets, "fonts/GravitasOne-Regular.ttf")
-            } catch (_: Exception) {
-                Typeface.SERIF
-            }
-        }
-
         const val BG_FADE_MS = 200L
         const val LOG_TAG = "FzAssistant"
         const val VSYNC_MS = 16L
@@ -702,17 +707,26 @@ private class EyeDrawer {
         drawClock(canvas, runtime, width, height, timeText, dateText, display, sans)
         drawZz(canvas, runtime, leftEdge, py, width, height, now, display)
         if (showFps) {
-            drawFps(canvas, fpsText, density)
+            drawFps(canvas, fpsText, density, sans)
         }
     }
 
-    fun drawMessage(canvas: Canvas, shown: ShownMessage?, width: Float, height: Float, now: Long) {
+    fun drawMessage(
+        canvas: Canvas,
+        shown: ShownMessage?,
+        width: Float,
+        height: Float,
+        now: Long,
+        regular: Typeface,
+        semi: Typeface,
+        bold: Typeface,
+    ) {
         val message = shown ?: return
         if (message.surface == "takeover" || width < 1f || height < 1f) {
             return
         }
         if (message.surface == "badge") {
-            drawBadge(canvas, message, width)
+            drawBadge(canvas, message, width, bold)
             return
         }
         val fraction = MessageLayout.bubbleFraction(now - message.startedAt)
@@ -734,11 +748,14 @@ private class EyeDrawer {
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.alpha = 255
         var y = top + 28f
+        textPaint.letterSpacing = 0f
         if (!message.title.isNullOrEmpty()) {
+            textPaint.typeface = semi
             textPaint.textSize = 16f
             canvas.drawText(message.title, left + 16f, y, textPaint)
             y += 22f
         }
+        textPaint.typeface = regular
         textPaint.textSize = 18f
         for (line in message.text.lineSequence().take(3)) {
             canvas.drawText(line, left + 16f, y, textPaint)
@@ -747,8 +764,10 @@ private class EyeDrawer {
         }
     }
 
-    private fun drawBadge(canvas: Canvas, message: ShownMessage, width: Float) {
+    private fun drawBadge(canvas: Canvas, message: ShownMessage, width: Float, bold: Typeface) {
         val label = if (message.unread > 9) "9+" else if (message.unread > 1) message.unread.toString() else "1"
+        textPaint.typeface = bold
+        textPaint.letterSpacing = 0f
         textPaint.textSize = 14f
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.color = 0xFF12151C.toInt()
@@ -785,6 +804,7 @@ private class EyeDrawer {
         canvas.scale(scale, scale)
         textPaint.typeface = display
         textPaint.textAlign = Paint.Align.LEFT
+        textPaint.letterSpacing = 0f
         textPaint.color = 0xFF12151C.toInt()
         textPaint.textSize = habitat.basePx * sy
         textPaint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
@@ -1009,8 +1029,11 @@ private class EyeDrawer {
         path.arcTo(rect, 180f, 180f)
     }
 
-    private fun drawFps(canvas: Canvas, text: String, density: Float) {
+    private fun drawFps(canvas: Canvas, text: String, density: Float, regular: Typeface) {
         val pad = 4f * density
+        textPaint.typeface = regular
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.letterSpacing = 0f
         textPaint.textSize = 12f * density
         textPaint.color = 0xFFF6EFD3.toInt()
         val textWidth = textPaint.measureText(text)

@@ -1,11 +1,15 @@
 package de.tillmaessen.fernanzeiger
 
 /**
- * Day palette and type scale from `tokens.json`.
+ * Day palette and type scale from `tokens.json` and TOKENS.md.
  *
  * Night colours are here so a later change can switch [mode] without
  * hunting hex values. This build always draws [PaletteMode.Day].
- * Gravitas One is only for titles and the clock. Values use the sans face.
+ * Gravitas One is only for titles and the clock.
+ * Libre Franklin is the UI grotesque: 400 for body and secondary text,
+ * 600 for names and units, 700 for labels, buttons, and the rail.
+ * Source Code Pro stays on the bundled face for climate figures and calendar times.
+ * Tracking values are em, matching [android.graphics.Paint.setLetterSpacing].
  */
 enum class PaletteMode {
     Day,
@@ -54,9 +58,11 @@ object PanelTheme {
     const val backdrop = 0xD212151C.toInt()
 
     const val clock = 120f
+    const val clockNight = 200f
     const val clockM = 72f
     const val clockL = 96f
     const val title = 40f
+    const val titleCritical = 72f
     const val valueXl = 120f
     const val valueL = 72f
     const val value = 40f
@@ -65,15 +71,30 @@ object PanelTheme {
     const val name = 24f
     const val body = 16f
     const val label = 14f
+
+    /** 1×1 tile labels. Libre Franklin runs wider than the old grotesque. */
+    const val labelCompact = 13f
     const val button = 16f
     const val buttonOverlay = 18f
+    const val buttonCritical = 24f
     const val railLabel = 11f
     const val overviewName = 18f
 
     const val trackLabel = 0.10f
+    const val trackLabelCompact = 0.06f
     const val trackButton = 0.08f
     const val trackRail = 0.08f
     const val trackValue = -0.02f
+
+    /** Label size for a tile. Only a 1×1 tile uses [labelCompact]. */
+    fun labelSize(columns: Int, rows: Int): Float {
+        return if (columns == 1 && rows == 1) labelCompact else label
+    }
+
+    /** Label tracking for a tile, in em. */
+    fun labelTracking(columns: Int, rows: Int): Float {
+        return if (columns == 1 && rows == 1) trackLabelCompact else trackLabel
+    }
 
     fun tint(name: String?): Ink {
         return when (name) {
