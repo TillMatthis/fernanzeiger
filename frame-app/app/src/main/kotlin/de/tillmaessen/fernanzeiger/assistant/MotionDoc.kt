@@ -42,6 +42,7 @@ data class PairSpec(
     val boundsInset: Float = 16f,
     val peekOverflow: Float = 0.6f,
     val wanderSpeed: Float = 12f,
+    val pairScale: Float = 1f,
 )
 
 data class PairOverride(
@@ -79,6 +80,8 @@ data class PresetSpec(
     val pair: PairOverride = PairOverride(),
     val tile: String? = null,
     val companion: String? = null,
+    /** Layout name from `habitat.layouts`: small, large, or hidden. */
+    val clockMode: String? = null,
 )
 
 data class Keyframe(
@@ -87,6 +90,9 @@ data class Keyframe(
     val params: Map<String, Float> = emptyMap(),
     val left: EyeOverride = EyeOverride(),
     val right: EyeOverride = EyeOverride(),
+    val clockMode: String? = null,
+    val tile: String? = null,
+    val zz: Boolean = false,
 )
 
 data class SequenceSpec(
@@ -95,6 +101,7 @@ data class SequenceSpec(
     val periodMs: Long = 0L,
     val maxMs: Long = 0L,
     val preset: String? = null,
+    val clockMode: String? = null,
 )
 
 data class BlinkSpec(
@@ -102,7 +109,7 @@ data class BlinkSpec(
     val intervalMaxMs: Long = 7_000L,
     val durationMs: Long = 180L,
     val closeMs: Long = 60L,
-    val holdMs: Long = 40L,
+    val holdMs: Long = 60L,
     val openMs: Long = 80L,
     val doubleChance: Float = 0.15f,
     val easing: String = "linear",
@@ -154,6 +161,11 @@ data class AssistantMotion(
     val breath: BreathSpec = BreathSpec(),
     val fps: FpsSpec = FpsSpec(),
     val sequences: Map<String, SequenceSpec> = emptyMap(),
+    val habitat: HabitatSpec = HabitatSpec.fallback(),
+    val clockMoves: Map<String, ClockMove> = ClockMove.defaults(),
+    val clockModeByState: Map<String, String> = HabitatSpec.MODES_BY_STATE,
+    val sleepZz: SleepZz = SleepZz(),
+    val minPoseHoldMs: Long = RigTiming.MIN_POSE_HOLD_MS,
     val recovered: Boolean = false,
 ) {
     fun transition(param: String, preset: String?): TransitionSpec {
@@ -175,10 +187,150 @@ data class AssistantMotion(
     }
 }
 
+/** Fixed integration and the shortest pose a 20 fps panel can still show. */
+object RigTiming {
+    const val SUBSTEPS_PER_SEC = 120
+    const val SUBSTEP_SEC = 1f / SUBSTEPS_PER_SEC
+    const val SUBSTEP_MS = 1000.0 / SUBSTEPS_PER_SEC
+    const val DT_CAP_MS = 100L
+    const val MIN_POSE_HOLD_MS = 60L
+}
+
+/**
+ * Clock scale at the fixed bottom-left anchor. The digits never translate.
+ * `small` is 40 px, `large` is 4× that, `hidden` is scale 0.
+ */
+data class HabitatLayout(
+    val clockScale: Float,
+    val clockOpacity: Float,
+    val pairX: Float,
+    val pairY: Float,
+    val pairScale: Float,
+    val wanderX0: Float? = null,
+    val wanderX1: Float? = null,
+    val wanderY0: Float? = null,
+    val wanderY1: Float? = null,
+)
+
+/** Three staggered z glyphs. Opacity, position, and size only. */
+data class SleepZz(
+    val count: Int = 3,
+    val staggerMs: Long = 800L,
+    val periodMs: Long = 2400L,
+    val driftDx: Float = 96f,
+    val riseDy: Float = -64f,
+    val sizeFrom: Float = 18f,
+    val sizeTo: Float = 28f,
+    val fadeIn: Float = 0.15f,
+    val fadeOutFrom: Float = 0.6f,
+    val anchorDx: Float = -40f,
+    val anchorDy: Float = 36f,
+    val ease: Ease = Easing.parse("cubic-bezier(0.2,0,0.4,1)"),
+)
+
+data class HabitatSpec(
+    val refW: Float = 760f,
+    val refH: Float = 368f,
+    val anchorX: Float = 24f,
+    val anchorY: Float = 344f,
+    val basePx: Float = 40f,
+    val layouts: Map<String, HabitatLayout> = FALLBACK_LAYOUTS,
+) {
+    fun layout(name: String): HabitatLayout = layouts[name] ?: layouts.getValue("small")
+
+    companion object {
+        val MODES_BY_STATE = mapOf(
+            "default" to "small",
+            "sleep" to "large",
+            "notice" to "hidden",
+            "calendar" to "hidden",
+            "critical" to "hidden",
+            "offline" to "small",
+        )
+
+        fun fallback(): HabitatSpec = HabitatSpec()
+
+        private fun layout(
+            scale: Float,
+            opacity: Float,
+            pairX: Float,
+            pairY: Float,
+            pairScale: Float,
+            wander: FloatArray? = null,
+        ) = HabitatLayout(
+            clockScale = scale,
+            clockOpacity = opacity,
+            pairX = pairX,
+            pairY = pairY,
+            pairScale = pairScale,
+            wanderX0 = wander?.get(0),
+            wanderX1 = wander?.get(1),
+            wanderY0 = wander?.get(2),
+            wanderY1 = wander?.get(3),
+        )
+
+        val FALLBACK_LAYOUTS: Map<String, HabitatLayout> = mapOf(
+            "small" to layout(1f, 1f, 0.55f, 0.45f, 1f, floatArrayOf(0.32f, 0.86f, 0.3f, 0.55f)),
+            "large" to layout(4f, 0.9f, 0.88f, 0.2f, 0.7f),
+            "hidden" to layout(0f, 1f, 0.5f, 0.5f, 1f),
+        )
+    }
+}
+
+/** Scale tween between two clock modes. The anchor stays put. */
+data class ClockMove(
+    val clockDelayMs: Long = 0L,
+    val pairDelayMs: Long = 0L,
+    val scale: TransitionSpec = MotionDefaults.SETTLE,
+    val opacity: TransitionSpec = MotionDefaults.SETTLE,
+) {
+    companion object {
+        private val easeIn = TransitionSpec(
+            type = "tween",
+            durationMs = 180L,
+            easing = "cubic-bezier(0.55,0,1,0.45)",
+            ease = Easing.parse("cubic-bezier(0.55,0,1,0.45)"),
+        )
+        private val overshoot = TransitionSpec(
+            type = "tween",
+            durationMs = 360L,
+            easing = "overshoot",
+            ease = Easing.parse("cubic-bezier(0.34,1.56,0.64,1)"),
+        )
+        private val slow = TransitionSpec(
+            type = "tween",
+            durationMs = 700L,
+            easing = "slowInOut",
+            ease = Easing.parse("cubic-bezier(0.45,0,0.55,1)"),
+        )
+        private val shrink = TransitionSpec(
+            type = "tween",
+            durationMs = 360L,
+            easing = "slowInOut",
+            ease = Easing.parse("cubic-bezier(0.45,0,0.55,1)"),
+        )
+
+        fun defaults(): Map<String, ClockMove> = mapOf(
+            "default" to ClockMove(),
+            "small->hidden" to ClockMove(scale = easeIn),
+            "hidden->small" to ClockMove(clockDelayMs = 200L, scale = overshoot),
+            "small->large" to ClockMove(scale = slow),
+            "large->small" to ClockMove(scale = shrink),
+            "large->hidden" to ClockMove(
+                scale = easeIn.copy(durationMs = 160L),
+            ),
+            "hidden->large" to ClockMove(clockDelayMs = 200L, scale = slow.copy(durationMs = 600L)),
+        )
+    }
+}
+
 /** Reference tile sizes the rig was drawn against. Density on the panel is 1. */
 object TileMetrics {
     const val REF_TILE_DP = 368f
     const val REF_2X1_H_DP = 176f
+    const val HABITAT_W_DP = 760f
+    const val HABITAT_H_DP = 368f
+    const val HABITAT_6_W_DP = 1136f
     const val FULL_W_DP = 1280f
     const val FULL_H_DP = 800f
     const val CORNER_DP = 16f
@@ -189,11 +341,16 @@ object TileMetrics {
         }
         val w = widthPx / density
         val h = heightPx / density
-        if (w >= 900f || h >= 640f) {
+        if (h >= 640f) {
             return "fullscreen"
         }
-        // A 2×1 strip is one row tall (~176dp). A 4×2 habitat is two rows tall, so it
-        // keeps the 2×2 eye even though it is wider than it is tall.
+        // Habitat strips are two rows tall. 4×2 is the home assistant tile.
+        if (h in 280f..520f && w >= 640f) {
+            return if (w >= 960f) "6x2" else "4x2"
+        }
+        if (w >= 900f) {
+            return "fullscreen"
+        }
         if (h < 240f && h < w * 0.65f) {
             return "2x1"
         }
@@ -203,6 +360,8 @@ object TileMetrics {
     fun referenceDp(bucket: String): Pair<Float, Float> {
         return when (bucket) {
             "2x1" -> REF_TILE_DP to REF_2X1_H_DP
+            "4x2" -> HABITAT_W_DP to HABITAT_H_DP
+            "6x2" -> HABITAT_6_W_DP to HABITAT_H_DP
             "fullscreen" -> FULL_W_DP to FULL_H_DP
             else -> REF_TILE_DP to REF_TILE_DP
         }
@@ -213,6 +372,9 @@ object MotionDefaults {
     val SHAPES = listOf("pill", "oval", "circle", "half", "bowl", "crescent", "tri")
 
     val SPRING = TransitionSpec(type = "spring", stiffness = 220f, damping = 22f)
+
+    /** No overshoot. Used when the clock glides so the digits stay readable. */
+    val SETTLE = TransitionSpec(type = "spring", stiffness = 220f, damping = 26f)
 
     val SWAP = TransitionSpec(type = "swap", viaSquashY = 0.2f, halfMs = 80L)
 
@@ -236,6 +398,7 @@ object MotionDefaults {
         "outline" to TransitionSpec(type = "tween", durationMs = 150L, easing = "linear", ease = Easing.linear),
         "color" to TransitionSpec(type = "tween", durationMs = 0L, easing = "step", ease = Easing.step),
         "shape" to SWAP,
+        "pairScale" to TransitionSpec(type = "spring", stiffness = 180f, damping = 16f),
     )
 
     val SIZES: Map<String, SizeSpec> = mapOf(

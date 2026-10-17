@@ -1,0 +1,9 @@
+{
+  "t": "event",
+  "v": 1,
+  "seq": 2,
+  "body": {
+    "name": "tap",
+    "widget_id": "assistent"
+  }
+}

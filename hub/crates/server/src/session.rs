@@ -6,13 +6,11 @@
 //! frame's ping interval.
 
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
-    accept_inbound, Accept, Ack, Command, Config, Decoded, Envelope, ErrorBody, ErrorCode,
+    accept_inbound, Accept, Ack, Command, Config, Decoded, Envelope, ErrorBody, ErrorCode, Hello,
     Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -21,6 +19,8 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::catalog::{Catalog, CatalogEvent};
 use crate::feeds::Feeds;
+use crate::frames::{FrameCue, FrameDirectory};
+use crate::inbox::Inbox;
 
 /// Outbound texts waiting on a slow frame. Pings share this bound.
 pub(crate) const OUTBOUND_QUEUE: usize = 16;
@@ -45,21 +45,6 @@ enum Action {
     Call(Command),
 }
 
-struct FrameCount(Arc<AtomicUsize>);
-
-impl FrameCount {
-    fn new(frames: Arc<AtomicUsize>) -> Self {
-        frames.fetch_add(1, Ordering::Relaxed);
-        Self(frames)
-    }
-}
-
-impl Drop for FrameCount {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
 struct Session {
     tx: mpsc::Sender<Outbound>,
     inbound: SeqGate,
@@ -68,6 +53,11 @@ struct Session {
     ha: Option<HaHandle>,
     layout: Config,
     feeds: Feeds,
+    directory: FrameDirectory,
+    inbox: Inbox,
+    cues: mpsc::Sender<FrameCue>,
+    frame_id: Option<String>,
+    generation: Option<u64>,
     ready: bool,
     seen: u64,
     feed_seen: u64,
@@ -101,7 +91,8 @@ impl Session {
 
     fn reply(&mut self, message: Proto) -> Action {
         match message {
-            Proto::Hello(_) => {
+            Proto::Hello(hello) => {
+                self.register(&hello);
                 let (generation, snapshot) = self.catalog.snapshot_parts();
                 self.seen = generation;
                 self.ready = true;
@@ -113,7 +104,29 @@ impl Session {
                 }
                 step_action(self.send_feeds())
             }
-            Proto::Command(command) => Action::Call(command),
+            Proto::Command(command) => {
+                if let Some(frame_id) = &self.frame_id {
+                    self.directory.publish_command(
+                        frame_id,
+                        &command.request_id,
+                        &command.entity_id,
+                        &command.service,
+                    );
+                }
+                Action::Call(command)
+            }
+            Proto::MessageAck(ack) => {
+                if let Some(frame_id) = &self.frame_id {
+                    self.inbox.ack(&ack.id, frame_id);
+                }
+                Action::Continue
+            }
+            Proto::Event(event) => {
+                if let Some(frame_id) = &self.frame_id {
+                    self.directory.publish_tap(frame_id, &event.widget_id);
+                }
+                Action::Continue
+            }
             _ => Action::Continue,
         }
     }
@@ -187,7 +200,29 @@ impl Session {
                 }
             }
         };
+        if let Some(frame_id) = &self.frame_id {
+            self.directory
+                .publish_ack(frame_id, &ack.request_id, ack.ok, ack.error.as_deref());
+        }
         self.send_message(Proto::Ack(ack))
+    }
+
+    fn register(&mut self, hello: &Hello) {
+        if let Some(generation) = self.generation.take() {
+            if let Some(id) = self.frame_id.take() {
+                self.directory.unregister(&id, generation);
+            }
+        }
+        let generation = self.directory.register(hello, self.cues.clone());
+        self.frame_id = Some(hello.frame_id.clone());
+        self.generation = Some(generation);
+        self.inbox.tick();
+    }
+
+    fn unregister(&mut self) {
+        if let (Some(id), Some(generation)) = (self.frame_id.take(), self.generation.take()) {
+            self.directory.unregister(&id, generation);
+        }
     }
 
     fn fail(&mut self, code: ErrorCode, text: &str) -> Action {
@@ -272,15 +307,16 @@ fn step_action(step: Step) -> Action {
 
 pub(crate) async fn run(
     socket: WebSocket,
-    frames: Arc<AtomicUsize>,
+    directory: FrameDirectory,
+    inbox: Inbox,
     catalog: Catalog,
     ha: Option<HaHandle>,
     layout: Config,
     feeds: Feeds,
 ) {
-    let _count = FrameCount::new(frames);
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::channel(OUTBOUND_QUEUE);
+    let (cues, mut cue_rx) = mpsc::channel(OUTBOUND_QUEUE);
     let writer = tokio::spawn(async move {
         while let Some(item) = rx.recv().await {
             let close = matches!(item, Outbound::Close);
@@ -311,6 +347,11 @@ pub(crate) async fn run(
         ha,
         layout,
         feeds,
+        directory,
+        inbox,
+        cues,
+        frame_id: None,
+        generation: None,
         ready: false,
         seen: 0,
         feed_seen: 0,
@@ -351,8 +392,20 @@ pub(crate) async fn run(
                     break;
                 }
             }
+            cue = cue_rx.recv() => {
+                let step = match cue {
+                    Some(FrameCue::Assistant(cue)) => session.send_message(Proto::Assistant(cue)),
+                    Some(FrameCue::Show(show)) => session.send_message(Proto::MessageShow(show)),
+                    Some(FrameCue::Clear(clear)) => session.send_message(Proto::MessageClear(clear)),
+                    None => Step::Continue,
+                };
+                if step == Step::Stop {
+                    break;
+                }
+            }
         }
     }
+    session.unregister();
     drop(session);
     let _ = writer.await;
 }

@@ -41,6 +41,9 @@ class HubSocket(
     var onCalendar: ((List<CalendarEvent>) -> Unit)? = null
     var onDelta: ((List<EntityState>) -> Unit)? = null
     var onAck: ((Message.Ack) -> Unit)? = null
+    var onAssistant: ((Message.Assistant) -> Unit)? = null
+    var onMessageShow: ((Message.MessageShow) -> Unit)? = null
+    var onMessageClear: ((Message.MessageClear) -> Unit)? = null
 
     var status: LinkStatus = LinkStatus.Disconnected
         private set
@@ -104,12 +107,19 @@ class HubSocket(
      * Send a command on the open socket. Call this on the same thread as [post].
      * Returns false when there is no socket, and the caller should revert.
      */
-    fun sendCommand(command: Message.Command): Boolean {
+    fun sendCommand(command: Message.Command): Boolean = send(command)
+
+    /** A frame-local gesture the hub should publish on the event stream. */
+    fun sendEvent(event: Message.Event): Boolean = send(event)
+
+    fun sendMessageAck(id: String): Boolean = send(Message.MessageAck(id))
+
+    private fun send(message: Message): Boolean {
         val current = socket ?: return false
         val envelope = Envelope(
             v = PROTOCOL_VERSION,
             seq = outbound.issue(),
-            message = command,
+            message = message,
         )
         return current.send(ProtocolJson.toJson(envelope).toString())
     }
@@ -195,6 +205,9 @@ class HubSocket(
                     is Message.Forecast -> onForecast?.invoke(message.reports)
                     is Message.Calendar -> onCalendar?.invoke(message.events)
                     is Message.Ack -> onAck?.invoke(message)
+                    is Message.Assistant -> onAssistant?.invoke(message)
+                    is Message.MessageShow -> onMessageShow?.invoke(message)
+                    is Message.MessageClear -> onMessageClear?.invoke(message)
                     is Message.Error -> if (
                         message.code == ErrorCode.VersionMismatch ||
                         message.code == ErrorCode.InconsistentVersion

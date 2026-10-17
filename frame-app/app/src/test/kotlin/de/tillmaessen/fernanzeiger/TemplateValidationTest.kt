@@ -22,6 +22,7 @@ class TemplateValidationTest {
         assertEquals(4, habitat.w)
         assertEquals(2, habitat.h)
         assertTrue(habitat.optionBool("wander", true))
+        assertEquals("auto", habitat.optionText("clock"))
         val homePage = family.page("home")!!
         assertTrue(homePage.widgets.any { it.kind == "light" })
         val weather = homePage.widgets.first { it.id == "wetter" }

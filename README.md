@@ -23,7 +23,20 @@ cd hub
 cargo run -p fernanzeiger-server
 ```
 
-The process listens on `0.0.0.0:8787` (`FERNANZEIGER_BIND` overrides it) and advertises `_fernanzeiger._tcp` on that port. `GET /health` returns JSON, including `frames` (connected panels) and `entities`. `GET /frame` is the panel WebSocket. `/api` and `/mcp` are not implemented yet.
+The process listens on `0.0.0.0:8787` (`FERNANZEIGER_BIND` overrides it) and advertises `_fernanzeiger._tcp` on that port. `GET /health` returns JSON, including `frames` (panels that have completed `hello`) and `entities`. `GET /frame` is the panel WebSocket.
+
+`FERNANZEIGER_API_TOKEN` turns on `/api/v1`. If it is unset, the routes are not mounted and the log says the API is disabled. `FERNANZEIGER_API_BIND` serves that API on its own address; otherwise it shares the hub port. Send `Authorization: Bearer <token>`.
+
+```bash
+curl -s -H "Authorization: Bearer $FERNANZEIGER_API_TOKEN" http://127.0.0.1:8787/api/v1/frames
+curl -s -H "Authorization: Bearer $FERNANZEIGER_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"preset":"freut_sich"}' http://127.0.0.1:8787/api/v1/assistant
+hub/scripts/fz frames
+hub/scripts/fz assistant freut_sich
+hub/scripts/fz msg "The doorbell rang" --prio normal
+```
+
+`GET /api/v1/events` is a server-sent stream of connect, disconnect, tap, and ack. MCP is not implemented yet. The plan is `docs/system-api-plan.md`.
 
 `FERNANZEIGER_HA_URL` is the Home Assistant base URL (`http://192.168.178.10:8123` or an already-websocket `ws://` URL). `FERNANZEIGER_HA_TOKEN` is a long-lived access token. If either is unset, the hub still runs and `hello` gets an empty snapshot.
 

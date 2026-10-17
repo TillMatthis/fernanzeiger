@@ -488,12 +488,23 @@ mod tests {
             .calendar_entity_ids()
             .contains(&"calendar.martina_arbeit".to_string()));
         let home = family.page("home").unwrap();
-        let clock = home
+        let habitat = home
             .widgets
             .iter()
-            .find(|widget| widget.id == "uhr")
+            .find(|widget| widget.id == "assistent")
             .unwrap();
-        assert_eq!((clock.col, clock.row, clock.w, clock.h), (0, 0, 4, 2));
+        assert_eq!(habitat.kind, "assistant");
+        assert_eq!(
+            (habitat.col, habitat.row, habitat.w, habitat.h),
+            (0, 0, 4, 2)
+        );
+        assert_eq!(
+            habitat
+                .options
+                .get("clock")
+                .and_then(serde_json::Value::as_str),
+            Some("auto")
+        );
         assert!(home.widgets.iter().any(|widget| widget.kind == "light"));
         let weather = home
             .widgets

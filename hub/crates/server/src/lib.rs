@@ -1,18 +1,19 @@
 //! HTTP entrypoint for the hub.
 //!
 //! `/frame` is the panel WebSocket. The process also advertises
-//! `_fernanzeiger._tcp` when it is started from `main`. `/api` and MCP are later.
+//! `_fernanzeiger._tcp` when it is started from `main`. `/api/v1` is mounted
+//! when `FERNANZEIGER_API_TOKEN` is set. MCP is later and will call the same checks.
 
 #![forbid(unsafe_code)]
 
+mod api;
 mod catalog;
 mod feeds;
+mod frames;
+mod inbox;
 mod layout;
 mod mdns;
 mod session;
-
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::State;
@@ -34,7 +35,10 @@ pub use mdns::advertise;
 pub struct AppState {
     catalog: catalog::Catalog,
     feeds: feeds::Feeds,
-    frames: Arc<AtomicUsize>,
+    directory: frames::FrameDirectory,
+    inbox: inbox::Inbox,
+    api_token: Option<String>,
+    api_on_hub: bool,
     ha: Option<fernanzeiger_ha::HaHandle>,
     layout: Config,
 }
@@ -42,13 +46,50 @@ pub struct AppState {
 impl AppState {
     /// Hub with an empty snapshot and `home_assistant_not_configured` acks.
     pub fn standalone() -> Self {
+        let directory = frames::FrameDirectory::new();
         Self {
             catalog: catalog::Catalog::new(),
             feeds: feeds::Feeds::new(),
-            frames: Arc::new(AtomicUsize::new(0)),
+            inbox: inbox::Inbox::new(directory.clone()),
+            directory,
+            api_token: None,
+            api_on_hub: false,
             ha: None,
             layout: layout::empty_layout(),
         }
+    }
+
+    /// Turn on `/api/v1`. `on_hub_port` mounts it beside `/frame`; otherwise the
+    /// caller serves [`api_router`] on its own listener.
+    pub fn enable_api(&mut self, token: impl Into<String>, on_hub_port: bool) {
+        let token = token.into();
+        if token.is_empty() {
+            self.api_token = None;
+            self.api_on_hub = false;
+            return;
+        }
+        self.api_token = Some(token);
+        self.api_on_hub = on_hub_port;
+    }
+
+    pub fn api_token(&self) -> Option<&str> {
+        self.api_token.as_deref()
+    }
+
+    pub(crate) fn directory(&self) -> frames::FrameDirectory {
+        self.directory.clone()
+    }
+
+    pub(crate) fn catalog(&self) -> catalog::Catalog {
+        self.catalog.clone()
+    }
+
+    pub(crate) fn inbox(&self) -> inbox::Inbox {
+        self.inbox.clone()
+    }
+
+    pub(crate) fn tick_messages(&self) {
+        self.inbox.tick();
     }
 
     /// Replace the template sent after each `hello`.
@@ -94,10 +135,18 @@ pub fn app() -> Router {
 }
 
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    let mut router = Router::new()
         .route("/health", get(health))
-        .route("/frame", get(frame_socket))
-        .with_state(state)
+        .route("/frame", get(frame_socket));
+    if state.api_on_hub {
+        router = router.merge(api::routes());
+    }
+    router.with_state(state)
+}
+
+/// API routes only. Used when `FERNANZEIGER_API_BIND` is its own address.
+pub fn api_router(state: AppState) -> Router {
+    api::routes().with_state(state)
 }
 
 /// Serve a standalone hub on an already-bound listener.
@@ -107,16 +156,25 @@ pub async fn serve_on(listener: TcpListener) -> std::io::Result<()> {
 
 /// Serve `state` on an already-bound listener.
 pub async fn serve_with(listener: TcpListener, state: AppState) -> std::io::Result<()> {
+    let ticking = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_millis(200));
+        loop {
+            interval.tick().await;
+            ticking.tick_messages();
+        }
+    });
     axum::serve(listener, router(state)).await
 }
 
 async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> impl IntoResponse {
-    let frames = Arc::clone(&state.frames);
+    let directory = state.directory.clone();
+    let inbox = state.inbox.clone();
     let catalog = state.catalog.clone();
     let ha = state.ha.clone();
     let layout = state.layout.clone();
     let feeds = state.feeds.clone();
-    ws.on_upgrade(move |socket| session::run(socket, frames, catalog, ha, layout, feeds))
+    ws.on_upgrade(move |socket| session::run(socket, directory, inbox, catalog, ha, layout, feeds))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {
@@ -125,7 +183,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "service": "fernanzeiger-hub",
         "protocol": PROTOCOL_VERSION,
         "entities": state.catalog.len(),
-        "frames": state.frames.load(Ordering::Relaxed),
+        "frames": state.directory.len(),
     }))
 }
 

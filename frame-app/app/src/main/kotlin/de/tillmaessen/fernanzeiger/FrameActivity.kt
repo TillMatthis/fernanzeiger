@@ -34,6 +34,8 @@ class FrameActivity : Activity() {
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
     private var assistant: AssistantView? = null
+    private var takeover: MessageTakeover? = null
+    private var takeoverId: String? = null
     private         val idle = Runnable {
         filters.idle(nav.template?.pages.orEmpty())
         if (nav.goIdle()) {
@@ -167,9 +169,13 @@ class FrameActivity : Activity() {
         eyes.visibility = View.GONE
         eyes.onOpenDebug = { openAssistantDebug() }
         assistant = eyes
+        val cover = MessageTakeover(this)
+        cover.visibility = View.GONE
+        takeover = cover
         val root = FrameLayout(this)
         root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(eyes, FrameLayout.LayoutParams(0, 0))
+        root.addView(cover, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeAssistant() }
         setContentView(root)
         TemplateCache.read(this)?.let { applyTemplate(it) }
@@ -204,6 +210,36 @@ class FrameActivity : Activity() {
             board.applyDelta(entities)
             climate.applyDelta(entities)
             show()
+        }
+        socket.onAssistant = { cue ->
+            assistant?.applyAssistant(cue.preset, cue.sequence, cue.look?.x?.toFloat(), cue.look?.y?.toFloat(), cue.clock?.wire)
+        }
+        socket.onMessageShow = { message ->
+            assistant?.showMessage(message)
+            if (message.surface == de.tillmaessen.fernanzeiger.proto.MessageSurface.Takeover) {
+                takeoverId = message.id
+                takeover?.title = message.title.orEmpty()
+                takeover?.text = message.text
+                takeover?.onAck = {
+                    hub?.sendMessageAck(message.id)
+                    hideTakeover(message.id)
+                    assistant?.clearMessage(message.id)
+                }
+                takeover?.visibility = View.VISIBLE
+                takeover?.invalidate()
+            }
+        }
+        socket.onMessageClear = { clear ->
+            assistant?.clearMessage(clear.id)
+            hideTakeover(clear.id)
+        }
+        assistant?.onMessageAck = { id ->
+            hub?.sendMessageAck(id)
+            assistant?.clearMessage(id)
+            hideTakeover(id)
+        }
+        assistant?.onTakeover = { message ->
+            takeoverId = message.id
         }
         socket.onAck = { ack ->
             board.onAck(ack.requestId, ack.ok)
@@ -348,6 +384,18 @@ class FrameActivity : Activity() {
             eyes.visibility = View.VISIBLE
         }
         eyes.setIdle(wander = widget.optionBool("wander", true))
+        eyes.tapWidgetId = widget.id
+        eyes.setTemplateClock(widget.optionText("clock"))
+        eyes.onShortTap = {
+            hub?.sendEvent(Message.Event(name = "tap", widgetId = eyes.tapWidgetId))
+        }
+    }
+
+    private fun hideTakeover(id: String) {
+        if (takeoverId == id) {
+            takeoverId = null
+            takeover?.visibility = View.GONE
+        }
     }
 
     private fun openAssistantDebug() {

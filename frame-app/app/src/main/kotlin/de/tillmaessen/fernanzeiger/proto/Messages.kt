@@ -31,6 +31,55 @@ enum class AlertLevel(val wire: String) {
     }
 }
 
+enum class MessagePriority(val wire: String) {
+    Info("info"),
+    Normal("normal"),
+    Important("important"),
+    Critical("critical"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): MessagePriority = entries.wire(value, "priority")
+    }
+}
+
+enum class MessageSurface(val wire: String) {
+    Badge("badge"),
+    Bubble("bubble"),
+    Takeover("takeover"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): MessageSurface = entries.wire(value, "surface")
+    }
+}
+
+enum class ClearReason(val wire: String) {
+    Ack("ack"),
+    Expired("expired"),
+    Deleted("deleted"),
+    Replaced("replaced"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): ClearReason = entries.wire(value, "reason")
+    }
+}
+
+enum class ClockMode(val wire: String) {
+    Auto("auto"),
+    Large("large"),
+    Small("small"),
+    Hidden("hidden"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): ClockMode = entries.wire(value, "clock")
+    }
+}
+
+data class Look(val x: Double, val y: Double)
+
 enum class NightMode(val wire: String) {
     Auto("auto"),
     On("on"),
@@ -180,6 +229,50 @@ sealed class Message {
         override val t: String = "theme"
     }
 
+    data class Assistant(
+        val preset: String? = null,
+        val sequence: String? = null,
+        val look: Look? = null,
+        val clock: ClockMode? = null,
+    ) : Message() {
+        override val t: String = "assistant"
+    }
+
+    data class MessageShow(
+        val id: String,
+        val text: String,
+        val title: String? = null,
+        val priority: MessagePriority,
+        val surface: MessageSurface,
+        val sender: String,
+        val showMs: Long? = null,
+        val unread: Int,
+        val eyes: String? = null,
+        val coalesced: Boolean = false,
+    ) : Message() {
+        override val t: String = "message_show"
+    }
+
+    data class MessageClear(
+        val id: String,
+        val reason: ClearReason,
+    ) : Message() {
+        override val t: String = "message_clear"
+    }
+
+    data class MessageAck(
+        val id: String,
+    ) : Message() {
+        override val t: String = "message_ack"
+    }
+
+    data class Event(
+        val name: String,
+        val widgetId: String,
+    ) : Message() {
+        override val t: String = "event"
+    }
+
     data class Error(
         val code: ErrorCode,
         val text: String,
@@ -203,6 +296,10 @@ private fun <E> List<E>.wire(value: String, label: String): E where E : Enum<E> 
             is EntityKind -> entry.wire
             is AlertLevel -> entry.wire
             is NightMode -> entry.wire
+            is ClockMode -> entry.wire
+            is MessagePriority -> entry.wire
+            is MessageSurface -> entry.wire
+            is ClearReason -> entry.wire
             is ErrorCode -> entry.wire
             else -> throw ProtocolException("not a wire enum")
         }

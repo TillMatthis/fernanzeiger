@@ -39,7 +39,8 @@
           "w": 4,
           "h": 2,
           "options": {
-            "wander": true
+            "wander": true,
+            "clock": "auto"
           }
         },
         {

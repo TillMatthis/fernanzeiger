@@ -3,8 +3,8 @@ use serde_json::Value;
 
 use crate::envelope::{Decoded, Envelope};
 use crate::messages::{
-    Ack, Alert, CalendarFeed, Command, Config, EntityState, ErrorBody, ErrorCode, Forecast, Hello,
-    Message, Theme, CALL_SERVICE,
+    Ack, Alert, Assistant, CalendarFeed, Command, Config, EntityState, ErrorBody, ErrorCode,
+    Forecast, Hello, Message, PanelEvent, Theme, CALL_SERVICE,
 };
 use crate::PROTOCOL_VERSION;
 
@@ -113,6 +113,9 @@ fn is_hub_to_frame(message_type: &str) -> bool {
             | "theme"
             | "forecast"
             | "calendar"
+            | "assistant"
+            | "message_show"
+            | "message_clear"
             | "error"
     )
 }
@@ -175,6 +178,11 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         "theme" => Message::Theme(parse(body)?),
         "forecast" => Message::Forecast(parse(body)?),
         "calendar" => Message::Calendar(parse(body)?),
+        "assistant" => Message::Assistant(parse(body)?),
+        "event" => Message::Event(parse(body)?),
+        "message_show" => Message::MessageShow(parse(body)?),
+        "message_clear" => Message::MessageClear(parse(body)?),
+        "message_ack" => Message::MessageAck(parse(body)?),
         "error" => Message::Error(parse(body)?),
         other => {
             return Err(Reason {
@@ -196,6 +204,8 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
     match message_type {
         "ack" => &["error"],
         "alert" => &["ttl_ms"],
+        "assistant" => &["preset", "sequence", "look", "clock"],
+        "message_show" => &["title", "show_ms", "eyes"],
         "config" => &["template"],
         "error" => &["peer_v"],
         _ => &[],
@@ -246,6 +256,11 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
         Message::Theme(theme) => validate_theme(theme),
         Message::Forecast(forecast) => validate_forecast(forecast),
         Message::Calendar(calendar) => validate_calendar(calendar),
+        Message::Assistant(assistant) => validate_assistant(assistant),
+        Message::Event(event) => validate_event(event),
+        Message::MessageShow(show) => validate_message_show(show),
+        Message::MessageClear(clear) => nonempty("id", &clear.id),
+        Message::MessageAck(ack) => nonempty("id", &ack.id),
         Message::Error(error) => nonempty("text", &error.text),
     }
 }
@@ -334,6 +349,62 @@ fn validate_calendar(calendar: &CalendarFeed) -> Result<(), Reason> {
         }
     }
     Ok(())
+}
+
+fn validate_assistant(assistant: &Assistant) -> Result<(), Reason> {
+    if let Some(preset) = &assistant.preset {
+        nonempty("preset", preset)?;
+    }
+    if let Some(sequence) = &assistant.sequence {
+        nonempty("sequence", sequence)?;
+    }
+    if let Some(look) = &assistant.look {
+        unit_coord("look.x", look.x)?;
+        unit_coord("look.y", look.y)?;
+    }
+    if assistant.preset.is_none()
+        && assistant.sequence.is_none()
+        && assistant.look.is_none()
+        && assistant.clock.is_none()
+    {
+        return Err(Reason::malformed(
+            "assistant needs preset, sequence, look, or clock",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_message_show(show: &crate::messages::MessageShow) -> Result<(), Reason> {
+    nonempty("id", &show.id)?;
+    nonempty("text", &show.text)?;
+    nonempty("sender", &show.sender)?;
+    if let Some(title) = &show.title {
+        nonempty("title", title)?;
+    }
+    if let Some(eyes) = &show.eyes {
+        nonempty("eyes", eyes)?;
+    }
+    Ok(())
+}
+
+fn validate_event(event: &PanelEvent) -> Result<(), Reason> {
+    if event.name != "tap" {
+        return Err(Reason::malformed(format!(
+            "unknown event name {}",
+            event.name
+        )));
+    }
+    nonempty("widget_id", &event.widget_id)
+}
+
+fn unit_coord(field: &str, value: f64) -> Result<(), Reason> {
+    if value.is_finite() && (0.0..=1.0).contains(&value) {
+        Ok(())
+    } else {
+        Err(Reason::malformed(format!(
+            "{field} must be between 0 and 1"
+        )))
+    }
 }
 
 fn validate_theme(theme: &Theme) -> Result<(), Reason> {

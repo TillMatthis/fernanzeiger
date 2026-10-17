@@ -1,0 +1,14 @@
+{
+  "t": "assistant",
+  "v": 1,
+  "seq": 4,
+  "body": {
+    "preset": "freut_sich",
+    "sequence": "bounce_happy",
+    "look": {
+      "x": 0.5,
+      "y": 0.25
+    },
+    "clock": "small"
+  }
+}

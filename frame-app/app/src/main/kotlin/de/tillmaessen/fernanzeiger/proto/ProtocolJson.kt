@@ -42,7 +42,7 @@ object ProtocolJson {
             throw ProtocolException("unsupported protocol version $version")
         }
         val type = root.requireText("t")
-        if (type == "hello" || type == "command") {
+        if (type == "hello" || type == "command" || type == "event" || type == "message_ack") {
             throw ProtocolException("wrong_direction")
         }
         return parse(raw)
@@ -74,6 +74,11 @@ object ProtocolJson {
             "theme" -> parseTheme(body)
             "forecast" -> parseForecast(body)
             "calendar" -> parseCalendar(body)
+            "assistant" -> parseAssistant(body)
+            "event" -> parseEvent(body)
+            "message_show" -> parseMessageShow(body)
+            "message_clear" -> parseMessageClear(body)
+            "message_ack" -> parseMessageAck(body)
             "error" -> parseError(body)
             else -> throw ProtocolException("unknown message type $type")
         }
@@ -186,6 +191,72 @@ object ProtocolJson {
         )
     }
 
+    private fun parseAssistant(body: JSONObject): Message.Assistant {
+        body.requireFields(setOf("preset", "sequence", "look", "clock"), emptySet())
+        body.denyNull("preset")
+        body.denyNull("sequence")
+        body.denyNull("look")
+        body.denyNull("clock")
+        val look = if (body.has("look")) {
+            val point = body.getJSONObject("look")
+            point.requireFields(setOf("x", "y"), setOf("x", "y"))
+            Look(x = point.requireUnit("x"), y = point.requireUnit("y"))
+        } else {
+            null
+        }
+        val preset = if (body.has("preset")) body.requireText("preset") else null
+        val sequence = if (body.has("sequence")) body.requireText("sequence") else null
+        val clock = if (body.has("clock")) ClockMode.fromWire(body.requireText("clock")) else null
+        if (preset == null && sequence == null && look == null && clock == null) {
+            throw ProtocolException("assistant needs preset, sequence, look, or clock")
+        }
+        return Message.Assistant(preset = preset, sequence = sequence, look = look, clock = clock)
+    }
+
+    private fun parseMessageShow(body: JSONObject): Message.MessageShow {
+        body.requireFields(
+            setOf("id", "text", "title", "priority", "surface", "sender", "show_ms", "unread", "eyes", "coalesced"),
+            setOf("id", "text", "priority", "surface", "sender", "unread"),
+        )
+        body.denyNull("title")
+        body.denyNull("show_ms")
+        body.denyNull("eyes")
+        return Message.MessageShow(
+            id = body.requireText("id"),
+            text = body.requireText("text"),
+            title = if (body.has("title")) body.requireText("title") else null,
+            priority = MessagePriority.fromWire(body.requireText("priority")),
+            surface = MessageSurface.fromWire(body.requireText("surface")),
+            sender = body.requireText("sender"),
+            showMs = if (body.has("show_ms")) body.requireLong("show_ms") else null,
+            unread = body.requireInt("unread"),
+            eyes = if (body.has("eyes")) body.requireText("eyes") else null,
+            coalesced = if (body.has("coalesced")) body.getBoolean("coalesced") else false,
+        )
+    }
+
+    private fun parseMessageClear(body: JSONObject): Message.MessageClear {
+        body.requireFields(setOf("id", "reason"), setOf("id", "reason"))
+        return Message.MessageClear(
+            id = body.requireText("id"),
+            reason = ClearReason.fromWire(body.requireText("reason")),
+        )
+    }
+
+    private fun parseMessageAck(body: JSONObject): Message.MessageAck {
+        body.requireFields(setOf("id"), setOf("id"))
+        return Message.MessageAck(id = body.requireText("id"))
+    }
+
+    private fun parseEvent(body: JSONObject): Message.Event {
+        body.requireFields(setOf("name", "widget_id"), setOf("name", "widget_id"))
+        val name = body.requireText("name")
+        if (name != "tap") {
+            throw ProtocolException("unknown event name $name")
+        }
+        return Message.Event(name = name, widgetId = body.requireText("widget_id"))
+    }
+
     private fun parseError(body: JSONObject): Message.Error {
         body.requireFields(setOf("code", "text", "peer_v"), setOf("code", "text"))
         body.denyNull("peer_v")
@@ -245,6 +316,35 @@ object ProtocolJson {
                 .put("background", message.background)
                 .put("foreground", message.foreground)
                 .put("accent", message.accent)
+            is Message.Assistant -> JSONObject().also { obj ->
+                message.preset?.let { obj.put("preset", it) }
+                message.sequence?.let { obj.put("sequence", it) }
+                message.look?.let { look ->
+                    obj.put("look", JSONObject().put("x", look.x).put("y", look.y))
+                }
+                message.clock?.let { obj.put("clock", it.wire) }
+            }
+            is Message.Event -> JSONObject()
+                .put("name", message.name)
+                .put("widget_id", message.widgetId)
+            is Message.MessageShow -> JSONObject()
+                .put("id", message.id)
+                .put("text", message.text)
+                .put("priority", message.priority.wire)
+                .put("surface", message.surface.wire)
+                .put("sender", message.sender)
+                .put("unread", message.unread)
+                .also { obj ->
+                    message.title?.let { obj.put("title", it) }
+                    message.showMs?.let { obj.put("show_ms", it) }
+                    message.eyes?.let { obj.put("eyes", it) }
+                    if (message.coalesced) obj.put("coalesced", true)
+                }
+            is Message.MessageClear -> JSONObject()
+                .put("id", message.id)
+                .put("reason", message.reason.wire)
+            is Message.MessageAck -> JSONObject()
+                .put("id", message.id)
             is Message.Error -> JSONObject()
                 .put("code", message.code.wire)
                 .put("text", message.text)
@@ -500,6 +600,18 @@ private fun JSONObject.requireColor(name: String): String {
         throw ProtocolException("$name must be a #rrggbb color")
     }
     return value
+}
+
+private fun JSONObject.requireUnit(name: String): Double {
+    val value = get(name)
+    val number = when (value) {
+        is Number -> value.toDouble()
+        else -> throw ProtocolException("$name must be a number")
+    }
+    if (!number.isFinite() || number < 0.0 || number > 1.0) {
+        throw ProtocolException("$name must be between 0 and 1")
+    }
+    return number
 }
 
 private fun requirePositive(name: String, value: Int) {
