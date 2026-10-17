@@ -113,6 +113,19 @@ object PanelHit {
         return kind == "light" || kind == "switch" || kind == "climate"
     }
 
+    /** Habitat tile. The template kind is still open; both names are accepted. */
+    fun opensAssistant(kind: String): Boolean = kind == "assistant" || kind == "habitat"
+
+    /**
+     * Empty strip above the rail icons, where the link dot sits.
+     * A long-press here opens the assistant bench when the page has no habitat tile.
+     */
+    fun assistantDebugStrip(x: Float, y: Float): Boolean {
+        return x >= 0f && x < PanelGrid.RAIL_W && y >= 0f && y < PanelGrid.RAIL_PAD_Y
+    }
+
+    const val ASSISTANT_DEBUG = "__assistant_debug"
+
     /** The whole climate tile opens the heating sheet, including the mode pill. */
     fun climateAction(widget: WidgetSpec, x: Float, y: Float): TileAction {
         if (widget.kind != "climate") {

@@ -54,6 +54,7 @@ class FrameView(context: Context) : View(context) {
     var onWeekFilter: ((String, String) -> Unit)? = null
     var onHeatDragStart: ((String) -> Unit)? = null
     var onHeatDragCancel: ((String) -> Unit)? = null
+    var onOpenAssistant: (() -> Unit)? = null
 
     var linkStatus: LinkStatus = LinkStatus.Disconnected
         set(value) {
@@ -204,8 +205,16 @@ class FrameView(context: Context) : View(context) {
         val key = tapKey
         tapKey = null
         releasePress()
+        if (key == PanelHit.ASSISTANT_DEBUG) {
+            onOpenAssistant?.invoke()
+            return true
+        }
         if (key != null && picture.overlayKey == null && picture.detailsKey == null && !picture.overview) {
             val widget = picture.template?.widget(key)?.second
+            if (widget != null && PanelHit.opensAssistant(widget.kind)) {
+                onOpenAssistant?.invoke()
+                return true
+            }
             if (widget != null && PanelHit.opensDetails(widget.kind)) {
                 onOpenDetails?.invoke(key)
                 return true
@@ -259,6 +268,10 @@ class FrameView(context: Context) : View(context) {
         sliderEntity = null
         railBackground = false
         skipClick = false
+        if (overlayDrawn == null && detailsDrawn == null && PanelHit.assistantDebugStrip(px, py)) {
+            tapKey = PanelHit.ASSISTANT_DEBUG
+            return
+        }
         val template = picture.template ?: return
         if (overlayDrawn != null && overlayTo > 0f) {
             onOverlayDown(template, px, py)
@@ -291,6 +304,10 @@ class FrameView(context: Context) : View(context) {
             val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
             if (!box.contains(px, py)) {
                 continue
+            }
+            if (PanelHit.opensAssistant(widget.kind)) {
+                tapKey = widgetKey(page.id, widget.id)
+                return
             }
             if (widget.kind == "climate") {
                 val action = PanelHit.climateAction(widget, px, py)

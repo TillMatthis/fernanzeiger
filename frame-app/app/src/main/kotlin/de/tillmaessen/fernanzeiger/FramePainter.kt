@@ -99,6 +99,7 @@ internal class FramePainter(view: View) {
                 "weather" -> feeds.weather(canvas, widget, box, feed, nowMs, alpha)
                 "calendar" -> feeds.calendar(canvas, page, widget, box, feed, nowMs, alpha)
                 "climate" -> feeds.climateTile(canvas, widget, box, feed.climates, alpha)
+                "assistant", "habitat" -> round(canvas, box, PanelGrid.RADIUS, PanelTheme.cream, alpha)
                 else -> drawPlaceholder(canvas, widget, box, alpha)
             }
         }

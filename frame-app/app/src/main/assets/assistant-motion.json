@@ -1,0 +1,821 @@
+{
+ "version": 1,
+ "units": {
+  "length": "dp (reference: 2x2 tile = 368dp)",
+  "pair": "fraction of tile inner bounds 0..1",
+  "angle": "deg",
+  "time": "ms"
+ },
+ "rig": {
+  "eye": {
+   "shape": "pill",
+   "w": 34,
+   "h": 95,
+   "radius": 1.0,
+   "rotation": 0,
+   "offsetX": 0,
+   "offsetY": 0,
+   "fill": 1.0,
+   "fillFrom": "bottom",
+   "fillCut": 0,
+   "outline": 0,
+   "outlineAuto": "max(6, 0.22*w) when fill<1",
+   "squashX": 1,
+   "squashY": 1,
+   "color": "#12151c"
+  },
+  "shapes": [
+   "pill",
+   "oval",
+   "circle",
+   "half",
+   "bowl",
+   "crescent",
+   "tri"
+  ],
+  "ratio": {
+   "default": 2.8,
+   "exaggerated": 3.2,
+   "exaggeratedFor": [
+    "ueberrascht",
+    "aufgeregt",
+    "alarm"
+   ]
+  },
+  "fillRounding": {
+   "withOutline": "min(0.3*innerW, 0.45*fillHeight)",
+   "solidCut": "0.22*w",
+   "method": "inset by r, clip half-plane shifted r, stroke 2r round join"
+  },
+  "pair": {
+   "pairX": 0.5,
+   "pairY": 0.56,
+   "spacing": 0.5,
+   "spacingUnit": "fraction of eye w",
+   "boundsInset": 16,
+   "peekOverflow": 0.6,
+   "wanderSpeed": 12,
+   "wanderSpeedUnit": "dp/s"
+  },
+  "sizes": {
+   "2x2": {
+    "w": 34,
+    "h": 95
+   },
+   "2x1": {
+    "w": 19,
+    "h": 53
+   },
+   "fullscreen": {
+    "w": 82,
+    "h": 230
+   }
+  },
+  "tileStates": {
+   "default": {
+    "label": "Standard",
+    "dayBg": "#f6efd3",
+    "dayEyes": "#12151c",
+    "nightBg": "#4a4538",
+    "nightEyes": "#12151c"
+   },
+   "sleep": {
+    "label": "Schläft",
+    "dayBg": "#a99e84",
+    "dayEyes": "#12151c",
+    "nightBg": "#2b2f38",
+    "nightEyes": "#12151c"
+   },
+   "notice": {
+    "label": "Hinweis / Nachricht",
+    "dayBg": "#ffb249",
+    "dayEyes": "#12151c",
+    "nightBg": "#7a5520",
+    "nightEyes": "#12151c"
+   },
+   "calendar": {
+    "label": "Termin-Erinnerung",
+    "dayBg": "#3f9c95",
+    "dayEyes": "#12151c",
+    "nightBg": "#2a6b66",
+    "nightEyes": "#12151c"
+   },
+   "critical": {
+    "label": "Kritisch",
+    "dayBg": "#b8322a",
+    "dayEyes": "#12151c",
+    "nightBg": "#b8322a",
+    "nightEyes": "#12151c"
+   },
+   "offline": {
+    "label": "Offline / Fehler",
+    "dayBg": "#2b2f38",
+    "dayEyes": "#a99e84",
+    "nightBg": "#1c2029",
+    "nightEyes": "#4a4538"
+   }
+  }
+ },
+ "presets": {
+  "wach_neutral": {
+   "left": {},
+   "right": {
+    "h": 89.2
+   }
+  },
+  "neugierig_verspielt": {
+   "left": {
+    "shape": "oval",
+    "w": 32.3,
+    "h": 90.1,
+    "rotation": 18
+   },
+   "right": {
+    "shape": "oval",
+    "w": 30.6,
+    "h": 85.0,
+    "rotation": 18,
+    "offsetY": 3.4
+   }
+  },
+  "aufwachen": {
+   "left": {
+    "fill": 0.8,
+    "outline": 7.5
+   },
+   "right": {
+    "fill": 0.8,
+    "outline": 7.5
+   }
+  },
+  "doest": {
+   "left": {
+    "fill": 0.6,
+    "w": 31.4,
+    "h": 88.4,
+    "outline": 6.9
+   },
+   "right": {
+    "fill": 0.6,
+    "w": 31.4,
+    "h": 88.4,
+    "outline": 6.9
+   }
+  },
+  "schlaefrig": {
+   "left": {
+    "fill": 0.35,
+    "w": 28.9,
+    "h": 80.8,
+    "offsetY": 6.8,
+    "outline": 6.4
+   },
+   "right": {
+    "fill": 0.35,
+    "w": 28.9,
+    "h": 80.8,
+    "offsetY": 6.8,
+    "outline": 6.4
+   },
+   "pair": {
+    "pairY": 0.66
+   }
+  },
+  "schlaeft": {
+   "left": {
+    "fill": 0.12,
+    "w": 28.9,
+    "h": 80.8,
+    "offsetY": 8.5,
+    "outline": 6.4
+   },
+   "right": {
+    "fill": 0.12,
+    "w": 28.9,
+    "h": 80.8,
+    "offsetY": 8.5,
+    "outline": 6.4
+   },
+   "companion": "z",
+   "pair": {
+    "pairY": 0.78
+   },
+   "tile": "sleep"
+  },
+  "freut_sich": {
+   "left": {
+    "shape": "crescent",
+    "w": 51.0,
+    "h": 37.4
+   },
+   "right": {
+    "shape": "crescent",
+    "w": 51.0,
+    "h": 37.4
+   }
+  },
+  "lacht": {
+   "left": {
+    "shape": "half",
+    "w": 52.7,
+    "h": 37.4
+   },
+   "right": {
+    "shape": "half",
+    "w": 52.7,
+    "h": 37.4
+   }
+  },
+  "traurig": {
+   "left": {
+    "fill": 0.82,
+    "fillCut": 22
+   },
+   "right": {
+    "fill": 0.82,
+    "fillCut": -22
+   }
+  },
+  "wuetend": {
+   "left": {
+    "fill": 0.82,
+    "fillCut": -22
+   },
+   "right": {
+    "fill": 0.82,
+    "fillCut": 22
+   }
+  },
+  "ueberrascht": {
+   "left": {
+    "w": 32.3,
+    "h": 103.7
+   },
+   "right": {
+    "w": 32.3,
+    "h": 103.7
+   }
+  },
+  "aufgeregt": {
+   "left": {
+    "w": 30.6,
+    "h": 97.8,
+    "rotation": -8,
+    "offsetY": -5.1
+   },
+   "right": {
+    "w": 30.6,
+    "h": 97.8,
+    "rotation": 8,
+    "offsetY": -5.1
+   }
+  },
+  "misstrauisch": {
+   "left": {
+    "w": 57.8,
+    "h": 17.0
+   },
+   "right": {
+    "w": 57.8,
+    "h": 17.0
+   }
+  },
+  "denkt_laedt": {
+   "left": {
+    "fill": 0.55,
+    "w": 27.2,
+    "h": 74.8,
+    "offsetY": 10.2,
+    "outline": 6
+   },
+   "right": {
+    "w": 34.0,
+    "h": 100.3,
+    "offsetY": -6.8,
+    "rotation": -6
+   },
+   "companion": "cloud"
+  },
+  "zwinkern": {
+   "left": {
+    "w": 51.0,
+    "h": 13.6,
+    "offsetY": 8.5
+   },
+   "right": {}
+  },
+  "zuhoeren": {
+   "left": {
+    "shape": "circle",
+    "w": 56.1,
+    "h": 56.1
+   },
+   "right": {
+    "shape": "circle",
+    "w": 56.1,
+    "h": 56.1
+   },
+   "companion": "listen"
+  },
+  "spricht": {
+   "left": {
+    "squashX": 1.08,
+    "squashY": 0.86
+   },
+   "right": {
+    "squashX": 1.08,
+    "squashY": 0.86
+   },
+   "companion": "speak"
+  },
+  "wartet_auf_antwort": {
+   "left": {
+    "fill": 0.5,
+    "fillFrom": "top",
+    "outline": 7.5
+   },
+   "right": {
+    "fill": 0.5,
+    "fillFrom": "top",
+    "outline": 7.5
+   },
+   "companion": "dots"
+  },
+  "besorgt_warnung": {
+   "left": {
+    "shape": "oval",
+    "w": 34.0,
+    "h": 91.8,
+    "fill": 0.85,
+    "fillCut": 14
+   },
+   "right": {
+    "shape": "oval",
+    "w": 34.0,
+    "h": 91.8,
+    "fill": 0.85,
+    "fillCut": -14
+   },
+   "companion": "warn"
+  },
+  "alarm": {
+   "left": {
+    "w": 30.6,
+    "h": 97.8,
+    "color": "#ffb249"
+   },
+   "right": {
+    "w": 30.6,
+    "h": 97.8,
+    "color": "#ffb249"
+   },
+   "tile": "critical"
+  },
+  "verlegen_fehler": {
+   "left": {
+    "shape": "tri",
+    "w": 45.9,
+    "h": 42.5,
+    "rotation": -10,
+    "offsetY": 5.1
+   },
+   "right": {
+    "shape": "tri",
+    "w": 45.9,
+    "h": 42.5,
+    "rotation": 10,
+    "offsetY": 5.1
+   }
+  },
+  "blick_links": {
+   "left": {
+    "offsetX": -13.6,
+    "rotation": -8
+   },
+   "right": {
+    "offsetX": -13.6,
+    "rotation": -8,
+    "h": 89.2
+   }
+  },
+  "blick_rechts": {
+   "left": {
+    "offsetX": 13.6,
+    "rotation": 8
+   },
+   "right": {
+    "offsetX": 13.6,
+    "rotation": 8,
+    "h": 89.2
+   }
+  },
+  "hat_nachricht": {
+   "left": {
+    "rotation": 6,
+    "offsetX": 5.1
+   },
+   "right": {
+    "rotation": 6,
+    "offsetX": 5.1,
+    "h": 89.2
+   },
+   "companion": "badge",
+   "tile": "notice"
+  }
+ },
+ "transitions": {
+  "default": {
+   "type": "spring",
+   "stiffness": 220,
+   "damping": 22
+  },
+  "params": {
+   "offsetX": {
+    "type": "spring",
+    "stiffness": 180,
+    "damping": 20
+   },
+   "offsetY": {
+    "type": "spring",
+    "stiffness": 180,
+    "damping": 20
+   },
+   "rotation": {
+    "type": "spring",
+    "stiffness": 160,
+    "damping": 18
+   },
+   "pairX": {
+    "type": "spring",
+    "stiffness": 60,
+    "damping": 14
+   },
+   "pairY": {
+    "type": "spring",
+    "stiffness": 60,
+    "damping": 14
+   },
+   "w": {
+    "type": "spring",
+    "stiffness": 260,
+    "damping": 24
+   },
+   "h": {
+    "type": "spring",
+    "stiffness": 260,
+    "damping": 24
+   },
+   "squashX": {
+    "type": "spring",
+    "stiffness": 400,
+    "damping": 16
+   },
+   "squashY": {
+    "type": "spring",
+    "stiffness": 400,
+    "damping": 16
+   },
+   "fill": {
+    "type": "tween",
+    "durationMs": 220,
+    "easing": "linear"
+   },
+   "fillCut": {
+    "type": "tween",
+    "durationMs": 200,
+    "easing": "cubic-bezier(0.2,0,0,1)"
+   },
+   "outline": {
+    "type": "tween",
+    "durationMs": 150,
+    "easing": "linear"
+   },
+   "color": {
+    "type": "tween",
+    "durationMs": 0,
+    "easing": "step"
+   },
+   "shape": {
+    "type": "swap",
+    "viaSquashY": 0.2,
+    "halfMs": 80
+   }
+  },
+  "presets": {
+   "schlaeft": {
+    "fill": {
+     "type": "tween",
+     "durationMs": 1200,
+     "easing": "linear"
+    },
+    "pairY": {
+     "type": "tween",
+     "durationMs": 1200,
+     "easing": "cubic-bezier(0.2,0,0,1)"
+    }
+   },
+   "aufwachen": {
+    "fill": {
+     "type": "tween",
+     "durationMs": 900,
+     "easing": "linear"
+    }
+   },
+   "ueberrascht": {
+    "h": {
+     "type": "spring",
+     "stiffness": 500,
+     "damping": 14
+    }
+   },
+   "aufgeregt": {
+    "h": {
+     "type": "spring",
+     "stiffness": 500,
+     "damping": 14
+    }
+   }
+  }
+ },
+ "idle": {
+  "blink": {
+   "intervalMinMs": 3000,
+   "intervalMaxMs": 7000,
+   "durationMs": 180,
+   "closeMs": 60,
+   "holdMs": 40,
+   "openMs": 80,
+   "doubleChance": 0.15,
+   "easing": "linear",
+   "method": "squashY->0.15 + fill->0 (fillFrom top)"
+  },
+  "saccade": {
+   "intervalMinMs": 1500,
+   "intervalMaxMs": 4000,
+   "amplitudeX": 10,
+   "amplitudeY": 5,
+   "rotationDeg": 6
+  },
+  "wander": {
+   "retargetMinMs": 4000,
+   "retargetMaxMs": 8000,
+   "pauseMinMs": 2000,
+   "pauseMaxMs": 5000
+  },
+  "breathNight": {
+   "squashY": [
+    1.0,
+    0.97
+   ],
+   "periodMs": 4000
+  },
+  "fps": {
+   "loops": 30,
+   "gestures": 60
+  }
+ },
+ "sequences": {
+  "blink": [
+   {
+    "t_ms": 0,
+    "params": {
+     "squashY": 1
+    }
+   },
+   {
+    "t_ms": 60,
+    "params": {
+     "squashY": 0.15
+    }
+   },
+   {
+    "t_ms": 100,
+    "params": {
+     "squashY": 0.15
+    }
+   },
+   {
+    "t_ms": 180,
+    "params": {
+     "squashY": 1
+    }
+   }
+  ],
+  "wake": [
+   {
+    "t_ms": 0,
+    "preset": "schlaeft"
+   },
+   {
+    "t_ms": 250,
+    "params": {
+     "fill": 0.35
+    }
+   },
+   {
+    "t_ms": 500,
+    "params": {
+     "fill": 0.65,
+     "pairY": 0.6
+    }
+   },
+   {
+    "t_ms": 750,
+    "params": {
+     "fill": 1,
+     "outline": 0,
+     "squashY": 1.08,
+     "squashX": 0.95
+    }
+   },
+   {
+    "t_ms": 900,
+    "preset": "wach_neutral"
+   }
+  ],
+  "look_around": [
+   {
+    "t_ms": 0,
+    "params": {
+     "offsetX": 0,
+     "rotation": 0
+    }
+   },
+   {
+    "t_ms": 300,
+    "params": {
+     "offsetX": -16,
+     "rotation": -8
+    }
+   },
+   {
+    "t_ms": 1100,
+    "params": {
+     "offsetX": -16,
+     "rotation": -8
+    }
+   },
+   {
+    "t_ms": 1400,
+    "params": {
+     "offsetX": 16,
+     "rotation": 8
+    }
+   },
+   {
+    "t_ms": 2200,
+    "params": {
+     "offsetX": 16,
+     "rotation": 8,
+     "offsetY": -6
+    }
+   },
+   {
+    "t_ms": 2500,
+    "params": {
+     "offsetX": 0,
+     "rotation": 0,
+     "offsetY": 0
+    }
+   }
+  ],
+  "think_loop": {
+   "loop": true,
+   "periodMs": 1200,
+   "keys": [
+    {
+     "t_ms": 0,
+     "left": {
+      "fill": 0.55
+     },
+     "right": {
+      "offsetY": -8
+     }
+    },
+    {
+     "t_ms": 600,
+     "left": {
+      "fill": 0.7
+     },
+     "right": {
+      "offsetY": 0
+     }
+    },
+    {
+     "t_ms": 1200,
+     "left": {
+      "fill": 0.55
+     },
+     "right": {
+      "offsetY": -8
+     }
+    }
+   ]
+  },
+  "alarm": {
+   "loop": true,
+   "periodMs": 400,
+   "maxMs": 10000,
+   "preset": "alarm",
+   "keys": [
+    {
+     "t_ms": 0,
+     "params": {
+      "squashX": 1,
+      "squashY": 1
+     }
+    },
+    {
+     "t_ms": 100,
+     "params": {
+      "squashX": 1.12,
+      "squashY": 0.88
+     }
+    },
+    {
+     "t_ms": 200,
+     "params": {
+      "squashX": 0.94,
+      "squashY": 1.1
+     }
+    },
+    {
+     "t_ms": 400,
+     "params": {
+      "squashX": 1,
+      "squashY": 1
+     }
+    }
+   ]
+  },
+  "bounce_happy": [
+   {
+    "t_ms": 0,
+    "preset": "lacht"
+   },
+   {
+    "t_ms": 0,
+    "params": {
+     "pairY": 0.62
+    }
+   },
+   {
+    "t_ms": 180,
+    "params": {
+     "pairY": 0.4
+    }
+   },
+   {
+    "t_ms": 360,
+    "params": {
+     "pairY": 0.62,
+     "squashX": 1.15,
+     "squashY": 0.85
+    }
+   },
+   {
+    "t_ms": 540,
+    "params": {
+     "pairY": 0.4,
+     "squashX": 1,
+     "squashY": 1
+    }
+   },
+   {
+    "t_ms": 720,
+    "params": {
+     "pairY": 0.62
+    }
+   }
+  ],
+  "speak_toward_bubble": [
+   {
+    "t_ms": 0,
+    "preset": "spricht"
+   },
+   {
+    "t_ms": 400,
+    "params": {
+     "pairX": 0.36,
+     "pairY": 0.62
+    }
+   }
+  ],
+  "peek_right": [
+   {
+    "t_ms": 0,
+    "params": {
+     "pairX": 1.0,
+     "rotation": 10
+    }
+   },
+   {
+    "t_ms": 2100,
+    "params": {
+     "pairX": 0.5,
+     "rotation": 0
+    }
+   }
+  ]
+ }
+}

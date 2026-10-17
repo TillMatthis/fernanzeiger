@@ -31,17 +31,15 @@
       "type": "grid",
       "widgets": [
         {
-          "id": "uhr",
-          "kind": "clock",
+          "id": "assistent",
+          "kind": "assistant",
           "entity_id": null,
           "col": 0,
           "row": 0,
           "w": 4,
           "h": 2,
           "options": {
-            "tint": "cream",
-            "show_date": true,
-            "show_week": true
+            "wander": true
           }
         },
         {

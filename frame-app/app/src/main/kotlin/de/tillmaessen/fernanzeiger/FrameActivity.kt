@@ -10,7 +10,10 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
+import de.tillmaessen.fernanzeiger.assistant.AssistantDebugActivity
+import de.tillmaessen.fernanzeiger.assistant.AssistantView
 import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.proto.Screen
 import de.tillmaessen.fernanzeiger.template.EntityRef
@@ -30,6 +33,7 @@ class FrameActivity : Activity() {
     private var hub: HubSocket? = null
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
+    private var assistant: AssistantView? = null
     private         val idle = Runnable {
         filters.idle(nav.template?.pages.orEmpty())
         if (nav.goIdle()) {
@@ -157,8 +161,17 @@ class FrameActivity : Activity() {
         }
         view.onConfigureHub = { showHubDialog() }
         view.onUserTouch = { noteTouch() }
+        view.onOpenAssistant = { openAssistantDebug() }
         frame = view
-        setContentView(view)
+        val eyes = AssistantView(this)
+        eyes.visibility = View.GONE
+        eyes.onOpenDebug = { openAssistantDebug() }
+        assistant = eyes
+        val root = FrameLayout(this)
+        root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(eyes, FrameLayout.LayoutParams(0, 0))
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeAssistant() }
+        setContentView(root)
         TemplateCache.read(this)?.let { applyTemplate(it) }
         openLink()
     }
@@ -297,6 +310,48 @@ class FrameActivity : Activity() {
                 calendars = template?.calendars.orEmpty(),
             ),
         )
+        placeAssistant()
+    }
+
+    private fun placeAssistant() {
+        val eyes = assistant ?: return
+        val view = frame ?: return
+        val template = nav.template
+        val page = if (nav.overview || nav.overlayKey != null || nav.detailsKey != null) {
+            null
+        } else {
+            template?.page(nav.pageId)
+        }
+        val widget = page?.widgets?.firstOrNull { PanelHit.opensAssistant(it.kind) }
+        if (widget == null || view.width == 0 || view.height == 0) {
+            if (eyes.visibility != View.GONE) {
+                eyes.visibility = View.GONE
+            }
+            return
+        }
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        val space = PanelSpace.of(view.width, view.height)
+        val width = (box.width * space.scale).toInt().coerceAtLeast(1)
+        val height = (box.height * space.scale).toInt().coerceAtLeast(1)
+        val left = (space.dx + box.left * space.scale).toInt()
+        val top = (space.dy + box.top * space.scale).toInt()
+        val params = eyes.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(width, height)
+        if (params.width != width || params.height != height || params.leftMargin != left || params.topMargin != top) {
+            params.width = width
+            params.height = height
+            params.leftMargin = left
+            params.topMargin = top
+            eyes.layoutParams = params
+        }
+        if (eyes.visibility != View.VISIBLE) {
+            eyes.visibility = View.VISIBLE
+        }
+        eyes.setIdle(wander = widget.optionBool("wander", true))
+    }
+
+    private fun openAssistantDebug() {
+        startActivity(android.content.Intent(this, AssistantDebugActivity::class.java))
     }
 
     override fun onDestroy() {

@@ -15,11 +15,13 @@ class TemplateValidationTest {
         assertEquals(5, family.pages.size)
         assertTrue(family.pages.any { it.hidden && it.id == "diagnose" })
         assertEquals(60, family.idle.timeoutS)
-        val clock = family.page("home")!!.widgets.first { it.id == "uhr" }
-        assertEquals(0, clock.col)
-        assertEquals(0, clock.row)
-        assertEquals(4, clock.w)
-        assertEquals(2, clock.h)
+        val habitat = family.page("home")!!.widgets.first { it.id == "assistent" }
+        assertEquals("assistant", habitat.kind)
+        assertEquals(0, habitat.col)
+        assertEquals(0, habitat.row)
+        assertEquals(4, habitat.w)
+        assertEquals(2, habitat.h)
+        assertTrue(habitat.optionBool("wander", true))
         val homePage = family.page("home")!!
         assertTrue(homePage.widgets.any { it.kind == "light" })
         val weather = homePage.widgets.first { it.id == "wetter" }
