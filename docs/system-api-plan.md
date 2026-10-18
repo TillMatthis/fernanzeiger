@@ -1,6 +1,6 @@
 # System API
 
-The hub is the interface to the whole Fernanzeiger system: frames, templates, tiles, messages, and the assistant. Home Assistant, a bot, and a later MCP server all call the same checks. Phase 1 is the HTTP surface below. The message queue, MCP, replies, and sound are specified here and not built yet.
+The hub is the interface to the whole Fernanzeiger system: frames, templates, tiles, messages, and the assistant. Home Assistant, a bot, and the MCP server all call the same functions. Phase 1 is the HTTP surface below, phase 2 added the message queue, and phase 3 added MCP. Replies and sound are specified here and not built yet.
 
 The frame still dials the hub. Nothing in this API opens a socket to a panel. A call that names a frame is delivered on the session that frame already opened.
 
@@ -10,7 +10,7 @@ Phase 1 uses one bearer token, `FERNANZEIGER_API_TOKEN`. Unset or empty means th
 
 Later phases issue one token per client. That identity is what rate limits, quiet hours, and the audit log key on. The phase 1 token is a single shared secret, not a per-bot identity.
 
-`FERNANZEIGER_API_BIND` listens on its own address. Unset means the API shares the hub port (`FERNANZEIGER_BIND`, default `0.0.0.0:8787`).
+`FERNANZEIGER_API_BIND` listens on its own address. Unset means the API shares the hub port (`FERNANZEIGER_BIND`, default `0.0.0.0:8787`). `/mcp` is mounted with the API, so it follows the same token and the same address.
 
 ## Phase 1 (this tree)
 
@@ -83,7 +83,23 @@ Phase 2 also adds the frame controls the API does not have yet: active page, bri
 
 ## Phase 3 — MCP
 
-An MCP server in the hub process. Each tool is one API call: `frames`, `state`, `assistant`, and, once phase 2 exists, enqueue message, ack, template, and service. Tools do not grow a second code path. Transport is still open (stdio for a local agent, or streamable HTTP on the API port).
+Built. An MCP server in the hub process at `/mcp`, using the official Rust SDK (`rmcp`). It is Streamable HTTP, stateless: no sessions, and every request gets a plain JSON reply. It is mounted with the API, so `FERNANZEIGER_API_TOKEN` unset means no `/mcp` (`404`), and a missing or wrong bearer token is `401`. There is no stdio transport. Frames and messages live in the running hub, and a second process could not reach them.
+
+Each tool runs the function behind its `/api/v1` route and returns that route's JSON body as `structuredContent`. A status that is not a success becomes `isError`, so a bot reads the same `error` codes over both. Input that does not fit a tool's schema (an unknown field, a wrong type) also comes back as a tool error, with the field named.
+
+| Tool | Route |
+| --- | --- |
+| `list_frames` | `GET /api/v1/frames` |
+| `get_state` | `GET /api/v1/state` |
+| `set_assistant` | `POST /api/v1/assistant` |
+| `send_message` | `POST /api/v1/messages` (sender defaults to `mcp`) |
+| `list_messages` | `GET /api/v1/messages` |
+| `delete_message` | `DELETE /api/v1/messages/:id` |
+| `wait_for_events` | `GET /api/v1/events`, as a poll: up to 30 s, up to 100 events, nothing is replayed between calls |
+
+`ack`, template, and service calls come with their routes. A tool without a route would be a second code path.
+
+`Host` check: `FERNANZEIGER_MCP_ALLOWED_HOSTS` is a comma-separated list of accepted `Host` values. Unset, any host passes, because the bearer token is the gate. A request that carries an `Origin` header, which a page in a browser does, is always refused.
 
 ## Phase 4 — replies
 
@@ -108,5 +124,5 @@ No samples, mixer, or TTS engine are chosen yet.
 - Panel dimmer drags emit a tap per `command`. The stream may need a coalesce before it is useful to Home Assistant.
 - `GET /api/v1/frames` does not yet report the active page, brightness, or night mode.
 - An assistant cue for a frame that is offline is dropped. Phase 2 can queue it.
-- MCP transport, and whether Home Assistant should subscribe to `/api/v1/events` or poll.
+- Whether Home Assistant should subscribe to `/api/v1/events` or poll.
 - Which frames have a speaker, and which TTS voice speaks announcements.

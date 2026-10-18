@@ -2,7 +2,7 @@
 //!
 //! `/frame` is the panel WebSocket. The process also advertises
 //! `_fernanzeiger._tcp` when it is started from `main`. `/api/v1` is mounted
-//! when `FERNANZEIGER_API_TOKEN` is set. MCP is later and will call the same checks.
+//! when `FERNANZEIGER_API_TOKEN` is set. `/mcp` is mounted with it and calls the same functions.
 
 #![forbid(unsafe_code)]
 
@@ -12,6 +12,7 @@ mod feeds;
 mod frames;
 mod inbox;
 mod layout;
+mod mcp;
 mod mdns;
 mod session;
 
@@ -39,6 +40,7 @@ pub struct AppState {
     inbox: inbox::Inbox,
     api_token: Option<String>,
     api_on_hub: bool,
+    mcp_hosts: Vec<String>,
     ha: Option<fernanzeiger_ha::HaHandle>,
     layout: Config,
 }
@@ -54,6 +56,7 @@ impl AppState {
             directory,
             api_token: None,
             api_on_hub: false,
+            mcp_hosts: Vec::new(),
             ha: None,
             layout: layout::empty_layout(),
         }
@@ -74,6 +77,16 @@ impl AppState {
 
     pub fn api_token(&self) -> Option<&str> {
         self.api_token.as_deref()
+    }
+
+    /// `Host` values `/mcp` accepts, such as `hub.local:8787`. Empty (the
+    /// default) accepts any host, because the bearer token is the gate.
+    pub fn set_mcp_allowed_hosts(&mut self, hosts: impl IntoIterator<Item = impl Into<String>>) {
+        self.mcp_hosts = hosts.into_iter().map(Into::into).collect();
+    }
+
+    pub(crate) fn mcp_allowed_hosts(&self) -> &[String] {
+        &self.mcp_hosts
     }
 
     pub(crate) fn directory(&self) -> frames::FrameDirectory {
@@ -139,14 +152,14 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/frame", get(frame_socket));
     if state.api_on_hub {
-        router = router.merge(api::routes());
+        router = router.merge(api::routes(&state));
     }
     router.with_state(state)
 }
 
 /// API routes only. Used when `FERNANZEIGER_API_BIND` is its own address.
 pub fn api_router(state: AppState) -> Router {
-    api::routes().with_state(state)
+    api::routes(&state).with_state(state)
 }
 
 /// Serve a standalone hub on an already-bound listener.

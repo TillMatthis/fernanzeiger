@@ -75,6 +75,15 @@ async fn main() {
         }
     };
     state.set_layout(read_layout());
+    if let Ok(hosts) = env::var("FERNANZEIGER_MCP_ALLOWED_HOSTS") {
+        state.set_mcp_allowed_hosts(
+            hosts
+                .split(',')
+                .map(str::trim)
+                .filter(|host| !host.is_empty())
+                .map(str::to_string),
+        );
+    }
     match env::var("FERNANZEIGER_API_TOKEN") {
         Ok(token) if !token.is_empty() => {
             let separate = env::var("FERNANZEIGER_API_BIND")
@@ -85,7 +94,7 @@ async fn main() {
                     Ok(api_listener) => {
                         state.enable_api(token, false);
                         let api_state = state.clone();
-                        eprintln!("fernanzeiger API listening on {api_bind}");
+                        eprintln!("fernanzeiger API and MCP (/mcp) listening on {api_bind}");
                         tokio::spawn(async move {
                             if let Err(err) = axum::serve(api_listener, api_router(api_state)).await
                             {
@@ -99,10 +108,10 @@ async fn main() {
                 }
             } else {
                 state.enable_api(token, true);
-                eprintln!("fernanzeiger API on the hub port");
+                eprintln!("fernanzeiger API and MCP (/mcp) on the hub port");
             }
         }
-        _ => eprintln!("FERNANZEIGER_API_TOKEN is unset; HTTP API disabled"),
+        _ => eprintln!("FERNANZEIGER_API_TOKEN is unset; HTTP API and MCP disabled"),
     }
     let _advertisement = match advertise(port) {
         Ok(advertisement) => {

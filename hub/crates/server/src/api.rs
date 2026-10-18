@@ -35,7 +35,7 @@ pub(crate) struct ApiOutcome {
 }
 
 impl ApiOutcome {
-    fn ok(body: Value) -> Self {
+    pub(crate) fn ok(body: Value) -> Self {
         Self {
             status: StatusCode::OK,
             body,
@@ -60,7 +60,7 @@ impl IntoResponse for ApiOutcome {
     }
 }
 
-pub(crate) fn routes() -> Router<AppState> {
+pub(crate) fn routes(state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/api/v1/frames", get(frames))
         .route("/api/v1/state", get(entity_state_route))
@@ -71,6 +71,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/v1/messages/:id", delete(delete_message_route))
         .route("/api/v1/events", get(events))
+        .merge(crate::mcp::routes(state))
 }
 
 /// `None` when the request may go on. Otherwise the response to send: `404`

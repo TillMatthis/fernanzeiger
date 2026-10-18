@@ -1,6 +1,6 @@
 //! In-memory entity model shared by the HTTP API and MCP.
 //!
-//! Request checks for the external API live in [`system`] so a later MCP server
+//! Request checks for the external API live in [`system`] so the MCP server
 //! calls the same functions as the HTTP routes.
 
 #![forbid(unsafe_code)]

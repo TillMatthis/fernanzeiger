@@ -8,6 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Added
 
+- MCP server on `/mcp` (Streamable HTTP, no sessions, official `rmcp` SDK), on the API address and behind the same bearer token. Tools: `list_frames`, `get_state`, `set_assistant`, `send_message`, `list_messages`, `delete_message`, `wait_for_events`. Each runs the same function as its `/api/v1` route and returns the same JSON. `FERNANZEIGER_MCP_ALLOWED_HOSTS` limits the accepted `Host` values; requests with an `Origin` header are refused.
 - Message queue. `POST /api/v1/messages` accepts text, priority, TTL, sender, frame, and a dedupe key. The hub shows one bubble or takeover per frame, keeps info as a badge, and lets critical through quiet hours. The frame draws the bubble and the takeover and taps back `message_ack`. `fz msg` sends one.
 - Phase 1 HTTP API on `/api/v1` when `FERNANZEIGER_API_TOKEN` is set: connected frames, the entity snapshot, an assistant cue (`preset`, `sequence`, `look`, `clock`), and a server-sent event stream. `hub/scripts/fz` calls it. The plan for the rest of the system API, the message queue, and sound is `docs/system-api-plan.md`.
 - Protocol `assistant` (hub → frame) and `event` (frame → hub, a tap). The habitat tile applies the cue. A short tap on that tile plays `bounce_happy`; five taps in ten seconds play `wuetend`, then return to `wach_neutral`. The tap is published on the event stream. Long-press still opens the bench.

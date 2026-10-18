@@ -1,4 +1,4 @@
-//! Shared checks for the HTTP API and the later MCP tools.
+//! Shared checks for the HTTP API and the MCP tools.
 
 use serde_json::Value;
 

@@ -1,0 +1,5 @@
+# `cargo update` and new dependencies pick versions that build on the
+# `rust-version` in Cargo.toml. Without this, a fresh resolve takes the newest
+# release even when it needs a newer compiler than the minimum.
+[resolver]
+incompatible-rust-versions = "fallback"
