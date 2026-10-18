@@ -1,7 +1,7 @@
 # Hub image. Build context is the repository root.
 #   docker build -f deploy/Dockerfile .
 
-FROM rust:1.83.0-bookworm AS build
+FROM rust:1.88.0-bookworm AS build
 WORKDIR /src
 COPY hub/ ./
 RUN cargo build --locked --release -p fernanzeiger-server
