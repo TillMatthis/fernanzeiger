@@ -29,8 +29,13 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- The hub needs Rust 1.88 or newer (it was 1.83). The Docker build image and the CI hub job use 1.88.0.
 - Frame UI text uses bundled Libre Franklin (static 400, 600, and 700) instead of the system sans. Body and secondary text are 400, names and units are 600, and labels, buttons, and the rail are 700. 1×1 tile labels are 13 px with 0.06 em tracking. Gravitas One and Source Code Pro are unchanged.
 - `config` no longer carries a `tiles` list. The old layout file is not read.
 - `command` is forwarded to Home Assistant instead of being acked `not_implemented`.
 - The frame no longer dials a fixed `10.0.0.1` address.
 - Android application id and namespace are `de.tillmaessen.fernanzeiger`.
+
+### Fixed
+
+- `DELETE /api/v1/messages/<id>` now matches. The route used the axum 0.8 capture syntax on axum 0.7, so no real id ever reached the handler.

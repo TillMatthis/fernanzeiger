@@ -62,10 +62,9 @@ pub fn normalize_ha_url(raw: &str) -> Option<String> {
     }
     let (scheme, rest) = if let Some(rest) = raw.strip_prefix("https://") {
         ("wss", rest)
-    } else if let Some(rest) = raw.strip_prefix("http://") {
-        ("ws", rest)
     } else {
-        return None;
+        let rest = raw.strip_prefix("http://")?;
+        ("ws", rest)
     };
     if rest.is_empty() || rest.starts_with('/') {
         return None;

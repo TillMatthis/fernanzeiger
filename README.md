@@ -16,7 +16,7 @@ The frame dials the hub. The hub does not connect to the panel. There is no logi
 
 ## Hub
 
-Requires Rust 1.83 or newer. `hyper-util` is pinned to 0.1.20 because 0.1.21 needs Rust 1.85.
+Requires Rust 1.88 or newer. `hyper-util` stays pinned to 0.1.20 so `Cargo.lock` does not move. The Rust version no longer needs the pin.
 
 ```bash
 cd hub

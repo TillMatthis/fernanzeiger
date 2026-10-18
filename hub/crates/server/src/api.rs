@@ -1,4 +1,8 @@
-//! Phase 1 HTTP API. MCP will call [`parse_assistant_request`] and the directory.
+//! HTTP API on `/api/v1`.
+//!
+//! Each call is a function from the hub state and a JSON value to an
+//! [`ApiOutcome`]. The routes below wrap those functions, and the MCP tools
+//! call them too, so a route and a tool cannot drift apart.
 
 use std::convert::Infallible;
 
@@ -20,27 +24,68 @@ use tokio::sync::broadcast;
 use crate::frames::AssistDelivery;
 use crate::AppState;
 
+/// Sender recorded for a message that names none, per entry point.
+pub(crate) const HTTP_SENDER: &str = "api";
+
+/// Status and JSON body of one API call. HTTP sends it unchanged. MCP reports
+/// a status that is not a success as `isError`.
+pub(crate) struct ApiOutcome {
+    pub(crate) status: StatusCode,
+    pub(crate) body: Value,
+}
+
+impl ApiOutcome {
+    fn ok(body: Value) -> Self {
+        Self {
+            status: StatusCode::OK,
+            body,
+        }
+    }
+
+    fn fail(status: StatusCode, body: Value) -> Self {
+        Self { status, body }
+    }
+
+    fn malformed(text: impl Into<String>) -> Self {
+        Self::fail(
+            StatusCode::BAD_REQUEST,
+            json!({"ok": false, "error": "malformed", "text": text.into()}),
+        )
+    }
+}
+
+impl IntoResponse for ApiOutcome {
+    fn into_response(self) -> Response {
+        (self.status, Json(self.body)).into_response()
+    }
+}
+
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/frames", get(frames))
-        .route("/api/v1/state", get(entity_state))
+        .route("/api/v1/state", get(entity_state_route))
         .route("/api/v1/assistant", post(assistant))
-        .route("/api/v1/messages", get(list_messages).post(post_message))
-        .route("/api/v1/messages/{id}", delete(delete_message))
+        .route(
+            "/api/v1/messages",
+            get(list_messages_route).post(post_message),
+        )
+        .route("/api/v1/messages/:id", delete(delete_message_route))
         .route("/api/v1/events", get(events))
 }
 
-fn authorize(state: &AppState, headers: &HeaderMap) -> Result<(), Response> {
+/// `None` when the request may go on. Otherwise the response to send: `404`
+/// while the API is off, `401` for a missing or wrong bearer token.
+pub(crate) fn auth_failure(state: &AppState, headers: &HeaderMap) -> Option<Response> {
     let Some(expected) = state.api_token() else {
-        return Err(StatusCode::NOT_FOUND.into_response());
+        return Some(StatusCode::NOT_FOUND.into_response());
     };
     let header = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     if bearer_matches(expected, header) {
-        Ok(())
+        None
     } else {
-        Err(unauthorized())
+        Some(unauthorized())
     }
 }
 
@@ -53,12 +98,18 @@ fn unauthorized() -> Response {
         .into_response()
 }
 
-async fn frames(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&state, &headers) {
-        return response;
-    }
+/// The request body as JSON, or the `400` to send back.
+fn json_body(
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Result<Value, ApiOutcome> {
+    body.map(|Json(value)| value)
+        .map_err(|_| ApiOutcome::malformed("body must be JSON"))
+}
+
+/// Connected frames.
+pub(crate) fn list_frames(state: &AppState) -> ApiOutcome {
     let frames = state.directory().list();
-    Json(json!({
+    ApiOutcome::ok(json!({
         "frames": frames.into_iter().map(|frame| json!({
             "id": frame.id,
             "connected": true,
@@ -68,18 +119,112 @@ async fn frames(State(state): State<AppState>, headers: HeaderMap) -> Response {
             "connected_at_ms": frame.connected_at_ms,
         })).collect::<Vec<_>>()
     }))
-    .into_response()
 }
 
-async fn entity_state(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&state, &headers) {
-        return response;
-    }
+/// The entity snapshot.
+pub(crate) fn entity_state(state: &AppState) -> ApiOutcome {
     let (_generation, snapshot) = state.catalog().snapshot_parts();
-    Json(json!({
+    ApiOutcome::ok(json!({
         "entities": snapshot.entities,
     }))
-    .into_response()
+}
+
+/// An assistant cue for one frame or all of them.
+pub(crate) fn set_assistant(state: &AppState, value: &Value) -> ApiOutcome {
+    let request = match parse_assistant_request(value) {
+        Ok(request) => request,
+        Err(text) => return ApiOutcome::malformed(text),
+    };
+    match state
+        .directory()
+        .send_assistant(&request.target, to_wire(&request))
+    {
+        // Only a named frame can be missing. `all` with nobody connected is a
+        // `Sent` with empty lists.
+        AssistDelivery::Missing => {
+            let frame = match request.target {
+                FrameTarget::One(id) => Some(id),
+                FrameTarget::All => None,
+            };
+            ApiOutcome::fail(
+                StatusCode::NOT_FOUND,
+                json!({"ok": false, "error": "frame_not_connected", "frame": frame}),
+            )
+        }
+        AssistDelivery::Sent { delivered, failed } if failed.is_empty() => {
+            ApiOutcome::ok(json!({"ok": true, "delivered": delivered, "failed": failed}))
+        }
+        AssistDelivery::Sent { delivered, failed } => ApiOutcome::fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({
+                "ok": false,
+                "error": "frame_busy",
+                "delivered": delivered,
+                "failed": failed,
+            }),
+        ),
+    }
+}
+
+/// Enqueue a message. `default_sender` names the entry point when the body has
+/// no `sender`.
+pub(crate) fn send_message(state: &AppState, value: &Value, default_sender: &str) -> ApiOutcome {
+    let message = match parse_message(value, default_sender) {
+        Ok(message) => message,
+        Err(text) => return ApiOutcome::malformed(text),
+    };
+    match state.inbox().post(message) {
+        Ok(result) => ApiOutcome::ok(json!({
+            "ok": true,
+            "id": result.id,
+            "replaced": result.replaced,
+        })),
+        Err(QueueError::RateLimited) => ApiOutcome::fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"ok": false, "error": "rate_limited"}),
+        ),
+        Err(QueueError::Full) => ApiOutcome::fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({"ok": false, "error": "queue_full"}),
+        ),
+        Err(QueueError::EmptyText) => ApiOutcome::malformed("text is empty"),
+        Err(QueueError::TitleTooLong) => ApiOutcome::malformed("title is too long"),
+    }
+}
+
+/// Active and finished messages.
+pub(crate) fn list_messages(state: &AppState) -> ApiOutcome {
+    let (active, history) = state.inbox().list();
+    ApiOutcome::ok(json!({
+        "messages": active.into_iter().map(listed_json).collect::<Vec<_>>(),
+        "history": history.into_iter().map(listed_json).collect::<Vec<_>>(),
+    }))
+}
+
+/// Remove a message that has not finished yet.
+pub(crate) fn delete_message(state: &AppState, id: &str) -> ApiOutcome {
+    if state.inbox().delete(id) {
+        ApiOutcome::ok(json!({"ok": true, "id": id}))
+    } else {
+        ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "id": id}),
+        )
+    }
+}
+
+async fn frames(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    list_frames(&state).into_response()
+}
+
+async fn entity_state_route(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    entity_state(&state).into_response()
 }
 
 async fn assistant(
@@ -87,67 +232,19 @@ async fn assistant(
     headers: HeaderMap,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    if let Err(response) = authorize(&state, &headers) {
+    if let Some(response) = auth_failure(&state, &headers) {
         return response;
     }
-    let Json(value) = match body {
-        Ok(value) => value,
-        Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"ok": false, "error": "malformed", "text": "body must be JSON"})),
-            )
-                .into_response();
-        }
-    };
-    let request = match parse_assistant_request(&value) {
-        Ok(request) => request,
-        Err(text) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"ok": false, "error": "malformed", "text": text})),
-            )
-                .into_response();
-        }
-    };
-    match state
-        .directory()
-        .send_assistant(&request.target, to_wire(&request))
-    {
-        AssistDelivery::Missing => {
-            let FrameTarget::One(id) = request.target else {
-                return StatusCode::NOT_FOUND.into_response();
-            };
-            (
-                StatusCode::NOT_FOUND,
-                Json(json!({"ok": false, "error": "frame_not_connected", "frame": id})),
-            )
-                .into_response()
-        }
-        AssistDelivery::Sent { delivered, failed } => {
-            if failed.is_empty() {
-                Json(json!({"ok": true, "delivered": delivered, "failed": failed})).into_response()
-            } else {
-                (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(json!({
-                        "ok": false,
-                        "error": "frame_busy",
-                        "delivered": delivered,
-                        "failed": failed,
-                    })),
-                )
-                    .into_response()
-            }
-        }
+    match json_body(body) {
+        Ok(value) => set_assistant(&state, &value).into_response(),
+        Err(outcome) => outcome.into_response(),
     }
 }
 
-async fn events(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>>, Response> {
-    authorize(&state, &headers)?;
+async fn events(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
     let rx = state.directory().subscribe();
     let stream = unfold(rx, |mut rx| async move {
         loop {
@@ -157,26 +254,23 @@ async fn events(
                         Ok(event) => event,
                         Err(_) => Event::default().comment("unreadable"),
                     };
-                    return Some((Ok(sse), rx));
+                    return Some((Ok::<_, Infallible>(sse), rx));
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return None,
             }
         }
     });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
-async fn list_messages(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(response) = authorize(&state, &headers) {
+async fn list_messages_route(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
         return response;
     }
-    let (active, history) = state.inbox().list();
-    Json(json!({
-        "messages": active.into_iter().map(listed_json).collect::<Vec<_>>(),
-        "history": history.into_iter().map(listed_json).collect::<Vec<_>>(),
-    }))
-    .into_response()
+    list_messages(&state).into_response()
 }
 
 async fn post_message(
@@ -184,79 +278,27 @@ async fn post_message(
     headers: HeaderMap,
     body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    if let Err(response) = authorize(&state, &headers) {
+    if let Some(response) = auth_failure(&state, &headers) {
         return response;
     }
-    let Json(value) = match body {
-        Ok(value) => value,
-        Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"ok": false, "error": "malformed", "text": "body must be JSON"})),
-            )
-                .into_response();
-        }
-    };
-    let message = match parse_message(&value) {
-        Ok(message) => message,
-        Err(text) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({"ok": false, "error": "malformed", "text": text})),
-            )
-                .into_response();
-        }
-    };
-    match state.inbox().post(message) {
-        Ok(result) => Json(json!({
-            "ok": true,
-            "id": result.id,
-            "replaced": result.replaced,
-        }))
-        .into_response(),
-        Err(QueueError::RateLimited) => (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({"ok": false, "error": "rate_limited"})),
-        )
-            .into_response(),
-        Err(QueueError::Full) => (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({"ok": false, "error": "queue_full"})),
-        )
-            .into_response(),
-        Err(QueueError::EmptyText) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"ok": false, "error": "malformed", "text": "text is empty"})),
-        )
-            .into_response(),
-        Err(QueueError::TitleTooLong) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"ok": false, "error": "malformed", "text": "title is too long"})),
-        )
-            .into_response(),
+    match json_body(body) {
+        Ok(value) => send_message(&state, &value, HTTP_SENDER).into_response(),
+        Err(outcome) => outcome.into_response(),
     }
 }
 
-async fn delete_message(
+async fn delete_message_route(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(response) = authorize(&state, &headers) {
+    if let Some(response) = auth_failure(&state, &headers) {
         return response;
     }
-    if state.inbox().delete(&id) {
-        Json(json!({"ok": true, "id": id})).into_response()
-    } else {
-        (
-            StatusCode::NOT_FOUND,
-            Json(json!({"ok": false, "error": "not_found", "id": id})),
-        )
-            .into_response()
-    }
+    delete_message(&state, &id).into_response()
 }
 
-fn parse_message(value: &Value) -> Result<NewMessage, String> {
+fn parse_message(value: &Value, default_sender: &str) -> Result<NewMessage, String> {
     let obj = value
         .as_object()
         .ok_or_else(|| "body must be an object".to_string())?;
@@ -288,7 +330,8 @@ fn parse_message(value: &Value) -> Result<NewMessage, String> {
         ),
         Some(_) => return Err("ttl_s must be a positive integer".to_string()),
     };
-    let sender = optional_string(obj.get("sender"), "sender")?.unwrap_or_else(|| "api".to_string());
+    let sender =
+        optional_string(obj.get("sender"), "sender")?.unwrap_or_else(|| default_sender.to_string());
     let frame = optional_string(obj.get("frame"), "frame")?;
     let dedupe_key = optional_string(obj.get("dedupe_key"), "dedupe_key")?;
     Ok(NewMessage {
@@ -452,5 +495,20 @@ mod tests {
             body_of(missing).await["error"],
             json!("frame_not_connected")
         );
+
+        let nobody = app(Some("secret"))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/assistant")
+                    .header(header::AUTHORIZATION, "Bearer secret")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"preset":"freut_sich"}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(nobody.status(), StatusCode::OK);
+        assert_eq!(body_of(nobody).await["delivered"], json!([]));
     }
 }

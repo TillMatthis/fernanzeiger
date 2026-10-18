@@ -170,6 +170,32 @@ async fn a_message_is_shown_on_the_frame_and_an_ack_clears_it() {
     assert!(listed.contains("acked"), "{listed}");
 }
 
+#[tokio::test]
+async fn a_posted_message_can_be_deleted_over_http() {
+    let addr = spawn().await;
+    let (status, posted) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"Pizza ist da","priority":"normal"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{posted}");
+    let body = posted.split("\r\n\r\n").nth(1).unwrap_or_default();
+    let id = serde_json::from_str::<Value>(body).unwrap()["id"]
+        .as_str()
+        .expect("message id")
+        .to_string();
+
+    let path = format!("/api/v1/messages/{id}");
+    let (status, deleted) = http(addr, "DELETE", &path, Some(TOKEN), None).await;
+    assert_eq!(status, 200, "{deleted}");
+    let (status, again) = http(addr, "DELETE", &path, Some(TOKEN), None).await;
+    assert_eq!(status, 404, "{again}");
+    assert!(again.contains("not_found"), "{again}");
+}
+
 async fn read_events(addr: std::net::SocketAddr) -> String {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let request = format!(
