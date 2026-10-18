@@ -14,18 +14,12 @@ import java.util.Locale
 
 /** Weather, calendar, and the heating sheet. The page painter calls into this. */
 internal class FeedPainter(view: View) {
-    private val display = try {
-        Typeface.createFromAsset(view.context.assets, "fonts/GravitasOne-Regular.ttf")
-    } catch (_: RuntimeException) {
-        Typeface.SERIF
-    }
-    private val sans = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val sansBold = Typeface.create("sans-serif", Typeface.BOLD)
-    private val mono = try {
-        Typeface.createFromAsset(view.context.assets, "fonts/SourceCodePro-Bold.ttf")
-    } catch (_: RuntimeException) {
-        Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-    }
+    private val fonts = PanelType(view)
+    private val display = fonts.display
+    private val regular = fonts.regular
+    private val semi = fonts.semi
+    private val bold = fonts.bold
+    private val mono = fonts.mono
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -46,13 +40,15 @@ internal class FeedPainter(view: View) {
             return
         }
         val label = widget.optionText("label") ?: "Wetter"
-        style(14f, sansBold, Paint.Align.LEFT, 0.10f, ink.sub, alpha)
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, alpha)
         canvas.drawText(label.uppercase(Locale.GERMANY), box.left + pad, box.top + 30f, text)
         val icon = Icons.get(WeatherText.icon(report?.condition.orEmpty()))
         icon(canvas, icon, box.right - pad - 32f, box.top + pad, 32f, ink.fg, alpha)
         val temp = report?.temperature?.let { "${ClimateText.degrees(it)}°" } ?: "—"
         val large = widget.h >= 2
-        style(if (large) 56f else 40f, sansBold, Paint.Align.LEFT, -0.02f, ink.fg, alpha)
+        style(if (large) 56f else 40f, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
         canvas.drawText(temp, box.left + pad, box.top + if (large) 110f else box.height * 0.62f, text)
         val climateId = widget.optionText("climate")
         val band = if (climateId != null && widget.h >= 2) PanelHit.climateBand(box) else null
@@ -60,7 +56,7 @@ internal class FeedPainter(view: View) {
         if (large) {
             val hour = Calendar.getInstance().apply { timeInMillis = nowMs }.get(Calendar.HOUR_OF_DAY)
             val line = WeatherText.line(report?.condition.orEmpty(), report?.hourly.orEmpty(), hour)
-            style(16f, sans, Paint.Align.LEFT, 0f, ink.sub, alpha)
+            style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, ink.sub, alpha)
             canvas.drawText(fit(line, box.width - pad * 2), box.left + pad, box.top + 140f, text)
         }
         val days = report?.daily.orEmpty().take(if (widget.w >= 2) 3 else 0)
@@ -70,10 +66,10 @@ internal class FeedPainter(view: View) {
             days.forEachIndexed { index, day ->
                 val x = box.left + pad + index * col
                 val date = WeatherText.dateOf(day.at).orEmpty()
-                style(14f, sansBold, Paint.Align.LEFT, 0.08f, ink.sub, alpha)
+                style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackButton, ink.sub, alpha)
                 canvas.drawText(WeatherText.weekday(date).uppercase(Locale.GERMANY), x, rowTop + 16f, text)
                 val value = day.temperature?.let { "${ClimateText.degrees(it)}°" } ?: "—"
-                style(20f, sansBold, Paint.Align.LEFT, 0f, ink.fg, alpha)
+                style(PanelTheme.unit, semi, Paint.Align.LEFT, 0f, ink.fg, alpha)
                 canvas.drawText(value, x, rowTop + 42f, text)
             }
         }
@@ -106,22 +102,24 @@ internal class FeedPainter(view: View) {
         round(canvas, box, PanelTheme.surface, fade)
         val pad = 16f
         val label = (widget.optionText("label") ?: "Heizung").uppercase(Locale.GERMANY)
-        style(14f, sansBold, Paint.Align.LEFT, 0.10f, PanelTheme.muted, fade)
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, PanelTheme.muted, fade)
         canvas.drawText(fit(label, box.width * 0.46f), box.left + pad, box.top + 30f, text)
         val mode = face?.let { ClimateText.modePill(it.mode) } ?: "—"
-        style(12f, sansBold, Paint.Align.CENTER, 0.06f, PanelTheme.cream, fade)
+        style(12f, bold, Paint.Align.CENTER, PanelTheme.trackLabelCompact, PanelTheme.cream, fade)
         val pillWidth = (text.measureText(mode) + 20f).coerceIn(64f, box.width * 0.48f)
         val pill = Box(box.right - pad - pillWidth, box.top + pad, box.right - pad, box.top + pad + 28f)
         round(canvas, pill, if (heating) PanelTheme.accent else PanelTheme.khaki, fade, radius = 14f)
-        style(12f, sansBold, Paint.Align.CENTER, 0.06f, if (heating) PanelTheme.ink else PanelTheme.cream, fade)
+        style(12f, bold, Paint.Align.CENTER, PanelTheme.trackLabelCompact, if (heating) PanelTheme.ink else PanelTheme.cream, fade)
         canvas.drawText(mode, pill.left + pill.width / 2f, pill.top + 19f, text)
         val current = face?.current?.let { "${ClimateText.degrees(it)}°" } ?: "—"
         val valueSize = if (widget.h >= 2) PanelTheme.valueL else PanelTheme.value
         val valueColor = if (heating) PanelTheme.accent else PanelTheme.text
-        style(valueSize, mono, Paint.Align.LEFT, -0.02f, valueColor, fade)
+        style(valueSize, mono, Paint.Align.LEFT, PanelTheme.trackValue, valueColor, fade)
         val valueBaseline = if (widget.h >= 2) box.top + 160f else box.bottom - pad - 28f
         canvas.drawText(current, box.left + pad, valueBaseline, text)
-        style(16f, sans, Paint.Align.LEFT, 0f, PanelTheme.muted, fade)
+        style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, PanelTheme.muted, fade)
         val sollBaseline = if (widget.h >= 2) valueBaseline + 32f else box.bottom - pad
         canvas.drawText(fit(ClimateText.soll(face?.target), box.width - pad * 2), box.left + pad, sollBaseline, text)
     }
@@ -141,7 +139,7 @@ internal class FeedPainter(view: View) {
         fill.color = PanelTheme.surface2
         canvas.drawCircle(close.left + 32f, close.top + 32f, 32f, fill)
         icon(canvas, Icons.x, close.left + 16f, close.top + 16f, 32f, PanelTheme.text, 1f)
-        style(14f, sansBold, Paint.Align.LEFT, 0.10f, PanelTheme.muted, 1f)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         canvas.drawText("HEIZUNG", panel.left + 32f, panel.top + 48f, text)
         style(40f, display, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
         canvas.drawText(fit(face?.name ?: "Zuhause", 420f), panel.left + 32f, panel.top + 96f, text)
@@ -156,19 +154,19 @@ internal class FeedPainter(view: View) {
         round(canvas, slider, PanelTheme.accent, 1f)
         canvas.restore()
         val column = slider.right + 40f
-        style(14f, sansBold, Paint.Align.LEFT, 0.10f, PanelTheme.muted, 1f)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         canvas.drawText("SOLL", column, slider.top + 18f, text)
-        style(96f, mono, Paint.Align.LEFT, -0.02f, PanelTheme.text, 1f)
+        style(96f, mono, Paint.Align.LEFT, PanelTheme.trackValue, PanelTheme.text, 1f)
         canvas.drawText("${ClimateText.degrees(target)}°", column, slider.top + 120f, text)
         val current = face?.current?.let { "Ist ${ClimateText.degrees(it)}°" } ?: "Ist —"
-        style(16f, sans, Paint.Align.LEFT, 0f, PanelTheme.muted, 1f)
+        style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, PanelTheme.muted, 1f)
         canvas.drawText(current, column, slider.top + 150f, text)
         ClimateText.presets.forEachIndexed { index, (name, value) ->
             val active = ClimateText.snap(target) == value
-            pill(canvas, PanelHit.heatPresets()[index], ClimateText.presetLabel(name, value), active)
+            pill(canvas, PanelHit.heatPresets()[index], ClimateText.presetLabel(name, value), active, overlay = true)
         }
         ClimateText.modes.forEachIndexed { index, (name, mode) ->
-            pill(canvas, PanelHit.heatModes()[index], name, face?.mode == mode)
+            pill(canvas, PanelHit.heatModes()[index], name, face?.mode == mode, overlay = true)
         }
         canvas.restore()
     }
@@ -185,15 +183,15 @@ internal class FeedPainter(view: View) {
         val glyph = Icons.get(WeatherText.icon(report?.condition.orEmpty()))
         icon(canvas, glyph, box.right - pad - 32f, box.top + pad, 32f, ink.fg, alpha)
         val temp = report?.temperature?.let { "${ClimateText.degrees(it)}°" } ?: "—"
-        style(48f, sansBold, Paint.Align.LEFT, -0.02f, ink.fg, alpha)
+        style(48f, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
         canvas.drawText(temp, box.left + pad, box.top + 96f, text)
-        style(16f, sans, Paint.Align.LEFT, 0f, ink.sub, alpha)
+        style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, ink.sub, alpha)
         val range = WeatherText.hiLo(report?.daily.orEmpty(), report?.hourly.orEmpty(), WeatherText.today(nowMs))
         canvas.drawText(fit(range, box.width - pad * 2 - 40f), box.left + pad, box.bottom - pad, text)
     }
 
     private fun climateLine(canvas: Canvas, band: Box, face: ClimateFace?, alpha: Float) {
-        style(16f, sans, Paint.Align.LEFT, 0f, PanelTheme.indoorLabel, alpha)
+        style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, PanelTheme.indoorLabel, alpha)
         canvas.drawText(ClimateText.INDOOR, band.left + 16f, band.top + 38f, text)
         style(22f, mono, Paint.Align.LEFT, 0f, ClimateText.indoorValueColor(face?.action), alpha)
         val value = ClimateText.indoorValue(face?.current, face?.mode)
@@ -210,7 +208,9 @@ internal class FeedPainter(view: View) {
     ) {
         round(canvas, box, PanelTheme.surface, alpha)
         val label = widget.optionText("label") ?: "Heute"
-        style(14f, sansBold, Paint.Align.LEFT, 0.10f, PanelTheme.muted, alpha)
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, PanelTheme.muted, alpha)
         canvas.drawText(label.uppercase(Locale.GERMANY), box.left + 16f, box.top + 30f, text)
         icon(canvas, Icons.calendar, box.right - 44f, box.top + 16f, 28f, PanelTheme.muted, alpha)
         val allowed = CalendarPlan.widgetIds(widget.options)
@@ -220,7 +220,7 @@ internal class FeedPainter(view: View) {
             CalendarPlan.matches(CalendarPlan.ALL, id, allowed)
         }
         if (widget.h == 1 && widget.w == 1) {
-            style(28f, sansBold, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
+            style(28f, semi, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
             val word = if (events.size == 1) "Termin" else "Termine"
             canvas.drawText("${events.size} $word", box.left + 16f, box.bottom - 36f, text)
             return
@@ -228,12 +228,12 @@ internal class FeedPainter(view: View) {
         if (widget.h == 1) {
             val next = CalendarPlan.upcoming(events, nowMs)
             if (next == null) {
-                style(24f, sansBold, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
+                style(PanelTheme.name, semi, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
                 canvas.drawText("Keine Termine", box.left + 16f, box.bottom - 28f, text)
                 return
             }
             bar(canvas, box.left + 12f, box.top + 52f, box.bottom - 16f, colorOf(next, feed), alpha)
-            style(22f, sansBold, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
+            style(22f, semi, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
             canvas.drawText(fit(next.summary, box.width - 48f), box.left + 28f, box.top + 78f, text)
             style(16f, mono, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
             canvas.drawText(whenText(next, feed), box.left + 28f, box.bottom - 20f, text)
@@ -242,14 +242,14 @@ internal class FeedPainter(view: View) {
         var y = box.top + 56f
         val rows = events.take(4)
         if (rows.isEmpty()) {
-            style(20f, sans, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
+            style(20f, regular, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
             canvas.drawText("Keine Termine", box.left + 16f, y + 28f, text)
             return
         }
         val rowH = ((box.bottom - 16f - y) / rows.size).coerceAtMost(72f)
         for (event in rows) {
             bar(canvas, box.left + 16f, y + 8f, y + rowH - 8f, colorOf(event, feed), alpha)
-            style(18f, sansBold, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
+            style(18f, semi, Paint.Align.LEFT, 0f, PanelTheme.text, alpha)
             canvas.drawText(fit(event.summary, box.width - 48f), box.left + 30f, y + 26f, text)
             style(14f, mono, Paint.Align.LEFT, 0f, PanelTheme.muted, alpha)
             canvas.drawText(whenText(event, feed), box.left + 30f, y + 48f, text)
@@ -283,7 +283,7 @@ internal class FeedPainter(view: View) {
             if (day.today) {
                 round(canvas, header, PanelTheme.accent, alpha, radius = 8f)
             }
-            style(13f, sansBold, Paint.Align.CENTER, 0.06f, if (day.today) PanelTheme.ink else PanelTheme.muted, alpha)
+            style(PanelTheme.labelCompact, bold, Paint.Align.CENTER, PanelTheme.trackLabelCompact, if (day.today) PanelTheme.ink else PanelTheme.muted, alpha)
             canvas.drawText(day.label.uppercase(Locale.GERMANY), header.left + header.width / 2f, header.top + 22f, text)
         }
         val grid = PanelHit.weekGrid(box)
@@ -322,7 +322,7 @@ internal class FeedPainter(view: View) {
                 val colorName = feed.calendars.find { it.id == id }?.color ?: "khaki"
                 round(canvas, eventBox, PanelTheme.calendarColor(colorName), alpha, radius = 8f)
                 val fg = if (PanelTheme.calendarInk(colorName)) PanelTheme.ink else PanelTheme.text
-                style(14f, sansBold, Paint.Align.LEFT, 0f, fg, alpha)
+                style(PanelTheme.label, semi, Paint.Align.LEFT, 0f, fg, alpha)
                 canvas.drawText(fit(placed.event.summary, eventBox.width - 12f), eventBox.left + 6f, eventBox.top + 18f, text)
             }
         }
@@ -347,7 +347,7 @@ internal class FeedPainter(view: View) {
         return PanelTheme.calendarColor(name)
     }
 
-    private fun pill(canvas: Canvas, box: Box, label: String, active: Boolean, dot: String? = null) {
+    private fun pill(canvas: Canvas, box: Box, label: String, active: Boolean, dot: String? = null, overlay: Boolean = false) {
         round(canvas, box, if (active) PanelTheme.accent else PanelTheme.surface2, 1f, box.height / 2f)
         val fg = if (active) PanelTheme.ink else PanelTheme.text
         var x = box.left + box.width / 2f
@@ -366,8 +366,14 @@ internal class FeedPainter(view: View) {
             }
             x += 8f
         }
-        style(15f, sansBold, Paint.Align.CENTER, 0.04f, fg, 1f)
-        canvas.drawText(fit(label, box.width - if (dot != null) 36f else 16f), x, box.top + box.height / 2f + 6f, text)
+        val size = if (overlay) PanelTheme.buttonOverlay else PanelTheme.button
+        style(size, bold, Paint.Align.CENTER, PanelTheme.trackButton, fg, 1f)
+        canvas.drawText(
+            fit(FrameLabels.upper(label), box.width - if (dot != null) 36f else 16f),
+            x,
+            box.top + box.height / 2f + 6f,
+            text,
+        )
     }
 
     private fun bar(canvas: Canvas, x: Float, top: Float, bottom: Float, color: Int, alpha: Float) {

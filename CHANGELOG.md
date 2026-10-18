@@ -29,6 +29,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- Frame UI text uses bundled Libre Franklin (static 400, 600, and 700) instead of the system sans. Body and secondary text are 400, names and units are 600, and labels, buttons, and the rail are 700. 1×1 tile labels are 13 px with 0.06 em tracking. Gravitas One and Source Code Pro are unchanged.
 - `config` no longer carries a `tiles` list. The old layout file is not read.
 - `command` is forwarded to Home Assistant instead of being acked `not_implemented`.
 - The frame no longer dials a fixed `10.0.0.1` address.

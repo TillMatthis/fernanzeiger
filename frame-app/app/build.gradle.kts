@@ -46,6 +46,10 @@ tasks.withType<Test>().configureEach {
         "fernanzeiger.motion",
         rootProject.file("app/src/main/assets/assistant-motion.json").absolutePath,
     )
+    systemProperty(
+        "fernanzeiger.fonts",
+        rootProject.file("app/src/main/assets/fonts").absolutePath,
+    )
 }
 
 dependencies {
