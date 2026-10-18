@@ -58,10 +58,9 @@ async fn main() {
     let listener = TcpListener::bind(&bind)
         .await
         .unwrap_or_else(|err| panic!("failed to bind {bind}: {err}"));
-    let port = listener
+    let local = listener
         .local_addr()
-        .unwrap_or_else(|err| panic!("failed to read the bound port: {err}"))
-        .port();
+        .unwrap_or_else(|err| panic!("failed to read the bound address: {err}"));
     let mut state = match HaConfig::from_env() {
         Some(config) => {
             eprintln!("home assistant client started for {}", config.url());
@@ -113,9 +112,12 @@ async fn main() {
         }
         _ => eprintln!("FERNANZEIGER_API_TOKEN is unset; HTTP API and MCP disabled"),
     }
-    let _advertisement = match advertise(port) {
+    let _advertisement = match advertise(local) {
         Ok(advertisement) => {
-            eprintln!("mdns advertising _fernanzeiger._tcp on port {port}");
+            eprintln!(
+                "mdns registered _fernanzeiger._tcp on port {}",
+                local.port()
+            );
             Some(advertisement)
         }
         Err(err) => {
@@ -124,7 +126,32 @@ async fn main() {
         }
     };
     eprintln!("fernanzeiger-hub listening on {bind}");
-    serve_with(listener, state)
-        .await
-        .expect("http server exited");
+    // Returning from main drops the advertisement, which sends mDNS goodbyes.
+    tokio::select! {
+        served = serve_with(listener, state) => served.expect("http server exited"),
+        () = shutdown_signal() => eprintln!("fernanzeiger-hub stopping"),
+    }
+}
+
+/// Ctrl-C, or SIGTERM from `docker stop` and service managers.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }

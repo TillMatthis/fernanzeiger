@@ -30,6 +30,9 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- The mDNS advertisement follows the listen address: IPv4 only for `0.0.0.0`, both families for `[::]`, one address for a specific bind. It used to list every interface address, including a dozen link-local IPv6 addresses the hub does not answer on.
+- The hub logs what the mDNS daemon does (`mdns announced ...`, address changes, name conflicts, errors). If no announcement goes out within 5 s it prints a warning with the likely causes, such as a missing macOS Local Network permission for the launching app. Registration used to print `mdns advertising` whether or not anything was sent.
+- The hub stops on Ctrl-C and SIGTERM and withdraws its mDNS record with goodbye packets, so a stopped hub leaves the frame's and the browsers' lists at once instead of after 75 minutes. `docker stop` no longer waits for the SIGKILL.
 - The hub needs Rust 1.88 or newer (it was 1.83). The Docker build image and the CI hub job use 1.88.0.
 - Frame UI text uses bundled Libre Franklin (static 400, 600, and 700) instead of the system sans. Body and secondary text are 400, names and units are 600, and labels, buttons, and the rail are 700. 1×1 tile labels are 13 px with 0.06 em tracking. Gravitas One and Source Code Pro are unchanged.
 - `config` no longer carries a `tiles` list. The old layout file is not read.

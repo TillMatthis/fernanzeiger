@@ -49,6 +49,25 @@ claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \
 
 `FERNANZEIGER_TEMPLATE` is a per-frame template (`pages`, `widgets`, `rail`, `idle`, `night`, optional `calendars`). `FERNANZEIGER_LAYOUT` is the same path when `TEMPLATE` is unset. See `protocol/README.md` and `protocol/templates/kueche-flur.json`. If neither variable is set, or the file is invalid, the frame keeps whatever template it cached.
 
+### Discovery (mDNS)
+
+The hub announces `_fernanzeiger._tcp` (TXT `path=/frame`) from the address it listens on: `0.0.0.0` announces its IPv4 addresses, `[::]` both families, and a specific address only itself. It logs `mdns announced ...` once a packet has gone out on an interface. If nothing is announced within 5 s it logs `mdns announced nothing in 5 s` with the usual causes. The hub keeps running, so set a manual URL on the frame in that case. Stopping the hub with Ctrl-C or SIGTERM sends goodbye packets; a hub that is killed is listed by browsers for up to 75 minutes.
+
+Check it from another machine or the same Mac:
+
+```bash
+dns-sd -B _fernanzeiger._tcp local
+dns-sd -L Fernanzeiger _fernanzeiger._tcp local
+dns-sd -G v4 fernanzeiger.local
+```
+
+Limits that are not bugs:
+
+- macOS limits LAN multicast and connections per app (Local Network privacy). If the app that launched the hub was denied, the hub cannot send, and the mDNS daemon drops the interface without an error, so the hub's own `announced nothing` warning is the only sign. Allow the launching app under System Settings > Privacy & Security > Local Network, then restart the hub. `dns-sd -R` registers through the system's mDNSResponder instead, which is why it can work when the hub's own announcement does not.
+- Docker Desktop on macOS or Windows runs containers in a VM, so `network_mode: host` is the VM's network and the announcement never reaches the LAN. Use a Linux host for the container, or run the binary natively, or set a manual URL.
+- Two hubs on one LAN use the same instance name. The second announces `Fernanzeiger (2)` and logs `mdns name conflict`. The frame takes whichever it resolves first.
+- The Android 6 frame lists the service as lost and found again about every 20 s while it is browsing. The frame uses the first resolved address, so this is harmless.
+
 ```bash
 cargo fmt --check
 cargo clippy --workspace --locked -- -D warnings
@@ -76,7 +95,7 @@ The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The target panel i
 docker compose -f deploy/compose.yaml up --build
 ```
 
-`network_mode: host` lets the mDNS advertisement reach the LAN. Port publishing does nothing in that mode. Set `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` in the Compose environment when Home Assistant is on the LAN.
+`network_mode: host` lets the mDNS advertisement reach the LAN on a Linux host. Docker Desktop on macOS or Windows cannot do that (see Discovery above). Port publishing does nothing in that mode. Set `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` in the Compose environment when Home Assistant is on the LAN.
 
 ## CI
 
