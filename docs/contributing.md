@@ -27,4 +27,4 @@ Format Rust with `cargo fmt` before pushing. `rustfmt.toml` at the repository ro
 
 ## CI
 
-`.github/workflows/ci.yml` is the workflow for those checks. This repository is hosted on Origin. Origin does not run GitHub Actions by itself. Connect Depot or Buildkite on the codebase before expecting status checks. See the Origin apps documentation.
+`.github/workflows/ci.yml` runs those checks with GitHub Actions on every push to `main` and on every pull request. The frame job also uploads the debug APK as the `frame-debug-apk` artifact.

@@ -1,6 +1,5 @@
-# GitHub Actions workflow.
-# This repository is hosted on Origin. Origin runs this file only after an
-# Actions-compatible CI app (Depot or Buildkite) is installed on the codebase.
+# GitHub Actions workflow: hub checks, and the frame app's lint, unit tests,
+# and debug APK (uploaded as the frame-debug-apk artifact).
 
 name: ci
 
@@ -39,9 +38,13 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - uses: android-actions/setup-android@v3
+      # The runner image ships the Android SDK. android-actions/setup-android
+      # exited 1 while accepting licenses, so use the preinstalled sdkmanager.
       - name: SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-35" "build-tools;34.0.0"
       - name: lint, unit tests, debug APK
         working-directory: frame-app
         run: ./gradlew lint testDebugUnitTest assembleDebug
