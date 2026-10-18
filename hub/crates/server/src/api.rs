@@ -26,7 +26,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/v1/state", get(entity_state))
         .route("/api/v1/assistant", post(assistant))
         .route("/api/v1/messages", get(list_messages).post(post_message))
-        .route("/api/v1/messages/{id}", delete(delete_message))
+        .route("/api/v1/messages/:id", delete(delete_message))
         .route("/api/v1/events", get(events))
 }
 

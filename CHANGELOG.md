@@ -35,3 +35,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 - `command` is forwarded to Home Assistant instead of being acked `not_implemented`.
 - The frame no longer dials a fixed `10.0.0.1` address.
 - Android application id and namespace are `de.tillmaessen.fernanzeiger`.
+
+### Fixed
+
+- `DELETE /api/v1/messages/<id>` now matches. The route used the axum 0.8 capture syntax on axum 0.7, so no real id ever reached the handler.
