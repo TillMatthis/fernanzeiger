@@ -1,6 +1,7 @@
 package de.tillmaessen.fernanzeiger
 
 import de.tillmaessen.fernanzeiger.template.FrameTemplate
+import de.tillmaessen.fernanzeiger.template.JsonTree
 import de.tillmaessen.fernanzeiger.template.OVERVIEW_PAGE
 import de.tillmaessen.fernanzeiger.template.PageSpec
 import de.tillmaessen.fernanzeiger.template.WidgetSpec
@@ -26,6 +27,8 @@ sealed class TileAction {
     data object Adjust : TileAction()
     data object OpenHeat : TileAction()
     data class Preset(val percent: Int) : TileAction()
+    data class Scene(val entityId: String) : TileAction()
+    data class Cover(val op: CoverOp, val entityIds: List<String>) : TileAction()
 }
 
 /** Hit targets in 1280×800 panel pixels. Drawing uses the same boxes. */
@@ -133,6 +136,65 @@ object PanelHit {
         }
         val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
         return if (box.contains(x, y)) TileAction.OpenHeat else TileAction.None
+    }
+
+    /** A scene tile runs its scene. A scene bar has one pill per scene. A `TODO` id stays inert. */
+    fun sceneAction(widget: WidgetSpec, x: Float, y: Float): TileAction {
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        if (!box.contains(x, y)) {
+            return TileAction.None
+        }
+        val ids = widget.entity.all()
+        val id = when (widget.kind) {
+            "scene" -> ids.singleOrNull()
+            "scene_bar" -> ids.getOrNull(presetBoxes(box, ids.size).indexOfFirst { it.contains(x, y) })
+            else -> null
+        } ?: return TileAction.None
+        return if (id.startsWith("TODO")) TileAction.None else TileAction.Scene(id)
+    }
+
+    /**
+     * Buttons on a cover tile, in order. Only tiles at least two cells wide have them:
+     * `options.buttons` when it names known operations, else open/stop/close (open/close for a group).
+     */
+    fun coverButtons(widget: WidgetSpec): List<CoverOp> {
+        if (widget.w < 2) {
+            return emptyList()
+        }
+        val named = (widget.options["buttons"] as? JsonTree.Arr)?.items
+            ?.mapNotNull { node -> (node as? JsonTree.Str)?.value?.let { CoverOp.fromName(it) } }
+            ?.distinct()
+        if (!named.isNullOrEmpty()) {
+            return named
+        }
+        return if (widget.kind == "cover_group") {
+            listOf(CoverOp.Open, CoverOp.Close)
+        } else {
+            listOf(CoverOp.Open, CoverOp.Stop, CoverOp.Close)
+        }
+    }
+
+    /**
+     * A cover button, or a tap on a tile without buttons (stop while moving, else flip it).
+     * Nothing happens while no cover of the tile is usable, or while an id is still `TODO`.
+     */
+    fun coverAction(widget: WidgetSpec, covers: Map<String, CoverFace>, x: Float, y: Float): TileAction {
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        if (!box.contains(x, y)) {
+            return TileAction.None
+        }
+        val ids = widget.entity.all()
+        if (ids.isEmpty() || ids.any { it.startsWith("TODO") }) {
+            return TileAction.None
+        }
+        val face = CoverBoard.aggregate(ids.map { covers[it] }) ?: return TileAction.None
+        val buttons = coverButtons(widget)
+        if (buttons.isNotEmpty()) {
+            val hit = presetBoxes(box, buttons.size).indexOfFirst { it.contains(x, y) }
+            return if (hit >= 0) TileAction.Cover(buttons[hit], ids) else TileAction.None
+        }
+        val op = CoverBoard.tapOp(face) ?: return TileAction.None
+        return TileAction.Cover(op, ids)
     }
 
     fun tileAction(widget: WidgetSpec, dimmer: Boolean, unavailable: Boolean, x: Float, y: Float): TileAction {

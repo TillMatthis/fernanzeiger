@@ -15,6 +15,10 @@ data class PanelFeed(
     val weather: List<de.tillmaessen.fernanzeiger.proto.ForecastReport> = emptyList(),
     val events: List<de.tillmaessen.fernanzeiger.proto.CalendarEvent> = emptyList(),
     val climates: Map<String, ClimateFace> = emptyMap(),
+    val covers: Map<String, CoverFace> = emptyMap(),
+    /** Scene names the hub reported, and the scenes that lit up after a tap. */
+    val sceneNames: Map<String, String> = emptyMap(),
+    val flashing: Set<String> = emptySet(),
     val weekFilters: Map<String, String> = emptyMap(),
     val calendars: List<de.tillmaessen.fernanzeiger.template.CalendarSource> = emptyList(),
 )
@@ -37,6 +41,8 @@ class FrameView(context: Context) : View(context) {
 
     var onToggle: ((WidgetSpec) -> Unit)? = null
     var onPreset: ((WidgetSpec, Int) -> Unit)? = null
+    var onScene: ((String) -> Unit)? = null
+    var onCover: ((CoverOp, List<String>) -> Unit)? = null
     var onOpenOverlay: ((String) -> Unit)? = null
     var onCloseOverlay: (() -> Unit)? = null
     var onOpenDetails: ((String) -> Unit)? = null
@@ -318,6 +324,24 @@ class FrameView(context: Context) : View(context) {
                 }
                 return
             }
+            if (widget.kind == "scene" || widget.kind == "scene_bar") {
+                val action = PanelHit.sceneAction(widget, px, py)
+                if (action !is TileAction.None) {
+                    tapKey = widgetKey(page.id, widget.id)
+                    tapAction = action
+                    pressToward(tapKey, 0.7f)
+                }
+                return
+            }
+            if (widget.kind == "cover" || widget.kind == "cover_group") {
+                val action = PanelHit.coverAction(widget, picture.feed.covers, px, py)
+                if (action !is TileAction.None) {
+                    tapKey = widgetKey(page.id, widget.id)
+                    tapAction = action
+                    pressToward(tapKey, 0.7f)
+                }
+                return
+            }
             val climateId = widget.optionText("climate")
             if (widget.kind == "weather" && climateId != null && PanelHit.climateBand(box).contains(px, py)) {
                 tapKey = "heat-open/$climateId"
@@ -522,6 +546,8 @@ class FrameView(context: Context) : View(context) {
             TileAction.Adjust -> onOpenOverlay?.invoke(key)
             TileAction.OpenHeat -> widget.entity.single()?.let { onOpenHeat?.invoke(it) }
             is TileAction.Preset -> onPreset?.invoke(widget, action.percent)
+            is TileAction.Scene -> onScene?.invoke(action.entityId)
+            is TileAction.Cover -> onCover?.invoke(action.op, action.entityIds)
             TileAction.None -> Unit
         }
     }

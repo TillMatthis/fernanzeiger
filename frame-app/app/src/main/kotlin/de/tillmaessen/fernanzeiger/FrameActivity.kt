@@ -24,12 +24,15 @@ import de.tillmaessen.fernanzeiger.template.WidgetSpec
 class FrameActivity : Activity() {
     private val board = TileBoard()
     private val climate = ClimateBoard()
+    private val scenes = SceneBoard()
+    private val covers = CoverBoard()
     private val filters = CalendarFilters()
     private val nav = PanelNav()
     private var weather = emptyList<de.tillmaessen.fernanzeiger.proto.ForecastReport>()
     private var events = emptyList<de.tillmaessen.fernanzeiger.proto.CalendarEvent>()
     private val throttle = SliderThrottle()
     private val handler = Handler(Looper.getMainLooper())
+    private val refresh = Runnable { show() }
     private var hub: HubSocket? = null
     private var discovery: HubDiscovery? = null
     private var frame: FrameView? = null
@@ -58,6 +61,17 @@ class FrameActivity : Activity() {
             noteTouch()
             val id = widget.entityId() ?: return@preset
             send(board.commitBrightness(id, TileBoard.fromPercent(percent)))
+            show()
+        }
+        view.onScene = { id ->
+            noteTouch()
+            send(scenes.activate(id, android.os.SystemClock.uptimeMillis()))
+            handler.postDelayed(refresh, SceneBoard.FLASH_MS + 50L)
+            show()
+        }
+        view.onCover = { op, ids ->
+            noteTouch()
+            ids.forEach { id -> send(covers.command(op, id)) }
             show()
         }
         view.onOpenOverlay = { key ->
@@ -192,6 +206,7 @@ class FrameActivity : Activity() {
         socket.onUpdate = { status, _ ->
             if (status != LinkStatus.Connected) {
                 board.dropPending()
+                scenes.dropPending()
             }
             view.linkStatus = status
             show()
@@ -204,11 +219,15 @@ class FrameActivity : Activity() {
         socket.onSnapshot = { entities ->
             board.applySnapshot(entities)
             climate.applySnapshot(entities)
+            scenes.applySnapshot(entities)
+            covers.applySnapshot(entities)
             show()
         }
         socket.onDelta = { entities ->
             board.applyDelta(entities)
             climate.applyDelta(entities)
+            scenes.applyDelta(entities)
+            covers.applyDelta(entities)
             show()
         }
         socket.onAssistant = { cue ->
@@ -244,6 +263,7 @@ class FrameActivity : Activity() {
         socket.onAck = { ack ->
             board.onAck(ack.requestId, ack.ok)
             climate.onAck(ack.requestId, ack.ok)
+            scenes.onAck(ack.requestId, ack.ok)
             show()
         }
         socket.onForecast = { reports ->
@@ -303,6 +323,7 @@ class FrameActivity : Activity() {
         if (hub?.sendCommand(message) != true) {
             board.onAck(message.requestId, ok = false)
             climate.onAck(message.requestId, ok = false)
+            scenes.onAck(message.requestId, ok = false)
         }
     }
 
@@ -342,6 +363,9 @@ class FrameActivity : Activity() {
                 weather = weather,
                 events = events,
                 climates = climate.faces(),
+                covers = covers.faces(),
+                sceneNames = scenes.names(),
+                flashing = scenes.flashing(android.os.SystemClock.uptimeMillis()),
                 weekFilters = filtersNow,
                 calendars = template?.calendars.orEmpty(),
             ),
@@ -404,6 +428,7 @@ class FrameActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(idle)
+        handler.removeCallbacks(refresh)
         discovery?.stop()
         discovery = null
         hub?.close()

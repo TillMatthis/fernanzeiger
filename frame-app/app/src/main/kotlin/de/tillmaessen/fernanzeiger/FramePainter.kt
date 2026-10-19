@@ -102,6 +102,9 @@ internal class FramePainter(view: View) {
                 "calendar" -> feeds.calendar(canvas, page, widget, box, feed, nowMs, alpha)
                 "climate" -> feeds.climateTile(canvas, widget, box, feed.climates, alpha)
                 "assistant", "habitat" -> round(canvas, box, PanelGrid.RADIUS, PanelTheme.cream, alpha)
+                "scene" -> drawScene(canvas, widget, box, widget.entity.single() in feed.flashing, alpha)
+                "scene_bar" -> drawSceneBar(canvas, widget, box, feed, alpha)
+                "cover", "cover_group" -> drawCover(canvas, widget, box, coverFace(widget, feed), alpha)
                 else -> drawPlaceholder(canvas, widget, box, alpha)
             }
         }
@@ -438,8 +441,7 @@ internal class FramePainter(view: View) {
         val ink = PanelTheme.tint(widget.optionText("tint"))
         round(canvas, box, PanelGrid.RADIUS, ink.bg, alpha)
         val pad = PanelGrid.TILE_PAD.toFloat()
-        val scene = widget.kind == "scene"
-        val header = if (scene) FrameLabels.SCENE else (widget.optionText("label") ?: FrameLabels.kindTitle(widget.kind))
+        val header = widget.optionText("label") ?: FrameLabels.kindTitle(widget.kind)
         val labelSize = PanelTheme.labelSize(widget.w, widget.h)
         val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
         style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, alpha)
@@ -454,21 +456,153 @@ internal class FramePainter(view: View) {
             ink.sub,
             alpha,
         )
-        if (scene) {
-            val name = widget.optionText("label") ?: widget.kind
-            val max = box.width - pad * 2
-            style(20f, semi, Paint.Align.LEFT, 0f, ink.fg, alpha)
-            val lines = FrameLabels.wrapTwo(name) { line -> text.measureText(line) <= max }
-            lines.forEachIndexed { index, line ->
-                val y = box.bottom - pad - (lines.size - 1 - index) * 22f
-                canvas.drawText(fit(line, max), box.left + pad, y, text)
-            }
-        } else if (widget.kind != "scene_bar") {
-            style(PanelTheme.value, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
-            canvas.drawText(FrameLabels.UNAVAILABLE, box.left + pad, box.bottom - pad, text)
+        style(PanelTheme.value, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, alpha)
+        canvas.drawText(FrameLabels.UNAVAILABLE, box.left + pad, box.bottom - pad, text)
+        if (widget.placeholder) {
+            drawChip(canvas, FrameLabels.TODO, box.right - pad, box.top + 52f, alignRight = true, alpha = alpha)
+        }
+    }
+
+    /** A scene tile. It lights up for a moment after a tap, because a scene has no on/off state. */
+    private fun drawScene(canvas: Canvas, widget: WidgetSpec, box: Box, flash: Boolean, alpha: Float) {
+        val ink = if (flash) PanelTheme.onLight() else PanelTheme.tint(widget.optionText("tint"))
+        round(canvas, box, PanelGrid.RADIUS, ink.bg, alpha)
+        val pad = PanelGrid.TILE_PAD.toFloat()
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, alpha)
+        val headerMax = box.width - pad * 2f - PanelGrid.ICON - 8f
+        canvas.drawText(tracked(FrameLabels.upper(FrameLabels.SCENE), headerMax, labelTrack), box.left + pad, box.top + pad + labelSize, text)
+        drawIcon(
+            canvas,
+            Icons.forKind(widget.kind, widget.optionText("icon")),
+            box.right - pad - PanelGrid.ICON,
+            box.top + pad,
+            PanelGrid.ICON.toFloat(),
+            ink.sub,
+            alpha,
+        )
+        val name = widget.optionText("label") ?: widget.kind
+        val max = box.width - pad * 2
+        style(20f, semi, Paint.Align.LEFT, 0f, ink.fg, alpha)
+        val lines = FrameLabels.wrapTwo(name) { line -> text.measureText(line) <= max }
+        lines.forEachIndexed { index, line ->
+            val y = box.bottom - pad - (lines.size - 1 - index) * 22f
+            canvas.drawText(fit(line, max), box.left + pad, y, text)
         }
         if (widget.placeholder) {
             drawChip(canvas, FrameLabels.TODO, box.right - pad, box.top + 52f, alignRight = true, alpha = alpha)
+        }
+    }
+
+    /** One pill per scene along the bottom. A pill with a `TODO` id is dimmed and does nothing. */
+    private fun drawSceneBar(canvas: Canvas, widget: WidgetSpec, box: Box, feed: PanelFeed, alpha: Float) {
+        val ink = PanelTheme.tint(widget.optionText("tint"))
+        round(canvas, box, PanelGrid.RADIUS, ink.bg, alpha)
+        val pad = PanelGrid.TILE_PAD.toFloat()
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, alpha)
+        val header = widget.optionText("label") ?: FrameLabels.kindTitle(widget.kind)
+        val headerMax = box.width - pad * 2f - PanelGrid.ICON - 8f
+        canvas.drawText(tracked(FrameLabels.upper(header), headerMax, labelTrack), box.left + pad, box.top + pad + labelSize, text)
+        drawIcon(
+            canvas,
+            Icons.forKind(widget.kind, widget.optionText("icon")),
+            box.right - pad - PanelGrid.ICON,
+            box.top + pad,
+            PanelGrid.ICON.toFloat(),
+            ink.sub,
+            alpha,
+        )
+        val ids = widget.entity.all()
+        val pills = PanelHit.presetBoxes(box, ids.size)
+        ids.forEachIndexed { index, id ->
+            val name = feed.sceneNames[id] ?: SceneBoard.fallbackName(id)
+            val fade = alpha * if (id.startsWith("TODO")) 0.5f else 1f
+            drawPill(canvas, pills[index], name, active = id in feed.flashing, onAmber = false, alpha = fade)
+        }
+        if (widget.placeholder) {
+            drawChip(canvas, FrameLabels.TODO, box.right - pad, box.top + 52f, alignRight = true, alpha = alpha)
+        }
+    }
+
+    private fun coverFace(widget: WidgetSpec, feed: PanelFeed): CoverFace? {
+        return CoverBoard.aggregate(widget.entity.all().map { id -> feed.covers[id] })
+    }
+
+    /**
+     * A cover tile in the light-tile style: amber while it is open or moving.
+     * Tiles at least two cells wide also get their buttons along the bottom.
+     */
+    private fun drawCover(canvas: Canvas, widget: WidgetSpec, box: Box, face: CoverFace?, alpha: Float) {
+        val motion = face?.motion ?: CoverMotion.Unavailable
+        val active = motion == CoverMotion.Open || motion == CoverMotion.Opening || motion == CoverMotion.Closing
+        val ink = if (active) PanelTheme.onLight() else PanelTheme.offTile()
+        val fade = alpha * if (face == null) 0.5f else 1f
+        round(canvas, box, PanelGrid.RADIUS, ink.bg, fade)
+        val pad = PanelGrid.TILE_PAD.toFloat()
+        val label = FrameLabels.upper(widget.optionText("label") ?: FrameLabels.kindTitle(widget.kind))
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, fade)
+        val labelMax = box.width - pad * 2f - PanelGrid.ICON - 8f
+        canvas.drawText(tracked(label, labelMax, labelTrack), box.left + pad, box.top + pad + labelSize, text)
+        drawIcon(
+            canvas,
+            Icons.forKind(widget.kind, widget.optionText("icon")),
+            box.right - pad - PanelGrid.ICON,
+            box.top + pad,
+            PanelGrid.ICON.toFloat(),
+            if (active) ink.fg else ink.sub,
+            fade,
+        )
+        if (widget.placeholder) {
+            drawChip(canvas, FrameLabels.TODO, box.right - pad, box.top + 52f, alignRight = true, alpha = fade)
+        }
+        val buttons = PanelHit.coverButtons(widget)
+        val large = widget.w >= 2 && widget.h >= 2
+        val baseline = when {
+            buttons.isNotEmpty() -> box.bottom - pad - 48f - 14f
+            large -> box.top + 150f
+            else -> box.bottom - pad
+        }
+        val valueSize = if (large) PanelTheme.valueL else PanelTheme.value
+        val percent = face?.position?.takeIf { motion == CoverMotion.Open && it in 1..99 }
+        style(valueSize, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
+        if (percent != null) {
+            canvas.drawText(percent.toString(), box.left + pad, baseline, text)
+            val width = text.measureText(percent.toString())
+            style(if (large) 28f else PanelTheme.unit, semi, Paint.Align.LEFT, 0f, ink.sub, fade)
+            canvas.drawText("%", box.left + pad + width + 2f, baseline, text)
+        } else {
+            canvas.drawText(coverWord(motion), box.left + pad, baseline, text)
+        }
+        if (buttons.isNotEmpty()) {
+            val pills = PanelHit.presetBoxes(box, buttons.size)
+            buttons.forEachIndexed { index, op ->
+                val moving = (op == CoverOp.Open && motion == CoverMotion.Opening) ||
+                    (op == CoverOp.Close && motion == CoverMotion.Closing)
+                drawPill(canvas, pills[index], coverButtonLabel(op), moving, onAmber = active, alpha = fade)
+            }
+        }
+    }
+
+    private fun coverWord(motion: CoverMotion): String {
+        return when (motion) {
+            CoverMotion.Open -> FrameLabels.COVER_OPEN
+            CoverMotion.Closed -> FrameLabels.COVER_CLOSED
+            CoverMotion.Opening -> FrameLabels.COVER_OPENING
+            CoverMotion.Closing -> FrameLabels.COVER_CLOSING
+            CoverMotion.Unavailable -> FrameLabels.UNAVAILABLE
+        }
+    }
+
+    private fun coverButtonLabel(op: CoverOp): String {
+        return when (op) {
+            CoverOp.Open -> FrameLabels.COVER_UP
+            CoverOp.Stop -> FrameLabels.COVER_STOP
+            CoverOp.Close -> FrameLabels.COVER_DOWN
         }
     }
 
