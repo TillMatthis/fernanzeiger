@@ -13,6 +13,9 @@ import android.view.Choreographer
 import android.view.View
 import android.view.ViewOutlineProvider
 import de.tillmaessen.fernanzeiger.ClockFormat
+import de.tillmaessen.fernanzeiger.FrameLabels
+import de.tillmaessen.fernanzeiger.PanelGrid
+import de.tillmaessen.fernanzeiger.PanelTheme
 import de.tillmaessen.fernanzeiger.PanelType
 import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.proto.MessageSurface
@@ -261,6 +264,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             dateText,
             displayFace,
             regularFace,
+            boldFace,
         )
         drawer.drawMessage(
             canvas,
@@ -556,7 +560,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         shownMinute = minute
         val face = ClockFormat.face(wall)
         timeText = face.time
-        dateText = ClockFormat.compactDate(wall)
+        dateText = FrameLabels.upper(face.date)
         return true
     }
 
@@ -670,6 +674,7 @@ private class EyeDrawer {
         dateText: String,
         display: Typeface,
         sans: Typeface,
+        bold: Typeface,
     ) {
         val background = hexToArgb(runtime.background())
         val corner = TileMetrics.CORNER_DP * tilePx
@@ -704,7 +709,7 @@ private class EyeDrawer {
             rightShape,
         )
         val leftEdge = px - gap / 2f - leftW / 2f
-        drawClock(canvas, runtime, width, height, timeText, dateText, display, sans)
+        drawClock(canvas, runtime, width, height, timeText, dateText, display, bold)
         drawZz(canvas, runtime, leftEdge, py, width, height, now, display)
         if (showFps) {
             drawFps(canvas, fpsText, density, sans)
@@ -788,7 +793,7 @@ private class EyeDrawer {
         timeText: String,
         dateText: String,
         display: Typeface,
-        sans: Typeface,
+        bold: Typeface,
     ) {
         val clock = runtime.clock
         val scale = clock.scale.value
@@ -799,22 +804,24 @@ private class EyeDrawer {
         val habitat = runtime.doc.habitat
         val sx = width / habitat.refW
         val sy = height / habitat.refH
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.color = PanelTheme.ink
+        textPaint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
+        if (clock.layoutName == "small" && dateText.isNotEmpty()) {
+            // A tile label at the top-left, as on the clock widget. It stays put while the digits scale.
+            textPaint.typeface = bold
+            textPaint.letterSpacing = PanelTheme.trackLabel
+            textPaint.textSize = PanelTheme.label * sy
+            val pad = PanelGrid.TILE_PAD
+            canvas.drawText(dateText, pad * sx, (pad + PanelTheme.label) * sy, textPaint)
+        }
         canvas.save()
         canvas.translate(habitat.anchorX * sx, habitat.anchorY * sy)
         canvas.scale(scale, scale)
         textPaint.typeface = display
-        textPaint.textAlign = Paint.Align.LEFT
         textPaint.letterSpacing = 0f
-        textPaint.color = 0xFF12151C.toInt()
         textPaint.textSize = habitat.basePx * sy
-        textPaint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
         canvas.drawText(timeText, 0f, 0f, textPaint)
-        if (clock.layoutName == "small" && dateText.isNotEmpty()) {
-            textPaint.typeface = sans
-            textPaint.textSize = 14f * sy
-            textPaint.alpha = (opacity * 180f).toInt().coerceIn(0, 255)
-            canvas.drawText(dateText, 0f, -habitat.basePx * sy * 0.72f, textPaint)
-        }
         textPaint.alpha = 255
         canvas.restore()
     }
