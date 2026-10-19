@@ -9,6 +9,13 @@
         "kind": "light",
         "name": "Kitchen",
         "state": "off"
+      },
+      {
+        "id": "cover.kuche",
+        "kind": "cover",
+        "name": "Rollo Küche",
+        "state": "open",
+        "position": 70
       }
     ],
     "layout": {

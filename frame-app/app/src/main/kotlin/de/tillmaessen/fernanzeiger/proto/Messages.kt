@@ -13,10 +13,17 @@ enum class EntityKind(val wire: String) {
     Sensor("sensor"),
     BinarySensor("binary_sensor"),
     Climate("climate"),
+    Scene("scene"),
+    Cover("cover"),
+    Fan("fan"),
+    Todo("todo"),
     ;
 
     companion object {
         fun fromWire(value: String): EntityKind = entries.wire(value, "entity kind")
+
+        /** A kind this build does not know. The entity is skipped, not the whole message. */
+        fun fromWireOrNull(value: String): EntityKind? = entries.firstOrNull { it.wire == value }
     }
 }
 
@@ -119,6 +126,8 @@ data class EntityState(
     val currentTemperature: Int? = null,
     val targetTemperature: Int? = null,
     val hvacAction: String? = null,
+    /** Cover `current_position`, 0 (closed) to 100 (open). */
+    val position: Int? = null,
 )
 
 data class ForecastSlot(

@@ -255,6 +255,10 @@ mod tests {
             (StoreKind::Sensor, WireKind::Sensor),
             (StoreKind::BinarySensor, WireKind::BinarySensor),
             (StoreKind::Climate, WireKind::Climate),
+            (StoreKind::Scene, WireKind::Scene),
+            (StoreKind::Cover, WireKind::Cover),
+            (StoreKind::Fan, WireKind::Fan),
+            (StoreKind::Todo, WireKind::Todo),
         ];
         for (store, wire) in pairs {
             assert_eq!(

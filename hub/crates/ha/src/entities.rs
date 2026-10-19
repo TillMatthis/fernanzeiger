@@ -1,7 +1,7 @@
 //! Compressed `subscribe_entities` events.
 //!
 //! The first event after a subscribe replaces the catalog. Later events add,
-//! merge, or remove. Only the five protocol domains are published.
+//! merge, or remove. Only the nine protocol domains are published.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +16,8 @@ pub struct HaEntity {
     pub state: String,
     /// `brightness` attribute, 0–255, when Home Assistant sent one.
     pub brightness: Option<u8>,
+    /// Cover `current_position`, 0 (closed) to 100 (open), when Home Assistant sent one.
+    pub position: Option<u8>,
     /// `current_temperature` in tenths of a degree. 206 is 20.6°.
     pub current_temperature: Option<i32>,
     /// Climate setpoint `temperature`, same tenths.
@@ -24,7 +26,7 @@ pub struct HaEntity {
     pub hvac_action: Option<String>,
 }
 
-/// Current weather reading kept beside the five panel domains.
+/// Current weather reading kept beside the panel domains.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WeatherNow {
     pub id: String,
@@ -175,6 +177,7 @@ fn project(id: &str, entity: &Compressed) -> Option<HaEntity> {
         name,
         state: entity.state.clone(),
         brightness: brightness_of(&entity.attributes),
+        position: position_of(&entity.attributes),
         current_temperature: tenths_attr(&entity.attributes, "current_temperature"),
         target_temperature: tenths_attr(&entity.attributes, "temperature"),
         hvac_action: entity
@@ -226,10 +229,29 @@ fn brightness_of(attributes: &serde_json::Map<String, Value>) -> Option<u8> {
     u8::try_from(number).ok()
 }
 
+fn position_of(attributes: &serde_json::Map<String, Value>) -> Option<u8> {
+    let value = attributes.get("current_position")?;
+    let number = value.as_u64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(|n| n.round() as u64)
+    })?;
+    u8::try_from(number.min(100)).ok()
+}
+
 fn is_panel_domain(domain: &str) -> bool {
     matches!(
         domain,
-        "light" | "switch" | "sensor" | "binary_sensor" | "climate"
+        "light"
+            | "switch"
+            | "sensor"
+            | "binary_sensor"
+            | "climate"
+            | "scene"
+            | "cover"
+            | "fan"
+            | "todo"
     )
 }
 
@@ -264,6 +286,67 @@ mod tests {
         assert_eq!(entities[0].name, "Kitchen");
         assert_eq!(entities[0].state, "on");
         assert_eq!(entities[0].brightness, None);
+    }
+
+    #[test]
+    fn scenes_covers_fans_and_todo_lists_are_kept() {
+        let mut book = Book::default();
+        let notice = book.apply_event(
+            &json!({
+                "a": {
+                    "scene.film": { "s": "2026-10-18T20:00:00+00:00", "a": { "friendly_name": "Film" } },
+                    "cover.kuche": {
+                        "s": "open",
+                        "a": { "friendly_name": "Rollo Küche", "current_position": 70 }
+                    },
+                    "cover.stuck": { "s": "closing", "a": { "current_position": 250.4 } },
+                    "fan.recovair": { "s": "on", "a": { "friendly_name": "Recovair" } },
+                    "todo.einkauf": { "s": "3", "a": { "friendly_name": "Einkauf" } },
+                    "person.till": { "s": "home", "a": {} }
+                }
+            }),
+            true,
+        );
+        let HaNotice::Reset(entities) = notice else {
+            panic!("first event is a reset");
+        };
+        let ids: Vec<_> = entities.iter().map(|entity| entity.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "cover.kuche",
+                "cover.stuck",
+                "fan.recovair",
+                "scene.film",
+                "todo.einkauf"
+            ]
+        );
+        assert_eq!(entities[0].position, Some(70));
+        assert_eq!(entities[0].state, "open");
+        assert_eq!(entities[1].position, Some(100));
+        assert_eq!(entities[3].position, None);
+    }
+
+    #[test]
+    fn a_cover_that_moves_is_an_upsert_with_its_new_position() {
+        let mut book = Book::default();
+        book.apply_event(
+            &json!({ "a": { "cover.kuche": { "s": "open", "a": { "current_position": 100 } } } }),
+            true,
+        );
+        let moved = book.apply_event(
+            &json!({
+                "c": { "cover.kuche": { "+": { "s": "closing", "a": { "current_position": 60 } } } }
+            }),
+            false,
+        );
+        let HaNotice::Update { upserts, removes } = moved else {
+            panic!("later event is an update");
+        };
+        assert!(removes.is_empty());
+        assert_eq!(upserts.len(), 1);
+        assert_eq!(upserts[0].state, "closing");
+        assert_eq!(upserts[0].position, Some(60));
     }
 
     #[test]

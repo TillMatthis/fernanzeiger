@@ -60,7 +60,7 @@ async fn mock_home_assistant(listener: TcpListener, calls: tokio::sync::mpsc::Se
         .unwrap();
     socket
         .send(Message::Text(
-            r#"{"id":1,"type":"event","event":{"a":{"light.kitchen":{"s":"on","a":{"friendly_name":"Kitchen"}},"sensor.hall":{"s":"21.5","a":{"friendly_name":"Hall"}},"person.till":{"s":"home","a":{"friendly_name":"Till"}}}}}"#
+            r#"{"id":1,"type":"event","event":{"a":{"light.kitchen":{"s":"on","a":{"friendly_name":"Kitchen"}},"cover.kuche":{"s":"open","a":{"friendly_name":"Rollo Küche","current_position":70}},"scene.film":{"s":"unknown","a":{"friendly_name":"Film"}},"sensor.hall":{"s":"21.5","a":{"friendly_name":"Hall"}},"person.till":{"s":"home","a":{"friendly_name":"Till"}}}}}"#
                 .to_string(),
         ))
         .await
@@ -116,7 +116,7 @@ async fn snapshot_and_command_follow_home_assistant() {
 
     timeout(WAIT, async {
         loop {
-            if health(addr).await["entities"] == 2 {
+            if health(addr).await["entities"] == 4 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -147,13 +147,20 @@ async fn snapshot_and_command_follow_home_assistant() {
     let snapshot = next_text(&mut socket).await;
     assert_eq!(snapshot["t"], "snapshot");
     let entities = snapshot["body"]["entities"].as_array().unwrap();
-    assert_eq!(entities.len(), 2);
-    assert_eq!(entities[0]["id"], "light.kitchen");
-    assert_eq!(entities[0]["kind"], "light");
-    assert_eq!(entities[0]["name"], "Kitchen");
-    assert_eq!(entities[0]["state"], "on");
-    assert_eq!(entities[1]["id"], "sensor.hall");
-    assert_eq!(entities[1]["kind"], "sensor");
+    assert_eq!(entities.len(), 4);
+    assert_eq!(entities[0]["id"], "cover.kuche");
+    assert_eq!(entities[0]["kind"], "cover");
+    assert_eq!(entities[0]["state"], "open");
+    assert_eq!(entities[0]["position"], 70);
+    assert_eq!(entities[1]["id"], "light.kitchen");
+    assert_eq!(entities[1]["kind"], "light");
+    assert_eq!(entities[1]["name"], "Kitchen");
+    assert_eq!(entities[1]["state"], "on");
+    assert!(entities[1].get("position").is_none());
+    assert_eq!(entities[2]["id"], "scene.film");
+    assert_eq!(entities[2]["kind"], "scene");
+    assert_eq!(entities[3]["id"], "sensor.hall");
+    assert_eq!(entities[3]["kind"], "sensor");
     assert!(entities.iter().all(|entity| entity["id"] != "person.till"));
     let config = next_text(&mut socket).await;
     assert_eq!(config["t"], "config");

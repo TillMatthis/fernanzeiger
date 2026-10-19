@@ -52,7 +52,17 @@
     "nonEmpty": { "type": "string", "minLength": 1 },
     "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
     "entityKind": {
-      "enum": ["light", "switch", "sensor", "binary_sensor", "climate"]
+      "enum": [
+        "light",
+        "switch",
+        "sensor",
+        "binary_sensor",
+        "climate",
+        "scene",
+        "cover",
+        "fan",
+        "todo"
+      ]
     },
     "entity": {
       "type": "object",
@@ -64,6 +74,7 @@
         "name": { "$ref": "#/$defs/nonEmpty" },
         "state": { "type": "string" },
         "brightness": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 100 },
         "current_temperature": { "type": "number" },
         "target_temperature": { "type": "number" },
         "hvac_action": { "$ref": "#/$defs/nonEmpty" }

@@ -36,6 +36,25 @@ class ProtocolFixtureTest {
     }
 
     @Test
+    fun anEntityOfAnUnknownKindIsSkippedAndTheRestOfTheSnapshotSurvives() {
+        val raw = """{"t":"snapshot","v":1,"seq":1,"body":{"entities":[
+            {"id":"vacuum.hall","kind":"vacuum","name":"Hall","state":"docked","battery":80},
+            {"id":"light.kitchen","kind":"light","name":"Kitchen","state":"on"}
+        ],"layout":{"id":"default"}}}"""
+        val snapshot = ProtocolJson.parseFromHub(raw).message as Message.Snapshot
+        assertEquals(listOf("light.kitchen"), snapshot.entities.map { it.id })
+    }
+
+    @Test
+    fun aCoverPositionOutsideZeroToOneHundredIsRejected() {
+        val raw = """{"t":"entity_delta","v":1,"seq":2,"body":{"entities":[
+            {"id":"cover.kuche","kind":"cover","name":"Rollo","state":"open","position":101}
+        ]}}"""
+        val error = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
+        assertTrue(error is ProtocolException)
+    }
+
+    @Test
     fun parseFromHubRejectsFrameTrafficBeforeTheBody() {
         val raw = """{"t":"hello","v":1,"seq":1,"body":null}"""
         val error = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
@@ -71,8 +90,12 @@ class ProtocolFixtureTest {
             "snapshot.json" -> {
                 val snapshot = envelope.message as Message.Snapshot
                 assertEquals("default", snapshot.layout.id)
-                assertEquals("off", snapshot.entities.single().state)
-                assertEquals(EntityKind.Light, snapshot.entities.single().kind)
+                assertEquals(2, snapshot.entities.size)
+                assertEquals("off", snapshot.entities[0].state)
+                assertEquals(EntityKind.Light, snapshot.entities[0].kind)
+                assertEquals(EntityKind.Cover, snapshot.entities[1].kind)
+                assertEquals("open", snapshot.entities[1].state)
+                assertEquals(70, snapshot.entities[1].position)
             }
             "entity_delta.json" -> {
                 val delta = envelope.message as Message.EntityDelta

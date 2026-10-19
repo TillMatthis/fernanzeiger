@@ -354,8 +354,9 @@ object ProtocolJson {
 }
 
 private fun JSONArray.entities(): List<EntityState> {
-    return (0 until length()).map { index ->
+    return (0 until length()).mapNotNull { index ->
         val entity = getJSONObject(index)
+        val kind = EntityKind.fromWireOrNull(entity.requireText("kind")) ?: return@mapNotNull null
         entity.requireFields(
             setOf(
                 "id",
@@ -363,6 +364,7 @@ private fun JSONArray.entities(): List<EntityState> {
                 "name",
                 "state",
                 "brightness",
+                "position",
                 "current_temperature",
                 "target_temperature",
                 "hvac_action",
@@ -370,18 +372,20 @@ private fun JSONArray.entities(): List<EntityState> {
             setOf("id", "kind", "name", "state"),
         )
         entity.denyNull("brightness")
+        entity.denyNull("position")
         entity.denyNull("current_temperature")
         entity.denyNull("target_temperature")
         entity.denyNull("hvac_action")
         EntityState(
             id = entity.requireText("id"),
-            kind = EntityKind.fromWire(entity.requireText("kind")),
+            kind = kind,
             name = entity.requireText("name"),
             state = entity.getString("state"),
             brightness = entity.optionalBrightness(),
             currentTemperature = entity.optionalDeci("current_temperature"),
             targetTemperature = entity.optionalDeci("target_temperature"),
             hvacAction = if (entity.has("hvac_action")) entity.requireText("hvac_action") else null,
+            position = entity.optionalPosition(),
         )
     }
 }
@@ -523,6 +527,17 @@ private fun JSONObject.optionalBrightness(): Int? {
     return value
 }
 
+private fun JSONObject.optionalPosition(): Int? {
+    if (!has("position")) {
+        return null
+    }
+    val value = requireInt("position")
+    if (value !in 0..100) {
+        throw ProtocolException("position is out of range")
+    }
+    return value
+}
+
 private fun List<EntityState>.toJsonArray(): JSONArray {
     val array = JSONArray()
     for (entity in this) {
@@ -534,6 +549,7 @@ private fun List<EntityState>.toJsonArray(): JSONArray {
                 .put("state", entity.state)
                 .also { obj ->
                     entity.brightness?.let { obj.put("brightness", it) }
+                    entity.position?.let { obj.put("position", it) }
                     entity.currentTemperature?.let { obj.put("current_temperature", deciJson(it)) }
                     entity.targetTemperature?.let { obj.put("target_temperature", deciJson(it)) }
                     entity.hvacAction?.let { obj.put("hvac_action", it) }

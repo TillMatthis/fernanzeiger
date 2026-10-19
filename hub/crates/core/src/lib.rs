@@ -40,6 +40,10 @@ pub enum EntityKind {
     Sensor,
     BinarySensor,
     Climate,
+    Scene,
+    Cover,
+    Fan,
+    Todo,
 }
 
 impl EntityKind {
@@ -50,6 +54,10 @@ impl EntityKind {
             Self::Sensor => "sensor",
             Self::BinarySensor => "binary_sensor",
             Self::Climate => "climate",
+            Self::Scene => "scene",
+            Self::Cover => "cover",
+            Self::Fan => "fan",
+            Self::Todo => "todo",
         }
     }
 
@@ -61,6 +69,10 @@ impl EntityKind {
             "sensor" => Some(Self::Sensor),
             "binary_sensor" => Some(Self::BinarySensor),
             "climate" => Some(Self::Climate),
+            "scene" => Some(Self::Scene),
+            "cover" => Some(Self::Cover),
+            "fan" => Some(Self::Fan),
+            "todo" => Some(Self::Todo),
             _ => None,
         }
     }
@@ -70,6 +82,7 @@ impl EntityKind {
 ///
 /// `state` is a display string (`on`, `off`, `21.5`). `brightness` is the
 /// optional 0–255 level from Home Assistant, omitted when the device has none.
+/// `position` is a cover's `current_position`, 0 (closed) to 100 (open).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entity {
     pub id: EntityId,
@@ -77,6 +90,7 @@ pub struct Entity {
     pub name: String,
     pub state: String,
     pub brightness: Option<u8>,
+    pub position: Option<u8>,
     pub current_temperature: Option<i32>,
     pub target_temperature: Option<i32>,
     pub hvac_action: Option<String>,
@@ -132,6 +146,7 @@ mod tests {
             name: "Kitchen".to_string(),
             state: state.to_string(),
             brightness: None,
+            position: None,
             current_temperature: None,
             target_temperature: None,
             hvac_action: None,
@@ -163,6 +178,15 @@ mod tests {
             EntityKind::from_domain("binary_sensor"),
             Some(EntityKind::BinarySensor)
         );
+        for (domain, kind) in [
+            ("scene", EntityKind::Scene),
+            ("cover", EntityKind::Cover),
+            ("fan", EntityKind::Fan),
+            ("todo", EntityKind::Todo),
+        ] {
+            assert_eq!(EntityKind::from_domain(domain), Some(kind));
+            assert_eq!(kind.as_wire_name(), domain);
+        }
         assert_eq!(EntityKind::from_domain("person"), None);
     }
 }

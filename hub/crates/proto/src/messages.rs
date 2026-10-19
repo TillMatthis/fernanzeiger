@@ -60,6 +60,10 @@ pub enum EntityKind {
     Sensor,
     BinarySensor,
     Climate,
+    Scene,
+    Cover,
+    Fan,
+    Todo,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -72,6 +76,9 @@ pub struct EntityState {
     /// Home Assistant brightness, 0–255. Omitted when the device has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u8>,
+    /// Cover `current_position`, 0 (closed) to 100 (open). Omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u8>,
     /// Climate `current_temperature`. Omitted for other domains.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_temperature: Option<Deci>,

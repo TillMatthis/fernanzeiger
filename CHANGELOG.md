@@ -8,6 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Added
 
+- The hub passes `scene`, `cover`, `fan`, and `todo` entities from Home Assistant to the frame, and a cover carries its `position` (0–100, from `current_position`). Commands needed no change: `scene.turn_on` and `cover.open_cover` already reach Home Assistant through `call_service`. The frame still draws these widgets as placeholders.
 - MCP server on `/mcp` (Streamable HTTP, no sessions, official `rmcp` SDK), on the API address and behind the same bearer token. Tools: `list_frames`, `get_state`, `set_assistant`, `send_message`, `list_messages`, `delete_message`, `wait_for_events`. Each runs the same function as its `/api/v1` route and returns the same JSON. `FERNANZEIGER_MCP_ALLOWED_HOSTS` limits the accepted `Host` values; requests with an `Origin` header are refused.
 - Message queue. `POST /api/v1/messages` accepts text, priority, TTL, sender, frame, and a dedupe key. The hub shows one bubble or takeover per frame, keeps info as a badge, and lets critical through quiet hours. The frame draws the bubble and the takeover and taps back `message_ack`. `fz msg` sends one.
 - Phase 1 HTTP API on `/api/v1` when `FERNANZEIGER_API_TOKEN` is set: connected frames, the entity snapshot, an assistant cue (`preset`, `sequence`, `look`, `clock`), and a server-sent event stream. `hub/scripts/fz` calls it. The plan for the rest of the system API, the message queue, and sound is `docs/system-api-plan.md`.
@@ -30,6 +31,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- The frame skips an entity whose `kind` it does not know instead of dropping the whole `snapshot` or `entity_delta`. Install this build before upgrading to a hub that sends the new kinds: an older frame drops any message that carries one.
 - The mDNS advertisement follows the listen address: IPv4 only for `0.0.0.0`, both families for `[::]`, one address for a specific bind. It used to list every interface address, including a dozen link-local IPv6 addresses the hub does not answer on.
 - The hub logs what the mDNS daemon does (`mdns announced ...`, address changes, name conflicts, errors). If no announcement goes out within 5 s it prints a warning with the likely causes, such as a missing macOS Local Network permission for the launching app. Registration used to print `mdns advertising` whether or not anything was sent.
 - The hub stops on Ctrl-C and SIGTERM and withdraws its mDNS record with goodbye packets, so a stopped hub leaves the frame's and the browsers' lists at once instead of after 75 minutes. `docker stop` no longer waits for the SIGKILL.

@@ -52,7 +52,7 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 
 `config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.
 
-An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, or `climate`. `state` is a display string (`on`, `off`, `heat`, `auto`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. A climate entity may also include `current_temperature`, `target_temperature` (JSON numbers, one decimal, degrees), and `hvac_action` (`heating`, `idle`, …). Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`.
+An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `kind` is `light`, `switch`, `sensor`, `binary_sensor`, `climate`, `scene`, `cover`, `fan`, or `todo`. `state` is a display string (`on`, `off`, `heat`, `auto`). `brightness` is an integer 0–255 from Home Assistant, omitted when the device has none. A cover may also include `position`, an integer 0 (closed) to 100 (open) from `current_position`; its `state` is `open`, `closed`, `opening`, `closing`, or `unavailable`. A scene's `state` is the time it was last activated, or `unknown`. A climate entity may also include `current_temperature`, `target_temperature` (JSON numbers, one decimal, degrees), and `hvac_action` (`heating`, `idle`, …). Do not send `null`. `layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`.
 
 `forecast` and `calendar` are full replacements. The hub refreshes them from `weather.get_forecasts` and `calendar.get_events`. A daily slot may include `low` (Home Assistant `templow`). A weather widget may name a climate entity in `options.climate`; that entity arrives through the snapshot, not the forecast. Calendar colours include `indigo`, `lime` (`#d9e84a` for Schule), and `martina` (`#3f9c95`, night `#2a6b66`).
 
@@ -107,7 +107,7 @@ An `assistant` or `habitat` widget may set `options.clock` to `auto`, `small`, `
 
 `layout` on a snapshot stays `{ "id" }`. The template lives on `config`, not on `layout`. `night_mode` is still accepted and not applied. `template.night` is the hysteresis the frame will use later (`lux_on`, `lux_off`, `delay_s`).
 
-`entity_delta` lists entities that changed. It cannot remove an id, so a removed entity is delivered as a new `snapshot`. Domains outside the five entity kinds are not sent.
+`entity_delta` lists entities that changed. It cannot remove an id, so a removed entity is delivered as a new `snapshot`. Domains outside the nine entity kinds are not sent. A frame skips an entity whose `kind` it does not know instead of rejecting the message.
 
 ## Version mismatch
 
