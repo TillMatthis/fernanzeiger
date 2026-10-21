@@ -12,25 +12,37 @@ use fernanzeiger_proto::{
 
 use crate::frames::{FrameCue, FrameDirectory, HubEvent};
 
+/// Whether it is quiet hours right now.
+pub(crate) type QuietCheck = Arc<dyn Fn() -> bool + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct Inbox {
     queue: Arc<Mutex<MessageQueue>>,
     directory: FrameDirectory,
+    quiet: QuietCheck,
 }
 
 impl Inbox {
+    /// An inbox that reads quiet hours (22:00 to 07:00) from the machine's clock.
     pub(crate) fn new(directory: FrameDirectory) -> Self {
         Self {
             queue: Arc::new(Mutex::new(MessageQueue::new(QueueConfig::default()))),
             directory,
+            quiet: Arc::new(quiet_now),
         }
+    }
+
+    /// The same inbox and queue with another way to tell quiet hours.
+    pub(crate) fn with_quiet(mut self, quiet: QuietCheck) -> Self {
+        self.quiet = quiet;
+        self
     }
 
     pub(crate) fn post(&self, message: NewMessage) -> Result<EnqueueResult, QueueError> {
         let now = crate::frames::now_ms();
         let connected = self.directory.frame_ids();
         let mut queue = self.queue.lock().expect("messages");
-        let (result, effects) = queue.enqueue(message, now, &connected, quiet_now())?;
+        let (result, effects) = queue.enqueue(message, now, &connected, (self.quiet)())?;
         drop(queue);
         self.apply(effects);
         Ok(result)
@@ -40,7 +52,7 @@ impl Inbox {
         let now = crate::frames::now_ms();
         let connected = self.directory.frame_ids();
         let mut queue = self.queue.lock().expect("messages");
-        let Some(effects) = queue.delete(id, now, &connected, quiet_now()) else {
+        let Some(effects) = queue.delete(id, now, &connected, (self.quiet)()) else {
             return false;
         };
         drop(queue);
@@ -52,7 +64,7 @@ impl Inbox {
         let now = crate::frames::now_ms();
         let connected = self.directory.frame_ids();
         let mut queue = self.queue.lock().expect("messages");
-        let Some(effects) = queue.ack(id, frame_id, now, &connected, quiet_now()) else {
+        let Some(effects) = queue.ack(id, frame_id, now, &connected, (self.quiet)()) else {
             return false;
         };
         drop(queue);
@@ -64,7 +76,7 @@ impl Inbox {
         let now = crate::frames::now_ms();
         let connected = self.directory.frame_ids();
         let mut queue = self.queue.lock().expect("messages");
-        let effects = queue.tick(now, &connected, quiet_now());
+        let effects = queue.tick(now, &connected, (self.quiet)());
         drop(queue);
         self.apply(effects);
     }

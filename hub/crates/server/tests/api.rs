@@ -16,15 +16,21 @@ use tokio_tungstenite::tungstenite::Message;
 const WAIT: Duration = Duration::from_secs(5);
 const TOKEN: &str = "test-token";
 
-async fn spawn() -> std::net::SocketAddr {
+/// A hub whose quiet hours are decided here, not by the clock of the machine.
+async fn spawn_quiet(quiet: bool) -> std::net::SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let mut state = AppState::standalone();
     state.enable_api(TOKEN, true);
+    state.set_quiet_hours(move || quiet);
     tokio::spawn(async move {
         serve_with(listener, state).await.unwrap();
     });
     addr
+}
+
+async fn spawn() -> std::net::SocketAddr {
+    spawn_quiet(false).await
 }
 
 fn hello() -> String {
@@ -233,4 +239,26 @@ async fn next_text(
         Message::Text(text) => serde_json::from_str(&text).unwrap(),
         other => panic!("expected text, got {other:?}"),
     }
+}
+
+#[tokio::test]
+async fn a_normal_message_is_only_a_badge_in_quiet_hours() {
+    let addr = spawn_quiet(true).await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"The doorbell rang","title":"Door","priority":"normal","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let shown = next_text(&mut socket).await;
+    assert_eq!(shown["t"], "message_show");
+    assert_eq!(shown["body"]["surface"], "badge");
 }

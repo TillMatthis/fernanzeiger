@@ -107,6 +107,13 @@ impl AppState {
         self.inbox.tick();
     }
 
+    /// Decide when it is quiet hours for messages. The default reads the clock
+    /// of the machine (22:00 to 07:00); a test sets it so it does not depend on
+    /// the time of day.
+    pub fn set_quiet_hours(&mut self, quiet: impl Fn() -> bool + Send + Sync + 'static) {
+        self.inbox = self.inbox.clone().with_quiet(std::sync::Arc::new(quiet));
+    }
+
     /// Send one template to every frame after its `hello`.
     pub fn set_layout(&mut self, layout: Config) {
         self.set_layouts(Layouts::single(layout));
