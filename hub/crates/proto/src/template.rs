@@ -574,6 +574,56 @@ mod tests {
     }
 
     #[test]
+    fn the_seven_inch_wall_template_fills_the_five_by_three_grid() {
+        let template = load("wand-7zoll.json");
+        assert_eq!(template.profile_id(), "wall-1024x600");
+        let home = template.page("home").unwrap();
+        let cells: Vec<(&str, u32, u32, u32, u32)> = home
+            .widgets
+            .iter()
+            .map(|w| (w.id.as_str(), w.col, w.row, w.w, w.h))
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                ("assistent", 0, 0, 4, 2),
+                ("licht_gruppe_1", 4, 0, 1, 1),
+                ("licht_gruppe_2", 4, 1, 1, 1),
+                ("szenen", 0, 2, 5, 1),
+            ]
+        );
+        let bar = home.widgets.iter().find(|w| w.id == "szenen").unwrap();
+        assert_eq!(bar.kind, "scene_bar");
+        assert_eq!(bar.entity_id.ids().len(), 5);
+
+        // The five-wide bar exists on this grid only; the 6x4 grid has no 5x1.
+        let default = Profiles::builtin().default_profile();
+        assert!(template
+            .validate_in(default)
+            .unwrap_err()
+            .contains("size 5x1"));
+    }
+
+    #[test]
+    fn every_example_template_validates() {
+        let mut seen = 0;
+        for entry in fs::read_dir(templates_dir()).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|ext| ext != "json") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            let template: FrameTemplate = serde_json::from_str(&text)
+                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            template
+                .validate()
+                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            seen += 1;
+        }
+        assert!(seen >= 3, "found {seen} example templates");
+    }
+
+    #[test]
     fn unknown_widget_kind_is_valid() {
         let mut template = page(vec![widget("a", 0, 0, 1, 1)]);
         template.pages[0].widgets[0].kind = "not-a-real-widget".to_string();

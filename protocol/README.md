@@ -62,7 +62,7 @@ An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `ki
 
 `config.template` is the per-frame layout. Omit it when the hub has no file; do not send `null`. The frame keeps the last template it stored and draws that while the hub is unreachable. A later `config` with a template replaces it live.
 
-The file on disk is the template object, not the envelope and not the old tile list. [`schema/template.schema.json`](schema/template.schema.json) is the shape. Examples are `protocol/templates/kueche-flur.json` (the kitchen/hall frame, including `TODO.` entity ids) and `protocol/templates/home.json`.
+The file on disk is the template object, not the envelope and not the old tile list. [`schema/template.schema.json`](schema/template.schema.json) is the shape. Examples are `protocol/templates/kueche-flur.json` (the kitchen/hall frame, including `TODO.` entity ids), `protocol/templates/home.json`, and `protocol/templates/wand-7zoll.json` (the 7 inch wall panel on profile `wall-1024x600`, with `TODO.` entity ids). Every file in that directory must validate against the profile it names; a test checks that.
 
 ```json
 {
