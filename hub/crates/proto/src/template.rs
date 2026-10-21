@@ -1,7 +1,8 @@
 //! Per-frame template. The file is not an envelope.
 //!
-//! Pages are `grid` or `fullscreen`. Widgets sit on a 6×4 grid. The frame
-//! draws unknown `kind`s as placeholders, so validation accepts them.
+//! Pages are `grid` or `fullscreen`. Widgets sit on the grid of the template's
+//! profile (6×4 unless `profile` says otherwise). The frame draws unknown
+//! `kind`s as placeholders, so validation accepts them.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -11,23 +12,10 @@ use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::profile::{Profile, Profiles, RailPosition, DEFAULT_PROFILE};
+
 /// Rail entry that opens the all-pages overview. It is not a page id.
 pub const OVERVIEW_PAGE: &str = "__overview";
-
-pub const GRID_COLS: u32 = 6;
-pub const GRID_ROWS: u32 = 4;
-
-/// S 1×1, M 2×1, L 2×2, 2×3, the 6×1 scene bar, and the fixed XL spans.
-const ALLOWED_SIZES: &[(u32, u32)] = &[
-    (1, 1),
-    (2, 1),
-    (6, 1),
-    (2, 2),
-    (2, 3),
-    (4, 2),
-    (6, 2),
-    (6, 4),
-];
 
 const DEFAULT_IDLE_S: u32 = 60;
 
@@ -176,6 +164,11 @@ pub struct Night {
 pub struct FrameTemplate {
     pub version: u32,
     pub frame_id: String,
+    /// The profile whose grid `col`, `row`, `w`, and `h` are written for.
+    /// Omitted means `wall-1280x800`. It is a property of the file: the hub
+    /// never sends it, because a frame rejects fields it does not know.
+    #[serde(default, skip_serializing)]
+    pub profile: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub calendars: Vec<CalendarSource>,
     pub pages: Vec<Page>,
@@ -185,6 +178,11 @@ pub struct FrameTemplate {
 }
 
 impl FrameTemplate {
+    /// The id of the profile this template is written for.
+    pub fn profile_id(&self) -> &str {
+        self.profile.as_deref().unwrap_or(DEFAULT_PROFILE)
+    }
+
     pub fn page(&self, id: &str) -> Option<&Page> {
         self.pages.iter().find(|page| page.id == id)
     }
@@ -218,8 +216,18 @@ impl FrameTemplate {
         ids
     }
 
-    /// Geometry, identity, and references. Unknown widget kinds are allowed.
+    /// Geometry on the template's own profile, identity, and references.
     pub fn validate(&self) -> Result<(), String> {
+        let profile = Profiles::builtin()
+            .get(self.profile_id())
+            .ok_or_else(|| format!("unknown profile {}", self.profile_id()))?;
+        self.validate_in(profile)
+    }
+
+    /// Geometry on `profile`, identity, and references. Unknown widget kinds
+    /// are allowed. Which profile the template is written for is not checked
+    /// here; compare [`FrameTemplate::profile_id`] with the frame's profile.
+    pub fn validate_in(&self, profile: &Profile) -> Result<(), String> {
         if self.version != 1 {
             return Err(format!("unsupported template version {}", self.version));
         }
@@ -237,7 +245,7 @@ impl FrameTemplate {
                 return Err(format!("duplicate page id {}", page.id));
             }
             pages.insert(page.id.as_str(), page);
-            validate_widgets(page)?;
+            validate_widgets(page, profile)?;
         }
 
         let mut calendar_ids = HashSet::new();
@@ -259,6 +267,9 @@ impl FrameTemplate {
             }
         }
 
+        if profile.rail.position == RailPosition::None && !self.rail.is_empty() {
+            return Err(format!("profile {} has no rail", profile.id));
+        }
         validate_rail(&self.rail, &pages)?;
 
         if !page_ids.contains(self.idle.home_page.as_str()) {
@@ -277,7 +288,8 @@ impl FrameTemplate {
     }
 }
 
-fn validate_widgets(page: &Page) -> Result<(), String> {
+fn validate_widgets(page: &Page, profile: &Profile) -> Result<(), String> {
+    let allowed = profile.allowed_sizes();
     let mut ids = HashSet::new();
     for widget in &page.widgets {
         nonempty("widget.id", &widget.id)?;
@@ -302,18 +314,24 @@ fn validate_widgets(page: &Page) -> Result<(), String> {
                 widget.id, page.id
             ));
         }
-        if !ALLOWED_SIZES.contains(&(widget.w, widget.h)) {
+        if !allowed.contains(&(widget.w, widget.h)) {
+            let list: Vec<String> = allowed.iter().map(|(w, h)| format!("{w}x{h}")).collect();
             return Err(format!(
-                "widget {} on page {} has size {}x{} (allowed: S 1x1, M 2x1, L 2x2, 2x3, 6x1, 4x2, 6x2, 6x4)",
-                widget.id, page.id, widget.w, widget.h
+                "widget {} on page {} has size {}x{} (allowed on {}: {})",
+                widget.id,
+                page.id,
+                widget.w,
+                widget.h,
+                profile.id,
+                list.join(", ")
             ));
         }
-        if widget.col.saturating_add(widget.w) > GRID_COLS
-            || widget.row.saturating_add(widget.h) > GRID_ROWS
+        if widget.col.saturating_add(widget.w) > profile.grid.cols
+            || widget.row.saturating_add(widget.h) > profile.grid.rows
         {
             return Err(format!(
-                "widget {} on page {} is outside the {}x{} grid",
-                widget.id, page.id, GRID_COLS, GRID_ROWS
+                "widget {} on page {} is outside the {}x{} grid of {}",
+                widget.id, page.id, profile.grid.cols, profile.grid.rows, profile.id
             ));
         }
     }
@@ -442,6 +460,7 @@ mod tests {
         FrameTemplate {
             version: 1,
             frame_id: "demo".to_string(),
+            profile: None,
             calendars: Vec::new(),
             pages: vec![Page {
                 id: "home".to_string(),
@@ -575,10 +594,113 @@ mod tests {
 
     #[test]
     fn documented_spans_fit_the_grid() {
-        for (w, h) in ALLOWED_SIZES {
-            let template = page(vec![widget("a", 0, 0, *w, *h)]);
-            assert!(template.validate().is_ok(), "{w}x{h}");
+        for profile in Profiles::builtin().iter() {
+            for (w, h) in profile.allowed_sizes() {
+                let template = page(vec![widget("a", 0, 0, w, h)]);
+                assert!(
+                    template.validate_in(profile).is_ok(),
+                    "{w}x{h} on {}",
+                    profile.id
+                );
+            }
         }
+    }
+
+    fn seven_inch() -> &'static Profile {
+        Profiles::builtin().get("wall-1024x600").unwrap()
+    }
+
+    #[test]
+    fn a_template_without_a_profile_is_written_for_the_default() {
+        let template = page(vec![]);
+        assert_eq!(template.profile_id(), DEFAULT_PROFILE);
+        assert!(template.validate().is_ok());
+    }
+
+    #[test]
+    fn the_profile_is_read_from_the_file_and_never_sent() {
+        let parsed: FrameTemplate = serde_json::from_str(
+            r#"{
+                "version": 1,
+                "frame_id": "demo",
+                "profile": "wall-1024x600",
+                "pages": [{"id": "home", "title": "Home", "type": "grid", "widgets": []}],
+                "rail": [],
+                "idle": {"home_page": "home"},
+                "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.profile_id(), "wall-1024x600");
+        assert!(parsed.validate().is_ok());
+        let sent = serde_json::to_value(&parsed).unwrap();
+        assert!(sent.get("profile").is_none(), "{sent}");
+    }
+
+    #[test]
+    fn an_unknown_profile_fails() {
+        let mut template = page(vec![]);
+        template.profile = Some("wall-800x480".to_string());
+        assert!(template
+            .validate()
+            .unwrap_err()
+            .contains("unknown profile wall-800x480"));
+    }
+
+    #[test]
+    fn the_grid_is_the_grid_of_the_profile() {
+        let profile = seven_inch();
+
+        let fits = page(vec![widget("a", 3, 2, 2, 1)]);
+        assert!(fits.validate_in(profile).is_ok());
+
+        let sixth_column = page(vec![widget("a", 5, 0, 1, 1)]);
+        assert!(sixth_column
+            .validate_in(profile)
+            .unwrap_err()
+            .contains("outside the 5x3 grid of wall-1024x600"));
+        assert!(sixth_column.validate().is_ok());
+
+        let fourth_row = page(vec![widget("a", 0, 3, 1, 1)]);
+        assert!(fourth_row
+            .validate_in(profile)
+            .unwrap_err()
+            .contains("outside"));
+    }
+
+    #[test]
+    fn the_full_width_bar_is_as_wide_as_the_profile() {
+        let profile = seven_inch();
+        let bar = page(vec![widget("a", 0, 0, 5, 1)]);
+        assert!(bar.validate_in(profile).is_ok());
+
+        let six_wide = page(vec![widget("a", 0, 0, 6, 1)]);
+        let err = six_wide.validate_in(profile).unwrap_err();
+        assert!(err.contains("size 6x1"), "{err}");
+        assert!(err.contains("5x1"), "{err}");
+    }
+
+    #[test]
+    fn a_profile_without_a_rail_takes_no_rail_items() {
+        let mut profile = Profiles::builtin().default_profile().clone();
+        profile.id = "satellite-test".to_string();
+        profile.rail = crate::profile::Rail {
+            position: RailPosition::None,
+            size: 0,
+            item: 0,
+        };
+        profile.margin.x = 72;
+        profile.validate().unwrap();
+
+        let with_rail = page(vec![]);
+        assert!(with_rail
+            .validate_in(&profile)
+            .unwrap_err()
+            .contains("has no rail"));
+
+        let mut without = page(vec![]);
+        without.rail.clear();
+        assert!(without.validate_in(&profile).is_ok());
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
-    accept_inbound, Accept, Ack, Command, Config, Decoded, Envelope, ErrorBody, ErrorCode, Hello,
+    accept_inbound, Accept, Ack, Command, Decoded, Envelope, ErrorBody, ErrorCode, Hello,
     Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -21,6 +21,7 @@ use crate::catalog::{Catalog, CatalogEvent};
 use crate::feeds::Feeds;
 use crate::frames::{FrameCue, FrameDirectory};
 use crate::inbox::Inbox;
+use crate::layout::Layouts;
 
 /// Outbound texts waiting on a slow frame. Pings share this bound.
 pub(crate) const OUTBOUND_QUEUE: usize = 16;
@@ -51,7 +52,7 @@ struct Session {
     outbound: SeqGate,
     catalog: Catalog,
     ha: Option<HaHandle>,
-    layout: Config,
+    layouts: Layouts,
     feeds: Feeds,
     directory: FrameDirectory,
     inbox: Inbox,
@@ -99,7 +100,12 @@ impl Session {
                 if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
                     return Action::Stop;
                 }
-                if self.send_message(Proto::Config(self.layout.clone())) == Step::Stop {
+                let config = self.layouts.config_for(
+                    &hello.frame_id,
+                    hello.screen.width,
+                    hello.screen.height,
+                );
+                if self.send_message(Proto::Config(config)) == Step::Stop {
                     return Action::Stop;
                 }
                 step_action(self.send_feeds())
@@ -311,7 +317,7 @@ pub(crate) async fn run(
     inbox: Inbox,
     catalog: Catalog,
     ha: Option<HaHandle>,
-    layout: Config,
+    layouts: Layouts,
     feeds: Feeds,
 ) {
     let (mut sink, mut stream) = socket.split();
@@ -345,7 +351,7 @@ pub(crate) async fn run(
         outbound: SeqGate::new(),
         catalog,
         ha,
-        layout,
+        layouts,
         feeds,
         directory,
         inbox,

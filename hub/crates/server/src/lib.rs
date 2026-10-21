@@ -29,7 +29,9 @@ use tokio::net::TcpListener;
 use hyper_util as _;
 
 pub use fernanzeiger_ha::HaConfig;
-pub use layout::{empty_layout, load_template};
+pub use layout::{
+    empty_layout, load_template, load_templates, parse_template, Layouts, LoadedTemplates,
+};
 pub use mdns::advertise;
 
 #[derive(Clone)]
@@ -42,7 +44,7 @@ pub struct AppState {
     api_on_hub: bool,
     mcp_hosts: Vec<String>,
     ha: Option<fernanzeiger_ha::HaHandle>,
-    layout: Config,
+    layouts: Layouts,
 }
 
 impl AppState {
@@ -58,7 +60,7 @@ impl AppState {
             api_on_hub: false,
             mcp_hosts: Vec::new(),
             ha: None,
-            layout: layout::empty_layout(),
+            layouts: Layouts::single(layout::empty_layout()),
         }
     }
 
@@ -105,9 +107,15 @@ impl AppState {
         self.inbox.tick();
     }
 
-    /// Replace the template sent after each `hello`.
+    /// Send one template to every frame after its `hello`.
     pub fn set_layout(&mut self, layout: Config) {
-        self.layout = layout;
+        self.set_layouts(Layouts::single(layout));
+    }
+
+    /// Replace the templates sent after each `hello`: one per frame, and the
+    /// fallback for every other frame.
+    pub fn set_layouts(&mut self, layouts: Layouts) {
+        self.layouts = layouts;
         self.start_feeds();
     }
 
@@ -116,10 +124,11 @@ impl AppState {
         let Some(ha) = self.ha.clone() else {
             return;
         };
-        let Some(template) = self.layout.template.clone() else {
-            return;
-        };
-        self.feeds.follow(ha, template);
+        self.feeds.follow(
+            ha,
+            self.layouts.weather_entity_ids(),
+            self.layouts.calendar_entity_ids(),
+        );
     }
 
     /// Spawn the Home Assistant client and feed its entities into the catalog.
@@ -185,9 +194,9 @@ async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> im
     let inbox = state.inbox.clone();
     let catalog = state.catalog.clone();
     let ha = state.ha.clone();
-    let layout = state.layout.clone();
+    let layouts = state.layouts.clone();
     let feeds = state.feeds.clone();
-    ws.on_upgrade(move |socket| session::run(socket, directory, inbox, catalog, ha, layout, feeds))
+    ws.on_upgrade(move |socket| session::run(socket, directory, inbox, catalog, ha, layouts, feeds))
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

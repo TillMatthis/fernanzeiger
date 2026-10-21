@@ -1,12 +1,15 @@
-//! Per-frame template the hub sends in `config`.
+//! Templates the hub sends in `config`.
 //!
-//! The file is the template object, not an envelope and not the old tile list.
-//! See `protocol/README.md`.
+//! A file is the template object, not an envelope and not the old tile list.
+//! See `protocol/README.md`. A template is written for one profile and, in a
+//! directory, for one frame.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use fernanzeiger_proto::{Config, FrameTemplate, NightMode};
+use fernanzeiger_proto::{Config, FrameTemplate, NightMode, Profiles};
 
 pub fn empty_layout() -> Config {
     Config {
@@ -15,10 +18,16 @@ pub fn empty_layout() -> Config {
     }
 }
 
-/// Read a template file and wrap it in `config` with `night_mode` `auto`.
+/// Read a template file and wrap it in `config` with `night_mode` `auto`. The
+/// geometry is checked against the profile the file names.
 pub fn load_template(path: &Path) -> Result<Config, String> {
     let text = fs::read_to_string(path).map_err(|err| err.to_string())?;
-    let template: FrameTemplate = serde_json::from_str(&text).map_err(|err| err.to_string())?;
+    parse_template(&text)
+}
+
+/// The same as [`load_template`] for the text of a file.
+pub fn parse_template(text: &str) -> Result<Config, String> {
+    let template: FrameTemplate = serde_json::from_str(text).map_err(|err| err.to_string())?;
     template.validate()?;
     Ok(Config {
         night_mode: NightMode::Auto,
@@ -26,10 +35,144 @@ pub fn load_template(path: &Path) -> Result<Config, String> {
     })
 }
 
+/// What [`load_templates`] found in a directory.
+#[derive(Debug, Default)]
+pub struct LoadedTemplates {
+    /// Valid templates by `frame_id`.
+    pub frames: BTreeMap<String, Config>,
+    /// Files that were left out, with the reason.
+    pub skipped: Vec<(PathBuf, String)>,
+}
+
+/// Read `<frame_id>.json` for every frame in `dir`. A file that does not parse,
+/// does not fit its profile, or is named for another frame is skipped and
+/// reported; the rest still load. Files that do not end in `.json` are ignored.
+pub fn load_templates(dir: &Path) -> Result<LoadedTemplates, String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|err| format!("{}: {err}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json") && path.is_file())
+        .collect();
+    paths.sort();
+
+    let mut loaded = LoadedTemplates::default();
+    for path in paths {
+        let config = match load_template(&path) {
+            Ok(config) => config,
+            Err(err) => {
+                loaded.skipped.push((path, err));
+                continue;
+            }
+        };
+        let frame_id = config
+            .template
+            .as_ref()
+            .map(|template| template.frame_id.clone())
+            .unwrap_or_default();
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
+        if stem != frame_id {
+            loaded.skipped.push((
+                path.clone(),
+                format!("the file is named {stem} but the template is for frame {frame_id}"),
+            ));
+            continue;
+        }
+        loaded.frames.insert(frame_id, config);
+    }
+    Ok(loaded)
+}
+
+/// The templates of a hub: one per frame, and the one every other frame gets.
+#[derive(Debug, Clone)]
+pub struct Layouts {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    fallback: Config,
+    frames: BTreeMap<String, Config>,
+}
+
+impl Layouts {
+    pub fn new(fallback: Config, frames: BTreeMap<String, Config>) -> Self {
+        Self {
+            inner: Arc::new(Inner { fallback, frames }),
+        }
+    }
+
+    /// One template for every frame, as before per-frame templates.
+    pub fn single(config: Config) -> Self {
+        Self::new(config, BTreeMap::new())
+    }
+
+    pub fn frame_ids(&self) -> impl Iterator<Item = &str> {
+        self.inner.frames.keys().map(String::as_str)
+    }
+
+    fn templates(&self) -> impl Iterator<Item = &FrameTemplate> {
+        self.inner
+            .frames
+            .values()
+            .chain(std::iter::once(&self.inner.fallback))
+            .filter_map(|config| config.template.as_ref())
+    }
+
+    /// Weather entities to forecast, over every template.
+    pub(crate) fn weather_entity_ids(&self) -> Vec<String> {
+        let ids: BTreeSet<String> = self
+            .templates()
+            .flat_map(FrameTemplate::weather_entity_ids)
+            .collect();
+        ids.into_iter().collect()
+    }
+
+    /// Calendar entities to poll, over every template.
+    pub(crate) fn calendar_entity_ids(&self) -> Vec<String> {
+        let ids: BTreeSet<String> = self
+            .templates()
+            .flat_map(FrameTemplate::calendar_entity_ids)
+            .collect();
+        ids.into_iter().collect()
+    }
+
+    /// The `config` for a frame that just said hello: its own template, else
+    /// the fallback. A template written for another profile than the frame's
+    /// is not sent, so a frame keeps the template it cached.
+    pub(crate) fn config_for(&self, frame_id: &str, width: u32, height: u32) -> Config {
+        let profiles = Profiles::builtin();
+        let profile = profiles.for_screen(width, height);
+        if profiles.for_exact_screen(width, height).is_none() {
+            eprintln!(
+                "frame {frame_id} has the screen {width}x{height}, which has no profile; using {}",
+                profile.id
+            );
+        }
+        let config = self
+            .inner
+            .frames
+            .get(frame_id)
+            .unwrap_or(&self.inner.fallback);
+        match &config.template {
+            Some(template) if template.profile_id() != profile.id => {
+                eprintln!(
+                    "frame {frame_id} is {} ({width}x{height}), but its template is written for {}; sending no template",
+                    profile.id,
+                    template.profile_id()
+                );
+                empty_layout()
+            }
+            _ => config.clone(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn templates_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../protocol/templates")
@@ -82,5 +225,152 @@ mod tests {
         let err = load_template(&path).unwrap_err();
         assert!(err.contains("overlap"), "{err}");
         let _ = fs::remove_file(path);
+    }
+
+    const SEVEN_INCH: &str = r#"{
+        "version": 1,
+        "frame_id": "wohnen",
+        "profile": "wall-1024x600",
+        "pages": [{"id": "home", "title": "Home", "type": "grid", "widgets": [
+            {"id": "bar", "kind": "scene_bar", "entity_id": null, "col": 0, "row": 2, "w": 5, "h": 1}
+        ]}],
+        "rail": [{"page": "home", "icon": "house", "label": "Home"}],
+        "idle": {"home_page": "home"},
+        "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+    }"#;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "fernanzeiger-layouts-{}-{name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn family() -> Config {
+        load_template(&templates_dir().join("kueche-flur.json")).unwrap()
+    }
+
+    fn seven_inch() -> Config {
+        parse_template(SEVEN_INCH).unwrap()
+    }
+
+    #[test]
+    fn a_template_is_checked_against_the_profile_it_names() {
+        let config = seven_inch();
+        let template = config.template.unwrap();
+        assert_eq!(template.profile_id(), "wall-1024x600");
+
+        let wide = SEVEN_INCH.replace(r#""w": 5"#, r#""w": 6"#);
+        let err = parse_template(&wide).unwrap_err();
+        assert!(err.contains("size 6x1"), "{err}");
+    }
+
+    #[test]
+    fn a_directory_loads_one_template_per_frame_and_reports_the_rest() {
+        let dir = scratch("directory");
+        fs::write(dir.join("wohnen.json"), SEVEN_INCH).unwrap();
+        fs::copy(
+            templates_dir().join("kueche-flur.json"),
+            dir.join("kueche-flur.json"),
+        )
+        .unwrap();
+        fs::copy(
+            templates_dir().join("kueche-flur.json"),
+            dir.join("anderer-name.json"),
+        )
+        .unwrap();
+        fs::write(dir.join("kaputt.json"), "{").unwrap();
+        fs::write(dir.join("notes.txt"), "not a template").unwrap();
+
+        let loaded = load_templates(&dir).unwrap();
+        let ids: Vec<&String> = loaded.frames.keys().collect();
+        assert_eq!(ids, ["kueche-flur", "wohnen"]);
+        let mut skipped: Vec<String> = loaded
+            .skipped
+            .iter()
+            .map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        skipped.sort();
+        assert_eq!(skipped, ["anderer-name.json", "kaputt.json"]);
+        let named = loaded
+            .skipped
+            .iter()
+            .find(|(path, _)| path.ends_with("anderer-name.json"))
+            .unwrap();
+        assert!(named.1.contains("kueche-flur"), "{}", named.1);
+        let _ = fs::remove_dir_all(dir);
+
+        assert!(load_templates(Path::new("/nonexistent/templates")).is_err());
+    }
+
+    fn layouts() -> Layouts {
+        let mut frames = BTreeMap::new();
+        frames.insert("wohnen".to_string(), seven_inch());
+        Layouts::new(family(), frames)
+    }
+
+    fn sent(config: &Config) -> Option<&str> {
+        config.template.as_ref().map(|t| t.frame_id.as_str())
+    }
+
+    #[test]
+    fn a_frame_gets_its_own_template_before_the_fallback() {
+        let layouts = layouts();
+        assert_eq!(
+            sent(&layouts.config_for("wohnen", 1024, 600)),
+            Some("wohnen")
+        );
+        assert_eq!(
+            sent(&layouts.config_for("kueche-flur", 1280, 800)),
+            Some("kueche-flur")
+        );
+        assert_eq!(
+            sent(&layouts.config_for("irgendein-panel", 1280, 800)),
+            Some("kueche-flur")
+        );
+        assert_eq!(layouts.frame_ids().collect::<Vec<_>>(), ["wohnen"]);
+    }
+
+    #[test]
+    fn a_template_for_another_profile_is_not_sent() {
+        let layouts = layouts();
+        // The 1280x800 template of the fallback, to a 1024x600 frame.
+        assert!(layouts
+            .config_for("irgendein-panel", 1024, 600)
+            .template
+            .is_none());
+        // The 1024x600 template, to a frame that says it is 1280x800.
+        assert!(layouts.config_for("wohnen", 1280, 800).template.is_none());
+    }
+
+    #[test]
+    fn an_unknown_screen_size_keeps_the_template_of_before() {
+        let layouts = layouts();
+        assert_eq!(
+            sent(&layouts.config_for("irgendein-panel", 1366, 768)),
+            Some("kueche-flur")
+        );
+        assert!(layouts.config_for("wohnen", 1366, 768).template.is_none());
+    }
+
+    #[test]
+    fn feeds_follow_every_template() {
+        let mut frames = BTreeMap::new();
+        frames.insert("wohnen".to_string(), seven_inch());
+        let both = Layouts::new(family(), frames.clone());
+        assert_eq!(
+            both.weather_entity_ids(),
+            vec!["weather.forecast_home".to_string()]
+        );
+        assert!(both
+            .calendar_entity_ids()
+            .contains(&"calendar.martina_arbeit".to_string()));
+
+        let none = Layouts::new(empty_layout(), frames);
+        assert!(none.weather_entity_ids().is_empty());
+        assert!(none.calendar_entity_ids().is_empty());
     }
 }

@@ -2,9 +2,11 @@
 //!
 //! `FERNANZEIGER_BIND` overrides the listen address (default `0.0.0.0:8787`).
 //! `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` connect Home Assistant.
-//! Either one missing leaves the snapshot empty. `FERNANZEIGER_TEMPLATE` is the
-//! template file (`FERNANZEIGER_LAYOUT` is the same path if `TEMPLATE` is unset).
-//! Unset means an empty `config`. mDNS failure does not stop the HTTP server.
+//! Either one missing leaves the snapshot empty. `FERNANZEIGER_TEMPLATES` is a
+//! directory with one `<frame_id>.json` per frame. `FERNANZEIGER_TEMPLATE` is
+//! the template file for every other frame (`FERNANZEIGER_LAYOUT` is the same
+//! path if `TEMPLATE` is unset). Nothing set means an empty `config`. mDNS
+//! failure does not stop the HTTP server.
 
 #![forbid(unsafe_code)]
 
@@ -12,7 +14,8 @@ use std::env;
 
 use fernanzeiger_ha::HaConfig;
 use fernanzeiger_server::{
-    advertise, api_router, empty_layout, load_template, serve_with, AppState,
+    advertise, api_router, empty_layout, load_template, load_templates, serve_with, AppState,
+    Layouts,
 };
 use std::path::Path;
 use tokio::net::TcpListener;
@@ -30,9 +33,16 @@ fn template_path() -> Option<String> {
         })
 }
 
+fn templates_dir() -> Option<String> {
+    env::var("FERNANZEIGER_TEMPLATES")
+        .ok()
+        .filter(|path| !path.is_empty())
+}
+
+/// The template of every frame that has no file of its own.
 fn read_layout() -> fernanzeiger_proto::Config {
     let Some(path) = template_path() else {
-        eprintln!("FERNANZEIGER_TEMPLATE is unset; sending no template");
+        eprintln!("FERNANZEIGER_TEMPLATE is unset; a frame without its own template gets none");
         return empty_layout();
     };
     match load_template(Path::new(&path)) {
@@ -48,6 +58,31 @@ fn read_layout() -> fernanzeiger_proto::Config {
         Err(err) => {
             eprintln!("template file {path} failed ({err}); sending no template");
             empty_layout()
+        }
+    }
+}
+
+fn read_layouts() -> Layouts {
+    let fallback = read_layout();
+    let Some(dir) = templates_dir() else {
+        return Layouts::single(fallback);
+    };
+    match load_templates(Path::new(&dir)) {
+        Ok(loaded) => {
+            for (path, err) in &loaded.skipped {
+                eprintln!("template file {} skipped ({err})", path.display());
+            }
+            let ids: Vec<&str> = loaded.frames.keys().map(String::as_str).collect();
+            eprintln!(
+                "templates loaded from {dir}: {} ({})",
+                loaded.frames.len(),
+                ids.join(", ")
+            );
+            Layouts::new(fallback, loaded.frames)
+        }
+        Err(err) => {
+            eprintln!("FERNANZEIGER_TEMPLATES {err}; using only FERNANZEIGER_TEMPLATE");
+            Layouts::single(fallback)
         }
     }
 }
@@ -73,7 +108,7 @@ async fn main() {
             AppState::standalone()
         }
     };
-    state.set_layout(read_layout());
+    state.set_layouts(read_layouts());
     if let Ok(hosts) = env::var("FERNANZEIGER_MCP_ALLOWED_HOSTS") {
         state.set_mcp_allowed_hosts(
             hosts

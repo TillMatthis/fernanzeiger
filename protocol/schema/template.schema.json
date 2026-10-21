@@ -2,13 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "template.schema.json",
   "title": "Fernanzeiger frame template",
-  "description": "One file per frame. The hub wraps it in a config message. Unknown widget kinds are valid and draw as placeholders.",
+  "description": "One file per frame, written for one profile (protocol/profiles/). The hub wraps it in a config message. Unknown widget kinds are valid and draw as placeholders. The grid bounds and the allowed spans come from the profile, so the hub checks them; this schema cannot.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "frame_id", "pages", "rail", "idle", "night"],
   "properties": {
     "version": { "const": 1 },
     "frame_id": { "type": "string", "minLength": 1 },
+    "profile": {
+      "description": "The profile whose grid col, row, w, and h are written for. Default wall-1280x800. The hub never sends it to a frame.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "default": "wall-1280x800"
+    },
     "calendars": {
       "type": "array",
       "items": { "$ref": "#/$defs/calendar" }
@@ -39,11 +45,11 @@
       ]
     },
     "size": {
-      "description": "S 1x1, M 2x1, L 2x2, 2x3, scene bar 6x1, XL 4x2 / 6x2 / 6x4.",
+      "description": "S 1x1, M 2x1, L 2x2, 2x3, XL 4x2, and the full-width bars: one row, two rows, and the whole grid (6x1, 6x2, 6x4 on 6x4; 5x1, 5x2, 5x3 on 5x3). Only those that fit the profile are allowed.",
       "type": "object",
       "properties": {
-        "w": { "enum": [1, 2, 4, 6] },
-        "h": { "enum": [1, 2, 3, 4] }
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 }
       }
     },
     "calendar": {
@@ -66,8 +72,8 @@
         "id": { "$ref": "#/$defs/nonEmpty" },
         "kind": { "$ref": "#/$defs/nonEmpty" },
         "entity_id": { "$ref": "#/$defs/entityRef" },
-        "col": { "type": "integer", "minimum": 0, "maximum": 5 },
-        "row": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "col": { "type": "integer", "minimum": 0 },
+        "row": { "type": "integer", "minimum": 0 },
         "w": { "type": "integer", "minimum": 1 },
         "h": { "type": "integer", "minimum": 1 },
         "options": { "type": "object" }

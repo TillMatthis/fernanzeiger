@@ -6,6 +6,7 @@
 mod accept;
 mod envelope;
 mod messages;
+mod profile;
 mod seq;
 mod template;
 
@@ -18,10 +19,13 @@ pub use messages::{
     MessagePriority, MessageShow, MessageSurface, NightMode, PanelEvent, Screen, Snapshot, Theme,
     CALL_SERVICE,
 };
+pub use profile::{
+    Grid, Margin, Profile, Profiles, Rail, RailPosition, TypeScale, DEFAULT_PROFILE, UNIT,
+};
 pub use seq::{SeqGate, SEQ_GAP_TEXT};
 pub use template::{
     CalendarSource, EntityRef, FrameTemplate, Idle, Night, Page, PageType, RailItem, Widget,
-    GRID_COLS, GRID_ROWS, OVERVIEW_PAGE,
+    OVERVIEW_PAGE,
 };
 
 /// The only protocol version this crate speaks.

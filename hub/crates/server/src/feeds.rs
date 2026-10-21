@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use fernanzeiger_ha::{ForecastPoint, HaHandle, ParsedEvent};
 use fernanzeiger_proto::{
-    CalendarEvent, CalendarFeed, Deci, Forecast, ForecastReport, ForecastSlot, FrameTemplate,
+    CalendarEvent, CalendarFeed, Deci, Forecast, ForecastReport, ForecastSlot,
 };
 use serde_json::json;
 use tokio::sync::broadcast;
@@ -58,9 +58,7 @@ impl Feeds {
     }
 
     /// Poll Home Assistant until the task is dropped with the process.
-    pub(crate) fn follow(&self, ha: HaHandle, template: FrameTemplate) {
-        let weather = template.weather_entity_ids();
-        let calendars = template.calendar_entity_ids();
+    pub(crate) fn follow(&self, ha: HaHandle, weather: Vec<String>, calendars: Vec<String>) {
         if weather.is_empty() && calendars.is_empty() {
             return;
         }
