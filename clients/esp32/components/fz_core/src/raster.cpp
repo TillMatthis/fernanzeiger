@@ -12,22 +12,11 @@ using fz::motion::RigRuntime;
 namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
-constexpr int kCapacity = 96;
+constexpr int kCapacity = detail::kPathCapacity - 8;
 
-struct Vec2 {
-  float x = 0, y = 0;
-};
-
-// A polygon (closed) or polyline (open) in eye-local space.
-struct Path {
-  std::array<Vec2, kCapacity + 8> pts;
-  int n = 0;
-  bool closed = true;
-
-  void add(float x, float y) {
-    if (n < static_cast<int>(pts.size())) pts[static_cast<std::size_t>(n++)] = {x, y};
-  }
-};
+using detail::Part;
+using detail::Path;
+using detail::Vec2;
 
 float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 float deg_to_rad(float deg) { return deg * kPi / 180.0f; }
@@ -173,15 +162,6 @@ Hit distance(const Path& path, float px, float py) {
   return hit;
 }
 
-// One part of the eye: covered where the signed distance to `path` is below `grow` (the Minkowski
-// offset). `hole` marks the inner silhouette of a ring, which removes what the outer part before it
-// covers.
-struct Part {
-  Path path;
-  float grow = 0.0f;
-  bool hole = false;
-};
-
 }  // namespace
 
 void blend(Surface& surface, int x, int y, std::uint32_t color, float alpha) {
@@ -274,11 +254,12 @@ namespace {
 
 // Draws one eye into `surface` (null: only measure) and returns the pixels it can touch, clipped to
 // clip_w x clip_h. The empty rectangle when there is nothing to draw.
-IntRect eye_impl(Surface* surface_ptr, int clip_w, int clip_h, const RigRuntime& rig, const EyePose& eye, float cx,
-                 float cy, float eye_px, std::int64_t now) {
+EyeShape shape_eye(const RigRuntime& rig, const EyePose& eye, float cx, float cy, float eye_px, std::int64_t now, int clip_w,
+                   int clip_h) {
+  EyeShape out;
   float w = eye.w.value() * eye_px;
   float h = eye.h.value() * eye_px;
-  if (w < 1.0f || h < 1.0f) return {};
+  if (w < 1.0f || h < 1.0f) return out;
   const std::string& shape = eye.swap.shape();
 
   // local -> device: translate, rotate, scale (the scale applies first)
@@ -354,7 +335,7 @@ IntRect eye_impl(Surface* surface_ptr, int clip_w, int clip_h, const RigRuntime&
       }
     }
   }
-  if (parts.empty()) return {};
+  if (parts.empty()) return out;
 
   // device bounding box of the grown local bounds
   float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
@@ -379,9 +360,29 @@ IntRect eye_impl(Surface* surface_ptr, int clip_w, int clip_h, const RigRuntime&
   int y0 = std::max(static_cast<int>(std::floor(min_y)) - 1, 0);
   int x1 = std::min(static_cast<int>(std::ceil(max_x)) + 1, clip_w);
   int y1 = std::min(static_cast<int>(std::ceil(max_y)) + 1, clip_h);
-  if (x1 <= x0 || y1 <= y0) return {};
-  if (surface_ptr == nullptr) return {x0, y0, x1, y1};
-  Surface& surface = *surface_ptr;
+  if (x1 <= x0 || y1 <= y0) return out;
+  out.parts = std::move(parts);
+  out.tx = tx;
+  out.ty = ty;
+  out.cs = cs;
+  out.sn = sn;
+  out.sx = sx;
+  out.sy = sy;
+  out.color = color;
+  out.box = {x0, y0, x1, y1};
+  return out;
+}
+
+}  // namespace
+
+void paint_eye(Surface& surface, const EyeShape& eye, int ox, int oy) {
+  // the pixels of the eye's box that lie on the surface, in tile coordinates
+  int x0 = std::max(eye.box.left, ox), y0 = std::max(eye.box.top, oy);
+  int x1 = std::min(eye.box.right, ox + surface.width), y1 = std::min(eye.box.bottom, oy + surface.height);
+  if (x1 <= x0 || y1 <= y0) return;
+  const std::vector<Part>& parts = eye.parts;
+  const float tx = eye.tx, ty = eye.ty, cs = eye.cs, sn = eye.sn, sx = eye.sx, sy = eye.sy;
+  const std::uint32_t color = eye.color;
 
   // Coverage at a point of the device (px), and whether every part is at least `threshold` local
   // units away from its edge there, so that a whole block around the point is covered the same.
@@ -426,14 +427,14 @@ IntRect eye_impl(Surface* surface_ptr, int clip_w, int clip_h, const RigRuntime&
   auto paint_pixels = [&](int bx, int by, int bw, int bh) {
     for (int y = by; y < by + bh; ++y) {
       for (int x = bx; x < bx + bw; ++x) {
-        blend(surface, x, y, color, eval(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, 0.0f, nullptr));
+        blend(surface, x - ox, y - oy, color, eval(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, 0.0f, nullptr));
       }
     }
   };
   auto paint_block = [&](int bx, int by, int bw, int bh, float coverage) {
     if (coverage <= 0.0f) return;
     for (int y = by; y < by + bh; ++y) {
-      for (int x = bx; x < bx + bw; ++x) blend(surface, x, y, color, coverage);
+      for (int x = bx; x < bx + bw; ++x) blend(surface, x - ox, y - oy, color, coverage);
     }
   };
   for (int by = y0; by < y1; by += 8) {
@@ -464,14 +465,11 @@ IntRect eye_impl(Surface* surface_ptr, int clip_w, int clip_h, const RigRuntime&
       }
     }
   }
-  return {x0, y0, x1, y1};
 }
-
-}  // namespace
 
 void draw_eye(Surface& surface, const RigRuntime& rig, const EyePose& eye, float cx, float cy,
               float eye_px, std::int64_t now) {
-  eye_impl(&surface, surface.width, surface.height, rig, eye, cx, cy, eye_px, now);
+  paint_eye(surface, shape_eye(rig, eye, cx, cy, eye_px, now, surface.width, surface.height), 0, 0);
 }
 
 namespace {
@@ -495,20 +493,53 @@ Pair pair_layout(const RigRuntime& rig, float width, float height, const TileSca
 
 }  // namespace
 
-IntRect eyes_bounds(const RigRuntime& rig, float width, float height, const TileScale& scale, std::int64_t now) {
+EyesFrame eyes_frame(const RigRuntime& rig, float width, float height, const TileScale& scale, std::int64_t now) {
   Pair p = pair_layout(rig, width, height, scale);
   int w = static_cast<int>(std::ceil(width)), h = static_cast<int>(std::ceil(height));
-  IntRect a = eye_impl(nullptr, w, h, rig, rig.left, p.left_cx, p.cy, p.eye_px, now);
-  IntRect b = eye_impl(nullptr, w, h, rig, rig.right, p.right_cx, p.cy, p.eye_px, now);
-  return a.united(b);
+  EyesFrame f;
+  f.left = shape_eye(rig, rig.left, p.left_cx, p.cy, p.eye_px, now, w, h);
+  f.right = shape_eye(rig, rig.right, p.right_cx, p.cy, p.eye_px, now, w, h);
+  f.area = f.left.box.united(f.right.box);
+  return f;
+}
+
+EyesFrame scaled(const EyesFrame& frame, float k) {
+  // device = t + R S local, so k * device = k t + R (k S) local: the parts stay as they are.
+  auto box = [k](const IntRect& r) -> IntRect {
+    if (r.empty()) return {};
+    return {static_cast<int>(std::floor(static_cast<float>(r.left) * k)), static_cast<int>(std::floor(static_cast<float>(r.top) * k)),
+            static_cast<int>(std::ceil(static_cast<float>(r.right) * k)), static_cast<int>(std::ceil(static_cast<float>(r.bottom) * k))};
+  };
+  auto eye = [&](const EyeShape& e) {
+    EyeShape out = e;
+    out.tx *= k;
+    out.ty *= k;
+    out.sx *= k;
+    out.sy *= k;
+    out.box = box(e.box);
+    return out;
+  };
+  EyesFrame out;
+  out.left = eye(frame.left);
+  out.right = eye(frame.right);
+  out.area = out.left.box.united(out.right.box);
+  return out;
+}
+
+void paint_eyes(Surface& surface, const EyesFrame& frame) {
+  paint_eye(surface, frame.left, frame.area.left, frame.area.top);
+  paint_eye(surface, frame.right, frame.area.left, frame.area.top);
+}
+
+IntRect eyes_bounds(const RigRuntime& rig, float width, float height, const TileScale& scale, std::int64_t now) {
+  return eyes_frame(rig, width, height, scale, now).area;
 }
 
 void draw_eyes_only(Surface& surface, const IntRect& area, const RigRuntime& rig, float width, float height,
                     const TileScale& scale, std::int64_t now) {
-  Pair p = pair_layout(rig, width, height, scale);
-  float ox = static_cast<float>(area.left), oy = static_cast<float>(area.top);
-  eye_impl(&surface, surface.width, surface.height, rig, rig.left, p.left_cx - ox, p.cy - oy, p.eye_px, now);
-  eye_impl(&surface, surface.width, surface.height, rig, rig.right, p.right_cx - ox, p.cy - oy, p.eye_px, now);
+  EyesFrame f = eyes_frame(rig, width, height, scale, now);
+  paint_eye(surface, f.left, area.left, area.top);
+  paint_eye(surface, f.right, area.left, area.top);
 }
 
 void draw_assistant(Surface& surface, const RigRuntime& rig, float width, float height,

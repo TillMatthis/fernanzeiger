@@ -14,6 +14,7 @@
 
 /* Fonts are the TrueType files of design/fonts, rendered at run time. */
 #define LV_USE_TINY_TTF 1
+#define LV_USE_SNAPSHOT 1  // the overview's page pictures (fz_lv)
 #define LV_TINY_TTF_FILE_SUPPORT 0
 
 #define LV_USE_LOG 1

@@ -429,14 +429,10 @@ std::vector<Intent> PanelView::up(float x, float y, bool cancel, std::int64_t no
 
 std::vector<Intent> PanelView::long_press(std::int64_t now) {
   std::vector<Intent> out;
+  // LVGL reports a long press after a while held down even when the finger moves, so a slow drag of a
+  // slider gets one: the drag goes on.
+  if (slider_entity_) return out;
   skip_click_ = true;
-  if (slider_entity_) {
-    Intent cancel{heat_drag_ ? Intent::Kind::HeatDragCancel : Intent::Kind::DragCancel};
-    cancel.entity = *slider_entity_;
-    out.push_back(cancel);
-    slider_entity_.reset();
-    heat_drag_ = false;
-  }
   std::optional<std::string> key = tap_key_;
   tap_key_.reset();
   release_press(now);

@@ -22,8 +22,8 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 
 # LVGL 9.5 as the BSP's esp_lvgl_adapter wants it, with what fz_ui needs: TrueType fonts from
-# memory (tiny_ttf), no demos.
-CONFIG_LV_USE_CLIB_MALLOC=y
+# memory (tiny_ttf), no demos. LVGL's memory comes from the PSRAM (main/lv_mem_psram.cpp).
+CONFIG_LV_USE_CUSTOM_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_DEF_REFR_PERIOD=15
@@ -31,4 +31,6 @@ CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 # CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
 CONFIG_LV_USE_TINY_TTF=y
+# the overview's page pictures (fz_lv)
+CONFIG_LV_USE_SNAPSHOT=y
 # CONFIG_LV_TINY_TTF_FILE_SUPPORT is not set

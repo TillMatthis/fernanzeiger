@@ -349,7 +349,7 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   if (renderer_ != nullptr && object_ != nullptr) {
     // The renderer's objects say themselves what to draw again.
     if (view_.animating(now)) invalidate();
-    if (eyes_moving) renderer_->eyes(view_, now);
+    renderer_->eyes(view_, now, eyes_moving);
   } else if (view_.animating(now)) {
     invalidate();
   } else if (eyes_moving && object_ != nullptr) {

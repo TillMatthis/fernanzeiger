@@ -3,11 +3,15 @@
 // changes and leaves the rest of the screen alone. Styled from the design tokens; the anatomy of
 // each widget kind follows design/widgets/ and the canvas renderer (fz_ui/src/panel_draw.cpp).
 //
-// First version (the spike): the rail, the pages, and the assistant, light, weather and scene bar
-// tiles. Every other kind is the placeholder tile for now; the overview and the sheets are not drawn.
+// Every widget kind of the portrait template (the rest, such as diag, is the placeholder tile), the
+// overview, the dimmer, heating and details sheets, the assistant's messages and the takeover.
 #pragma once
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,14 +57,33 @@ struct Box {
   lv_opa_t opa = LV_OPA_COVER;
 };
 
+// Where the eyes are painted when not on the UI task: one job at a time, typically on the other core.
+class Worker {
+ public:
+  virtual ~Worker() = default;
+  // Start `job`. False while the last job still runs.
+  virtual bool post(std::function<void()> job) = 0;
+  // Until the last job has finished.
+  virtual void wait() = 0;
+};
+
 class Native : public ui::Renderer {
  public:
   explicit Native(ui::Fonts& fonts);
+  // Paint the eyes with `worker` (not owned) instead of on the UI task. The picture then shows one
+  // tick after the rig moved, and the UI task never waits for it.
+  void set_worker(Worker* worker) { worker_ = worker; }
+  // Paint the eyes at half the resolution each way and let LVGL stretch them back: a quarter of the
+  // pixels, softer edges. For measuring; the next tick paints them the new way.
+  void set_eyes_half(bool half) {
+    if (half != eyes_half_) eyes_force_ = true;
+    eyes_half_ = half;
+  }
   ~Native() override;
 
   void build(lv_obj_t* parent) override;
   void sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) override;
-  void eyes(ui::PanelView& view, std::int64_t now) override;
+  void eyes(ui::PanelView& view, std::int64_t now, bool moving) override;
 
   // The page on screen ("" for none, "overview" while the overview is up).
   const std::string& shown_page() const { return shown_; }
@@ -71,11 +94,42 @@ class Native : public ui::Renderer {
     return out;
   }
 
+  // The overview's page pictures since the last call: the snapshots (one tick each) and the making
+  // small (the next tick), in microseconds, and the pictures kept because their page had not changed.
+  // For the log of the board.
+  struct OverviewStats {
+    struct Times {
+      std::uint32_t count = 0;
+      std::uint64_t micros = 0;
+      std::uint32_t max_micros = 0;
+      void add(std::chrono::steady_clock::time_point started) {
+        auto us = static_cast<std::uint32_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
+        ++count;
+        micros += us;
+        max_micros = std::max(max_micros, us);
+      }
+      double avg_ms() const { return count ? static_cast<double>(micros) / count / 1000.0 : 0.0; }
+      double max_ms() const { return static_cast<double>(max_micros) / 1000.0; }
+    };
+    Times snapshots, shrinks;
+    std::uint32_t kept = 0;
+  };
+  OverviewStats take_overview_stats() {
+    OverviewStats out = overview_stats_;
+    overview_stats_ = {};
+    return out;
+  }
+
   struct Tile;
+  struct Sheet;
+  struct Overview;
+  struct Layer;
 
  private:
   struct Page {
     lv_obj_t* obj = nullptr;
+    bool dirty = true;  // changed since its overview picture
     std::vector<std::unique_ptr<Tile>> tiles;
   };
   struct RailItem {
@@ -90,8 +144,25 @@ class Native : public ui::Renderer {
   void build_rail(ui::PanelView& view);
   void sync_rail(ui::PanelView& view);
   Page& page(ui::PanelView& view, const model::PageSpec& spec);
-  void sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::string>& pressed, std::int64_t now, std::int64_t wall);
-  void draw_eyes(ui::PanelView& view, Tile& t, std::int64_t now);
+  // `miniature`: for the overview's snapshot of a page (no press, no eyes).
+  void sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::string>& pressed, std::int64_t now, std::int64_t wall,
+                 bool miniature);
+  // Show a finished picture of the eyes, and start the next one when `paint`.
+  void draw_eyes(ui::PanelView& view, Tile& t, std::int64_t now, bool paint);
+  void show_eyes(Tile& t);
+  void sync_sheet(ui::PanelView& view);
+  // The overview: the header and the cards at once; the pages' pictures one per tick after, from a
+  // snapshot of each page made small (`overview_step`).
+  void sync_details(ui::PanelView& view);
+  void sync_takeover(ui::PanelView& view);
+  // The assistant tile's face: the background, the clock and the date as the rig has them now, and
+  // the message. Every tick, from `eyes`; what has not changed costs nothing.
+  void sync_assistant(ui::PanelView& view, Tile& t, std::int64_t now, std::int64_t wall);
+  // The assistant's message on its tile: the badge, or the bubble growing (every tick while it grows).
+  void sync_message(ui::PanelView& view, Tile& t, std::int64_t now);
+  void sync_overview(ui::PanelView& view, bool entered);
+  void overview_step(ui::PanelView& view, std::int64_t now);
+  void overview_shrink(ui::PanelView& view);
 
   ui::Fonts& fonts_;
   ui::IconCache icons_;
@@ -105,6 +176,13 @@ class Native : public ui::Renderer {
   std::string shown_;
   Tile* assistant_ = nullptr;  // the assistant tile on the page shown, if any
   ui::PanelView::EyeStats eye_stats_;
+  OverviewStats overview_stats_;
+  std::unique_ptr<Sheet> sheet_;
+  std::unique_ptr<Overview> overview_;
+  std::unique_ptr<Layer> details_, takeover_;
+  std::int64_t wall_offset_ = 0;  // wall time minus the tick time, from the last sync
+  Worker* worker_ = nullptr;
+  bool eyes_half_ = false, eyes_force_ = false;
 };
 
 }  // namespace fz::lv

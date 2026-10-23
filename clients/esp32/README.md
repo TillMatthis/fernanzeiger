@@ -39,7 +39,7 @@ Flash through the "USB TO UART" port. The log shows `panel up: wand-7zoll-hochka
 
 **The renderer.** `Fernanzeiger > Renderer` in `idf.py menuconfig` picks how the panel is drawn: native (LVGL objects per tile, `components/fz_lv`, the default) or canvas (one object that draws everything, `components/fz_ui`). What the native one covers so far is in `docs/esp32-rendering.md`.
 
-**The bench.** While the renderer is being built (`docs/esp32-rendering.md`) the firmware runs a bench about 4 s after boot: it taps every rail item three times and the light on the home page by itself, then logs one block starting `---- bench:` with the time from tap to shown screen, the render times per page, the eye frames and the internal RAM, each against its budget. Copy that block. After `bench done` the panel is yours. `Fernanzeiger > Bench` in `idf.py menuconfig` switches it off.
+**The bench.** While the renderer is being built (`docs/esp32-rendering.md`) the firmware runs a bench about 4 s after boot: it taps every rail item three times and the light on the home page by itself, then logs one block starting `---- bench:` with the time from tap to shown screen, the render times per page, the eye frames and the internal RAM, each against its budget. It ends with twelve seconds on the home page, the eyes first at full and then at half resolution. Copy that block. After `bench done` the panel is yours. `Fernanzeiger > Bench` in `idf.py menuconfig` switches it off.
 
 CI builds the same project in the IDF container and uploads the merged image as `esp32-firmware` (`fernanzeiger-esp32-p4_wifi6_7in.bin`; flash it at 0x0 with `esptool.py --chip esp32p4 write_flash 0x0 <file>`).
 

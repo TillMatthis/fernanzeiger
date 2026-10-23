@@ -32,7 +32,7 @@ A PC is 30 to 50 times faster per thread than the P4, so host tests and host ben
 2. **Anything run per slice is paid 25 times.** Work belongs to a change, not to a draw call.
 3. **Prepare once.** Fonts at the sizes of the type scale, icon masks, styles: made at boot or at build time, never per frame.
 4. **No object opacity for effects.** `style_opa` below 255 makes LVGL draw the object into a layer first. Press feedback changes colours.
-5. **Large allocations go to the PSRAM**; the internal RAM is for stacks and DMA.
+5. **LVGL's memory goes to the PSRAM**, small pieces too; the internal RAM is for stacks, DMA and FreeRTOS. Objects, styles, label texts and glyphs are small allocations: through the C library's malloc they took about 50 KB of internal RAM per page of the native renderer, and the board reset on the third page (`main/lv_mem_psram.cpp`).
 6. **Measure on the board from the first slice of work**, with the same log in every build.
 
 ## Decisions
@@ -46,11 +46,26 @@ A PC is 30 to 50 times faster per thread than the P4, so host tests and host ben
 
 ## State of the native renderer
 
-First version, in `clients/esp32/components/fz_lv`, chosen with `Fernanzeiger > Renderer` in `idf.py menuconfig` (native is the default; canvas is the old one):
+In `clients/esp32/components/fz_lv`, chosen with `Fernanzeiger > Renderer` in `idf.py menuconfig` (native is the default; canvas is the old one). It draws everything the canvas renderer draws for the portrait template:
 
-- Native: the rail, one container per page shown by hiding the others, and the assistant tile (eyes, date, clock), light and switch tiles in every span (value, hint, bar, preset pills), the weather tile of one row, and the scene bar.
-- Every other kind is the placeholder tile (the header and `—`). The overview, the dimmer, heating and details sheets, messages and the takeover are not drawn yet; their touches still work as before, so a sheet can be open without showing.
-- Host tests: the home page matches the drawn one within 0.5 % of its pixels; a tap on the light redraws only the light tile; redrawing only what changed leaves nothing behind, and the eyes follow every move of the rig.
+- The rail, one container per page shown by hiding the others, and every widget kind of the template: the assistant (eyes, date, clock, the message badge and bubble), light and switch tiles in every span (value, hint, bar, preset pills), cover, cover group and scene tiles, the scene bar, weather tiles in every span (with the forecast row and the indoor band), clock, title and climate tiles, and calendar tiles: today in every span, and the week with its filter pills, day headers, hour lines and events. Kinds the template does not use yet (such as `diag`) are the placeholder tile, as on the canvas.
+- Rows, events and day headers come from a pool per tile; an object is made the first time the data needs it and hidden when it does not, so a page never holds more objects than its fullest state. LVGL takes its memory from the PSRAM (`CONFIG_LV_USE_CUSTOM_MALLOC`, `main/lv_mem_psram.cpp`); the week page is about 60 objects, all pages together about 200.
+- The dimmer and heating sheets, the details sheet and the takeover, shown at once (no slide). Dragging a slider redraws the slider, the level and the tile behind the backdrop.
+- The overview: its header and cards appear at once, and the page pictures start two ticks later, once the overview is on screen. For each page whose objects changed since its picture, the page is synced as a miniature (no press, a plain assistant tile) and drawn into an RGB565 buffer over its background with LVGL's snapshot on one tick, and made small on the next (each card pixel the mean of the page pixels it covers). A page that has not changed keeps its picture: the setters count every change they make. On the board a picture took about 115 ms in one tick with ARGB and blending (the first one delayed the overview itself to 151 ms); both halves are now logged separately. Dashed outlines (a hidden page, a TODO chip) are painted once into small pictures, since LVGL has no dashed rounded borders.
+- The assistant tile follows the rig every tick (background, clock, date, message), through the same setters that touch nothing when nothing changed.
+- The eyes are painted on the second core into a back buffer and shown on a later tick (`Fernanzeiger > Paint the eyes on the second core`), at half resolution and stretched back by LVGL (`Fernanzeiger > Paint the eyes at half resolution`, on): 10 ms a frame instead of 36 ms, with softer edges, judged acceptable on the panel.
+- Host tests: every page of the portrait template, the sheets, messages, the takeover and the week's filters match the drawn panel to within 200 pixels (most to the pixel); the overview within 2 % (its pictures are the pages made small, the canvas draws them again small); a tap redraws only the tile it changes; redrawing only what changed leaves nothing behind, and the eyes follow every move of the rig.
+
+## The second bench (native renderer complete, October 2026)
+
+| Measured | Value |
+| --- | --- |
+| Press feedback on a light | 4.8 ms avg, 6.2 ms max |
+| Tap to page shown | 20–40 ms avg, 53 ms max; page render 16–34 ms avg, 41 ms max |
+| Internal RAM | 193 KB at start, 174 KB after every page three times, flat (LVGL in the PSRAM) |
+| The eyes at full resolution, painted on core 1 | 36 ms per frame |
+| The eyes at half resolution | 9.9 ms per frame, 44 fps |
+| Overview | 151 ms to show; 115 ms per page picture (fixed since, see above) |
 
 ## Budgets
 
@@ -66,4 +81,4 @@ Every change to the renderer is measured on the board against these.
 
 ## Measuring
 
-The firmware logs every second: frames, LVGL render time, eye time, the time per kind of draw call, and free memory. The bench build (`FZ_BENCH` in `idf.py menuconfig`, under Fernanzeiger) taps through every page by itself and prints one summary to compare with the budgets.
+The firmware logs every second: frames, LVGL render time, eye time, the time per kind of draw call (canvas), the overview's page pictures (native), and free memory. The bench build (`FZ_BENCH` in `idf.py menuconfig`, under Fernanzeiger) taps through every page by itself and prints one summary to compare with the budgets.

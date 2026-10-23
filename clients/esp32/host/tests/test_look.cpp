@@ -250,3 +250,23 @@ TEST_CASE("motion: the panel ease is cubic-bezier(0.2, 0, 0, 1)") {
   CHECK(panel::progress(250, 100, 150) == 1.0f);
   CHECK(panel::progress(5, 0, 0) == 1.0f);
 }
+
+TEST_CASE("sheets: the dimmer presets wrap into two rows on a narrow sheet, one row elsewhere") {
+  const model::Profile& portrait = *model::Profiles::builtin().find("wall-600x1024");
+  panel::Sheets narrow = panel::sheets(portrait);
+  auto boxes = narrow.preset_boxes(5);
+  REQUIRE(boxes.size() == 5);
+  for (const auto& b : boxes) {
+    CHECK(b.width() >= 80.0f);
+    CHECK((b.left >= narrow.overlay.left && b.right <= narrow.overlay.right && b.bottom <= narrow.overlay.bottom));
+  }
+  CHECK(boxes[0].top == boxes[2].top);        // three in the first row
+  CHECK(boxes[3].top > boxes[0].bottom);      // two in the second
+  CHECK(boxes[3].left == boxes[0].left);
+  CHECK(boxes[4].bottom == narrow.overlay.bottom - 32.0f);
+  for (const char* id : {"wall-1280x800", "wall-1024x600"}) {
+    panel::Sheets wide = panel::sheets(*model::Profiles::builtin().find(id));
+    auto row = wide.preset_boxes(5);
+    for (const auto& b : row) CHECK(b.top == row[0].top);
+  }
+}

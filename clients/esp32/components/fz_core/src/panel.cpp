@@ -301,12 +301,19 @@ std::vector<model::Rect> Sheets::preset_boxes(int count) const {
   std::vector<model::Rect> out;
   if (count <= 0) return out;
   float left = overlay.left + kSheetPad + 160.0f + 40.0f, right = overlay.right - kSheetPad;
-  float bottom = overlay.bottom - kSheetPad, top = bottom - 64.0f;
-  const float gap = 8.0f;
-  float width = (right - left - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+  const float gap = 8.0f, height = 64.0f;
+  // On a narrow sheet (the portrait panel) the pills go in two rows, so that no label is cut off.
+  int per_row = count;
+  if ((right - left - gap * static_cast<float>(count - 1)) / static_cast<float>(count) < 80.0f && count > 1) {
+    per_row = (count + 1) / 2;
+  }
+  int rows = (count + per_row - 1) / per_row;
+  float width = (right - left - gap * static_cast<float>(per_row - 1)) / static_cast<float>(per_row);
   for (int i = 0; i < count; ++i) {
-    float start = left + static_cast<float>(i) * (width + gap);
-    out.push_back({start, top, start + width, bottom});
+    int row = i / per_row, col = i % per_row;
+    float bottom = overlay.bottom - kSheetPad - static_cast<float>(rows - 1 - row) * (height + gap);
+    float start = left + static_cast<float>(col) * (width + gap);
+    out.push_back({start, bottom - height, start + width, bottom});
   }
   return out;
 }

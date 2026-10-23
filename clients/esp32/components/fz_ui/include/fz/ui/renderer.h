@@ -19,8 +19,9 @@ class Renderer {
   virtual void build(lv_obj_t* parent) = 0;
   // The view's state changed (picture, press, link, takeover, the minute): update the objects.
   virtual void sync(PanelView& view, std::int64_t now, std::int64_t wall) = 0;
-  // The eyes moved: draw them again.
-  virtual void eyes(PanelView& view, std::int64_t now) = 0;
+  // Every tick: `moving` while the rig moves. A renderer that paints the eyes elsewhere shows the
+  // finished picture here, also after the rig has stopped.
+  virtual void eyes(PanelView& view, std::int64_t now, bool moving) = 0;
 };
 
 }  // namespace fz::ui

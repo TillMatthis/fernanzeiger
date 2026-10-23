@@ -8,6 +8,7 @@
 // and has to match its output in the image tests.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -32,6 +33,36 @@ struct IntRect {
             bottom > o.bottom ? bottom : o.bottom};
   }
 };
+
+namespace detail {
+
+struct Vec2 {
+  float x = 0, y = 0;
+};
+
+constexpr int kPathCapacity = 104;
+
+// A polygon (closed) or polyline (open) in eye-local space.
+struct Path {
+  std::array<Vec2, kPathCapacity> pts;
+  int n = 0;
+  bool closed = true;
+
+  void add(float x, float y) {
+    if (n < static_cast<int>(pts.size())) pts[static_cast<std::size_t>(n++)] = {x, y};
+  }
+};
+
+// One part of an eye: covered where the signed distance to `path` is below `grow` (the Minkowski
+// offset). `hole` marks the inner silhouette of a ring, which removes what the outer part before it
+// covers.
+struct Part {
+  Path path;
+  float grow = 0.0f;
+  bool hole = false;
+};
+
+}  // namespace detail
 
 // 0xAARRGGBB, straight alpha, rows top to bottom. An opaque surface (the default) is treated as
 // opaque by blend(); a transparent one keeps its alpha, to be laid over something else.
@@ -75,6 +106,33 @@ TileScale tile_scale(const fz::motion::AssistantMotion& doc, int width_px, int h
 // One eye at (cx, cy), `eye_px` pixels per dp. Draws nothing when it is under a pixel.
 void draw_eye(Surface& surface, const fz::motion::RigRuntime& rig, const fz::motion::EyePose& eye,
               float cx, float cy, float eye_px, std::int64_t now);
+
+// One eye ready to paint: its parts in its own space, the transform into the tile (rotation cs/sn,
+// squash sx/sy, then the position tx/ty), its colour, and the pixels of the tile it can touch. Made
+// from the rig, which is cheap; painting it is the expensive part and needs nothing but this, so it
+// can run on another core while the rig moves on.
+struct EyeShape {
+  std::vector<detail::Part> parts;
+  float tx = 0, ty = 0, cs = 1, sn = 0, sx = 1, sy = 1;
+  std::uint32_t color = 0;
+  IntRect box;
+};
+
+// Both eyes of the tile now, and the rectangle they cover together.
+struct EyesFrame {
+  EyeShape left, right;
+  IntRect area;
+};
+EyesFrame eyes_frame(const fz::motion::RigRuntime& rig, float width, float height, const TileScale& scale,
+                     std::int64_t now);
+
+// The same frame for a tile `k` times the size (k = 0.5: half the pixels each way).
+EyesFrame scaled(const EyesFrame& frame, float k);
+
+// Paint one eye into `surface`, whose top-left pixel is pixel (ox, oy) of the tile.
+void paint_eye(Surface& surface, const EyeShape& eye, int ox, int oy);
+// Paint both eyes into a transparent surface that holds the frame's area and has been cleared to 0.
+void paint_eyes(Surface& surface, const EyesFrame& frame);
 
 // The pixels of the tile (px, from its top left) that the two eyes can touch now, clipped to the tile.
 // Empty when no eye is visible.

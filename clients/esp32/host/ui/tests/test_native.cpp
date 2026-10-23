@@ -2,9 +2,11 @@
 // a tap redraws only the tile it changed, and redrawing only what changed leaves nothing behind.
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <string>
 
 #include "../stage.h"
+#include "fz/text.h"
 #include "doctest.h"
 
 namespace {
@@ -40,11 +42,17 @@ TEST_CASE("native: each page looks like the drawn one") {
   host::Stage native(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
   rest(drawn);
   rest(native);
-  // Home: every kind on it is native. Text, tiles and eyes come from the same fonts, tokens and
-  // rasterizer, so the pictures agree but for anti-aliasing at the edges.
-  int bad = differing(drawn.shoot(), native.shoot(), 40);
-  int allowed = drawn.width() * drawn.height() / 200;  // 0.5 %
-  CHECK_MESSAGE(bad <= allowed, "home: " << bad << " pixels differ (allowed " << allowed << ")");
+  // Every page. Text, tiles and eyes come from the same fonts, tokens and rasterizer, so the pictures
+  // agree but for anti-aliasing at the edges (a missing TODO chip is about 300 pixels).
+  int allowed = 200;
+  for (std::size_t page : {std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+    rail_tap(drawn, page);
+    rail_tap(native, page);
+    rest(drawn);
+    rest(native);
+    int bad = differing(drawn.shoot(), native.shoot(), 40);
+    CHECK_MESSAGE(bad <= allowed, "page " << page << ": " << bad << " pixels differ (allowed " << allowed << ")");
+  }
 }
 
 TEST_CASE("native: the rail shows pages, and a tap redraws only the tile it changes") {
@@ -112,4 +120,372 @@ TEST_CASE("native: redrawing only what changed leaves nothing behind, and the ey
   int stale = differing(full, drawn.shoot(), 40);
   int allowed = s.width() * s.height() / 200;
   CHECK_MESSAGE(stale <= allowed, stale << " pixels differ from the drawn panel (allowed " << allowed << ")");
+}
+
+namespace {
+
+// Stands in for the other core: holds one job and runs it when the test says so.
+struct LaterWorker : fz::lv::Worker {
+  std::function<void()> job;
+  int posted = 0;
+  bool post(std::function<void()> j) override {
+    if (job) return false;
+    job = std::move(j);
+    ++posted;
+    return true;
+  }
+  void run() {
+    if (!job) return;
+    std::function<void()> j = std::move(job);
+    job = nullptr;
+    j();
+  }
+  void wait() override { run(); }
+};
+
+}  // namespace
+
+TEST_CASE("native: eyes painted elsewhere show one tick later and follow the rig") {
+  LaterWorker worker;  // outlives the stage, which waits for it when it goes
+  host::Stage drawn(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024");
+  host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  s.native()->set_worker(&worker);
+  for (host::Stage* stage : {&drawn, &s}) {
+    for (const char* preset : {"freut_sich", "wuetend", "wach_neutral"}) {
+      fz::proto::Assistant cue;
+      cue.preset = preset;
+      stage->session().on_text(stage->hub().text(cue));
+      for (int i = 0; i < 20; ++i) {
+        stage->frame();
+        if (stage == &s) worker.run();  // the other core finishes within the tick
+      }
+    }
+  }
+  CHECK(worker.posted > 10);
+  // While the worker is slow the UI goes on: frames without a finished picture neither block nor
+  // start a second job.
+  int before = worker.posted;
+  fz::proto::Assistant cue;
+  cue.preset = "freut_sich";
+  s.session().on_text(s.hub().text(cue));
+  for (int i = 0; i < 5; ++i) s.frame();
+  CHECK(worker.posted == before + 1);
+  // Let both come to rest the same way, the worker keeping up again.
+  drawn.session().on_text(drawn.hub().text(cue));
+  for (int i = 0; i < 5; ++i) drawn.frame();
+  for (int i = 0; i < 150; ++i) {
+    drawn.frame();
+    s.frame();
+    worker.run();
+  }
+  s.frame();  // shows the last picture
+  pngio::Image partial = s.image();
+  pngio::Image full = s.shoot();
+  int bad = differing(partial, full, 8);
+  CHECK_MESSAGE(bad <= 16, bad << " pixels differ between the partial and the full redraw");
+  int stale = differing(full, drawn.shoot(), 40);
+  int allowed = s.width() * s.height() / 200;
+  CHECK_MESSAGE(stale <= allowed, stale << " pixels differ from the drawn panel (allowed " << allowed << ")");
+}
+
+TEST_CASE("native: half-resolution eyes leave nothing behind either") {
+  host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  s.native()->set_eyes_half(true);
+  for (const char* preset : {"freut_sich", "wuetend", "wach_neutral"}) {
+    fz::proto::Assistant cue;
+    cue.preset = preset;
+    s.session().on_text(s.hub().text(cue));
+    for (int i = 0; i < 20; ++i) s.frame();
+  }
+  s.native()->set_eyes_half(false);
+  s.frame();
+  s.native()->set_eyes_half(true);
+  rest(s);
+  pngio::Image partial = s.image();
+  pngio::Image full = s.shoot();
+  int bad = differing(partial, full, 8);
+  CHECK_MESSAGE(bad <= 16, bad << " pixels differ between the partial and the full redraw");
+}
+
+TEST_CASE("native: the dimmer sheet opens over the page, and dragging its slider redraws only the sheet") {
+  host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  rest(s);
+  rail_tap(s, 1);  // the light page: Esstisch is a 2x2 dimmer at the top left
+  s.frame();
+  Rect esstisch = s.rect(0, 0, 2, 2);
+  s.tap(esstisch.left + 60, esstisch.top + 120);  // between the header and the pills
+  s.frame();
+  REQUIRE(s.app().nav().overlay_key().has_value());
+  fz::client::panel::Sheets sheets = fz::client::panel::sheets(s.app().view().profile());
+  Rect panel = sheets.overlay, slider = sheets.slider();
+  pngio::Image open = s.image();
+  const auto& c = fz::theme::builtin().day;
+  CHECK(open.pixel(static_cast<int>(panel.left + 300), static_cast<int>(panel.top + 200)) == c.surface);  // the panel is up
+  s.take_flushed();
+  float x = (slider.left + slider.right) / 2;
+  s.app().touch_down(x, slider.bottom - 40, s.now());
+  s.frame();
+  for (int i = 1; i <= 6; ++i) {
+    s.app().touch_move(x, slider.bottom - 40 - static_cast<float>(i) * 40, s.now());
+    s.frame();
+  }
+  s.app().touch_up(x, slider.bottom - 280, false, s.now());
+  for (int i = 0; i < 5; ++i) s.frame();
+  // The sheet, and the Esstisch tile behind the backdrop, whose value follows the slider as well.
+  auto inside = [](const lv_area_t& a, const Rect& r) {
+    return a.x1 >= static_cast<int>(r.left) - 1 && a.y1 >= static_cast<int>(r.top) - 1 && a.x2 <= static_cast<int>(r.right) &&
+           a.y2 <= static_cast<int>(r.bottom);
+  };
+  for (const lv_area_t& a : s.take_flushed()) {
+    CHECK_MESSAGE((inside(a, panel) || inside(a, esstisch)),
+                  "drew " << a.x1 << "," << a.y1 << ".." << a.x2 << "," << a.y2 << " outside the sheet and the tile");
+  }
+  // the level followed the finger: the slider is accent higher up now
+  int probe_y = static_cast<int>(slider.bottom - 200);
+  CHECK(s.image().pixel(static_cast<int>(slider.left + 20), probe_y) == c.accent);
+}
+
+TEST_CASE("native: the heating sheet looks like the drawn one, after the dimmer sheet was open") {
+  host::Stage drawn(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024");
+  host::Stage native(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  fz::client::panel::Sheets sheets = fz::client::panel::sheets(native.app().view().profile());
+  Rect panel = sheets.overlay;
+  for (host::Stage* s : {&drawn, &native}) {
+    rest(*s);
+    rail_tap(*s, 1);
+    Rect esstisch = s->rect(0, 0, 2, 2);
+    s->tap(esstisch.left + 60, esstisch.top + 120);  // the dimmer sheet, with its knob, level and presets
+    s->settle(100);
+    s->tap(panel.left + 20, panel.top - 20);  // above the sheet: closes it
+    s->settle(100);
+    rail_tap(*s, 2);
+    Rect heizung = s->rect(0, 2, 2, 2);
+    s->tap(heizung.left + 60, heizung.top + 200);
+    s->settle(100);
+    REQUIRE(s->app().nav().overlay_key().has_value());
+    CHECK(s->app().nav().overlay_key()->rfind("heat/", 0) == 0);
+  }
+  int allowed = native.width() * native.height() / 200;
+  int bad = differing(drawn.shoot(), native.shoot(), 40);
+  CHECK_MESSAGE(bad <= allowed, bad << " pixels differ (allowed " << allowed << ")");
+  // Nothing of the dimmer sheet is left: its knob lay across the middle of the slider.
+  Rect slider = sheets.heat_slider(static_cast<int>(fz::text::climate::presets().size()));
+  auto crop = [&](const pngio::Image& i) {
+    return i.crop(static_cast<int>(slider.left), static_cast<int>(slider.top), static_cast<int>(slider.width()),
+                  static_cast<int>(slider.height()));
+  };
+  int knob_area = differing(crop(drawn.shoot()), crop(native.shoot()), 40);
+  CHECK_MESSAGE(knob_area <= 100, knob_area << " pixels of the slider differ");
+  // a mode: both redraw, and the native one only inside the sheet
+  native.take_flushed();
+  auto modes = sheets.heat_modes(static_cast<int>(fz::text::climate::modes().size()));
+  REQUIRE(!modes.empty());
+  for (host::Stage* s : {&drawn, &native}) {
+    s->tap((modes.back().left + modes.back().right) / 2, (modes.back().top + modes.back().bottom) / 2);
+    s->settle(20);
+  }
+  for (const lv_area_t& a : native.take_flushed()) {
+    CHECK_MESSAGE((a.x1 >= static_cast<int>(panel.left) - 1 && a.y1 >= static_cast<int>(panel.top) - 1 &&
+                   a.x2 <= static_cast<int>(panel.right) && a.y2 <= static_cast<int>(panel.bottom)),
+                  "drew " << a.x1 << "," << a.y1 << ".." << a.x2 << "," << a.y2 << " outside the sheet");
+  }
+  bad = differing(drawn.shoot(), native.shoot(), 40);
+  CHECK_MESSAGE(bad <= allowed, "after the mode: " << bad << " pixels differ (allowed " << allowed << ")");
+}
+
+TEST_CASE("native: the week's filter pills redraw the week and leave nothing behind") {
+  host::Stage drawn(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024");
+  host::Stage native(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  Rect week = native.rect(0, 0, 3, 5);
+  auto pills = fz::client::panel::week_pills(week, 4);  // Alle, Familie, Schule, Martina
+  for (host::Stage* s : {&drawn, &native}) {
+    rest(*s);
+    rail_tap(*s, 3);
+    s->settle(20);
+  }
+  // Schule (fewer events, another pill active), then Martina, then Alle again (all events back)
+  for (std::size_t pill : {std::size_t{2}, std::size_t{3}, std::size_t{0}}) {
+    native.take_flushed();
+    for (host::Stage* s : {&drawn, &native}) {
+      s->tap((pills[pill].left + pills[pill].right) / 2, (pills[pill].top + pills[pill].bottom) / 2);
+      s->settle(20);
+    }
+    for (const lv_area_t& a : native.take_flushed()) {
+      CHECK_MESSAGE((a.x1 >= static_cast<int>(week.left) - 1 && a.y1 >= static_cast<int>(week.top) - 1 &&
+                     a.x2 <= static_cast<int>(week.right) && a.y2 <= static_cast<int>(week.bottom)),
+                    "drew " << a.x1 << "," << a.y1 << ".." << a.x2 << "," << a.y2 << " outside the week");
+    }
+    int bad = differing(drawn.shoot(), native.shoot(), 40);
+    CHECK_MESSAGE(bad <= 50, "pill " << pill << ": " << bad << " pixels differ");
+  }
+}
+
+TEST_CASE("native: the overview shows its cards at once and each page's picture on the ticks after") {
+  host::Stage drawn(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024");
+  host::Stage native(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  auto rail = fz::client::panel::rail(*native.app().nav().frame_template(), native.app().view().profile());
+  std::size_t overview = rail.size() - 1;
+  REQUIRE(rail[overview].overview);
+  rest(drawn);
+  rest(native);
+  rail_tap(drawn, overview);
+  // the native one by hand: the overview is on screen at once, before any page's picture
+  native.native()->take_overview_stats();
+  float ox = (rail[overview].box.left + rail[overview].box.right) / 2, oy = (rail[overview].box.top + rail[overview].box.bottom) / 2;
+  native.app().touch_down(ox, oy, native.now());
+  native.frame();
+  native.app().touch_up(ox, oy, false, native.now());
+  native.frame();
+  REQUIRE(native.app().view().picture().overview);
+  CHECK(native.native()->take_overview_stats().snapshots.count == 0);
+  auto cards = fz::client::panel::overview_cards(native.app().nav().frame_template()->pages, native.app().view().profile());
+  REQUIRE(cards.size() == 5);
+  for (int i = 0; i < 20; ++i) {  // then one tick for each snapshot and one for making it small
+    drawn.frame();
+    native.frame();
+  }
+  CHECK(native.native()->take_overview_stats().shrinks.count == 5);
+  // The native pictures are the pages made small; the canvas draws the pages again at a small size, so
+  // the tiny text differs.
+  int allowed = native.width() * native.height() / 50;  // 2 %
+  int bad = differing(drawn.shoot(), native.shoot(), 40);
+  CHECK_MESSAGE(bad <= allowed, bad << " pixels differ (allowed " << allowed << ")");
+  // each card on its own: its picture is the page made small
+  for (const auto& card : cards) {
+    auto crop = [&](const pngio::Image& i) {
+      return i.crop(static_cast<int>(card.outer.left), static_cast<int>(card.outer.top), static_cast<int>(card.outer.width()),
+                    static_cast<int>(card.outer.height()));
+    };
+    int area = static_cast<int>(card.outer.width() * card.outer.height());
+    int card_bad = differing(crop(drawn.shoot()), crop(native.shoot()), 40);
+    CHECK_MESSAGE(card_bad <= area * 8 / 100, card.page->id << ": " << card_bad << " of " << area << " pixels differ");
+  }
+  // back to a page: its tiles are themselves again (the assistant has its eyes)
+  rail_tap(drawn, 0);
+  rail_tap(native, 0);
+  rest(drawn);
+  rest(native);
+  bad = differing(drawn.shoot(), native.shoot(), 40);
+  CHECK_MESSAGE(bad <= native.width() * native.height() / 200, "home after the overview: " << bad << " pixels differ");
+  // The overview again: only Home changed (it was shown), the other pages keep their pictures.
+  native.native()->take_overview_stats();
+  rail_tap(native, overview);
+  for (int i = 0; i < 20; ++i) native.frame();
+  auto again = native.native()->take_overview_stats();
+  CHECK(again.shrinks.count == 1);
+  CHECK(again.kept == 4);
+  // Licht only looked at keeps its picture; Licht with a light switched gets a new one.
+  for (bool toggle : {false, true}) {
+    rail_tap(native, 1);
+    if (toggle) {
+      Rect light = native.rect(2, 1, 1, 1);
+      native.tap(light.left + light.width() / 2, light.top + 24);
+    }
+    native.native()->take_overview_stats();
+    rail_tap(native, overview);
+    for (int i = 0; i < 20; ++i) native.frame();
+    auto stats = native.native()->take_overview_stats();
+    CHECK_MESSAGE(stats.shrinks.count == (toggle ? 1u : 0u), "toggle " << toggle << ": " << stats.shrinks.count << " made small");
+  }
+}
+
+TEST_CASE("native: messages, the takeover and the details sheet look like the drawn ones and leave nothing behind") {
+  host::Stage drawn(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024");
+  host::Stage native(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  int allowed = 200;
+  auto both = [&](const std::function<void(host::Stage&)>& step) {
+    step(drawn);
+    step(native);
+  };
+  auto compare = [&](const std::string& what) {
+    int bad = differing(drawn.shoot(), native.shoot(), 40);
+
+    CHECK_MESSAGE(bad <= allowed, what << ": " << bad << " pixels differ (allowed " << allowed << ")");
+  };
+  auto message = [](const std::string& id, fz::proto::MessageSurface surface, fz::proto::MessagePriority priority, int unread) {
+    fz::proto::MessageShow m;
+    m.id = id;
+    m.title = "Claude";
+    m.text = "Die Waschmaschine ist fertig.\nW\xC3\xA4sche aufh\xC3\xA4ngen?";
+    m.priority = priority;
+    m.surface = surface;
+    m.sender = "agent";
+    m.unread = unread;
+    return m;
+  };
+  both([](host::Stage& s) { rest(s); });
+  both([&](host::Stage& s) {
+    s.session().on_text(s.hub().text(message("m1", fz::proto::MessageSurface::Bubble, fz::proto::MessagePriority::Normal, 1)));
+    s.settle(1500);
+  });
+  const fz::model::PageSpec* home = native.app().nav().frame_template()->page("home");
+  REQUIRE(home != nullptr);
+  Rect tile = native.rect(home->widgets[0].col, home->widgets[0].row, home->widgets[0].w, home->widgets[0].h);
+  CHECK(native.shoot().pixel(static_cast<int>(tile.right - 40), static_cast<int>(tile.bottom - 40)) ==
+        fz::theme::builtin().day.ink);  // the bubble
+  compare("bubble");
+  both([&](host::Stage& s) {
+    s.session().on_text(s.hub().text(message("m2", fz::proto::MessageSurface::Takeover, fz::proto::MessagePriority::Critical, 1)));
+    s.settle(300);
+  });
+  CHECK(native.app().view().has_takeover());
+  compare("takeover");
+  both([](host::Stage& s) {
+    s.tap(300, 500);  // acknowledges and closes it
+    s.settle(300);
+  });
+  CHECK_FALSE(native.app().view().has_takeover());
+  compare("after the takeover");
+  both([&](host::Stage& s) {
+    fz::proto::MessageClear clear;
+    clear.id = "m1";
+    s.session().on_text(s.hub().text(clear));
+    s.session().on_text(s.hub().text(message("m3", fz::proto::MessageSurface::Badge, fz::proto::MessagePriority::Normal, 3)));
+    rest(s);
+  });
+  compare("badge");
+  // the details sheet: a long press on a light
+  both([&](host::Stage& s) {
+    rail_tap(s, 1);
+    Rect r = s.rect(2, 0, 1, 1);
+    s.long_press(r.left + r.width() / 2, r.top + r.height() / 2);
+    s.settle(300);
+  });
+  REQUIRE(native.app().nav().details_key().has_value());
+  compare("details");
+  both([](host::Stage& s) {
+    s.tap(20, 20);  // outside the sheet: closes it
+    s.settle(300);
+  });
+  CHECK_FALSE(native.app().nav().details_key().has_value());
+  compare("after the details");
+}
+
+TEST_CASE("native: a slow drag of the dimmer slider goes on after LVGL reports a long press") {
+  host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  rest(s);
+  rail_tap(s, 1);
+  s.frame();
+  Rect esstisch = s.rect(0, 0, 2, 2);
+  s.tap(esstisch.left + 60, esstisch.top + 120);  // the dimmer sheet
+  s.frame();
+  REQUIRE(s.app().nav().overlay_key().has_value());
+  Rect slider = fz::client::panel::sheets(s.app().view().profile()).slider();
+  float x = (slider.left + slider.right) / 2;
+  s.app().touch_down(x, slider.bottom - 40, s.now());
+  s.frame();
+  s.app().touch_move(x, slider.bottom - 80, s.now());
+  s.frame();
+  s.app().touch_long(s.now());  // held for a while: LVGL's long press, finger still on the slider
+  s.frame();
+  for (int i = 1; i <= 5; ++i) {
+    s.app().touch_move(x, slider.bottom - 80 - static_cast<float>(i) * 40, s.now());
+    s.frame();
+  }
+  // still dragging: the level followed the finger after the long press
+  CHECK(s.shoot().pixel(static_cast<int>(slider.left + 20), static_cast<int>(slider.bottom - 240)) == fz::theme::builtin().day.accent);
+  s.app().touch_up(x, slider.bottom - 280, false, s.now());
+  for (int i = 0; i < 5; ++i) s.frame();
+  CHECK(s.app().nav().overlay_key().has_value());  // the release is no tap: the sheet stays
+  CHECK(s.shoot().pixel(static_cast<int>(slider.left + 20), static_cast<int>(slider.bottom - 260)) == fz::theme::builtin().day.accent);
 }

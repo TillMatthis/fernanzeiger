@@ -29,6 +29,22 @@ menu "Fernanzeiger"
             bool "Canvas: one object that draws everything (fz_ui), as before"
     endchoice
 
+    config FZ_EYES_CORE1
+        bool "Paint the eyes on the second core"
+        default y
+        depends on FZ_RENDERER_NATIVE
+        help
+            The eyes are painted by a task on core 1 and shown one tick later, so the UI task never
+            waits for them. Off: painted on the UI task, as before.
+
+    config FZ_EYES_HALF
+        bool "Paint the eyes at half resolution"
+        default y
+        depends on FZ_RENDERER_NATIVE
+        help
+            The eyes are painted at half resolution and stretched back by LVGL: 10 ms a frame on
+            the board instead of 36 ms, with softer edges (docs/esp32-rendering.md).
+
     config FZ_BENCH
         bool "Bench: tap through every page after boot and print a summary"
         default y

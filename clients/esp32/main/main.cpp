@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@
 
 #include "bench.h"
 #include "demo.h"
+#include "eye_worker.h"
 #include "fz/lv/native.h"
 #include "fz/model.h"
 #include "fz/motion_doc.h"
@@ -130,6 +132,15 @@ void on_tick(lv_timer_t* timer) {
              static_cast<double>(eyes.max_micros) / 1000.0, static_cast<unsigned>(panel.renders),
              panel.renders ? static_cast<double>(panel.render_us) / panel.renders / 1000.0 : 0.0,
              static_cast<double>(panel.render_max_us) / 1000.0);
+    if (panel.native != nullptr) {
+      fz::lv::Native::OverviewStats o = panel.native->take_overview_stats();
+      if (o.snapshots.count > 0 || o.shrinks.count > 0 || o.kept > 0) {
+        ESP_LOGI(TAG, "overview: %u snapshots avg %.1f max %.1f ms | %u made small avg %.1f max %.1f ms | %u kept",
+                 static_cast<unsigned>(o.snapshots.count), o.snapshots.avg_ms(), o.snapshots.max_ms(),
+                 static_cast<unsigned>(o.shrinks.count), o.shrinks.avg_ms(), o.shrinks.max_ms(), static_cast<unsigned>(o.kept));
+        if (panel.bench != nullptr) panel.bench->pictures(o);
+      }
+    }
     fz::ui::DrawProfile& draw = fz::ui::draw_profile();
     if (draw.passes > 0) {
       // Our drawing callback per pass, then what each kind of call cost in total, as "calls/ms".
@@ -202,6 +213,12 @@ extern "C" void app_main(void) {
   demo::Hub* hub = new demo::Hub();
 #ifdef CONFIG_FZ_RENDERER_NATIVE
   panel.native = new fz::lv::Native(*fonts);
+#ifdef CONFIG_FZ_EYES_CORE1
+  panel.native->set_worker(new CoreWorker());
+#endif
+#ifdef CONFIG_FZ_EYES_HALF
+  panel.native->set_eyes_half(true);
+#endif
   app->set_renderer(panel.native);
 #endif
   panel.session = session;
@@ -219,7 +236,14 @@ extern "C" void app_main(void) {
   lv_obj_add_event_cb(app->object(), on_touch_log, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_event_cb(app->object(), on_touch_log, LV_EVENT_RELEASED, nullptr);
 #ifdef CONFIG_FZ_BENCH
-  panel.bench = new bench::Bench(*app);
+  std::function<void(bool)> half_eyes;
+  if (panel.native != nullptr) half_eyes = [](bool half) { panel.native->set_eyes_half(half); };
+#ifdef CONFIG_FZ_EYES_HALF
+  constexpr bool kEyesHalf = true;
+#else
+  constexpr bool kEyesHalf = false;
+#endif
+  panel.bench = new bench::Bench(*app, half_eyes, kEyesHalf);
   ESP_LOGI(TAG, "bench on: the panel taps through every page by itself, then prints a summary");
 #endif
   panel.timer = lv_timer_create(on_tick, 16, nullptr);
