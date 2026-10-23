@@ -62,6 +62,8 @@ Transport: a second socket, `/audio`, one per frame, not binary frames on `/fram
 
 Device side: ESP-SR for the front end and later the wake word. Whether the chosen ESP-IDF and ESP-SR versions support the P4 has to be checked.
 
+The engines, the agent bridge, the wake word and the voice are in `docs/voice-concept.md`.
+
 Security: `/frame` has no login by design, and `/audio` carries the microphone of a room. `/audio` therefore needs a per-device token from the start. That is the first piece of the per-client tokens that `docs/system-api-plan.md` lists as open. The microphone streams only between a start and an end, and the screen shows a mark while it does.
 
 Sound from `docs/system-api-plan.md` (UI ticks, alert stingers, announcements) uses the same speaker. Ticks and stingers can be samples in flash; announcements are the downstream of `/audio`.
@@ -86,7 +88,5 @@ M1 comes first on the hub side because Android and ESP32 both depend on it.
 
 ## Open questions
 
-- STT and TTS engines, and what the hub host has to run them. Local engines need a machine for them; a cloud engine sends room audio out of the house.
-- How an utterance reaches an agent: a webhook, a socket, or the hub calling a model directly. MCP covers the other direction, agents calling the hub.
-- Wake word on the device, or tap only for now.
+- STT and TTS engines, the agent bridge and the wake word: answered in `docs/voice-concept.md`.
 - The satellite hardware.

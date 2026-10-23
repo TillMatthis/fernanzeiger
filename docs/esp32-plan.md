@@ -207,9 +207,9 @@ Done: a firmware and a motion change reach the board without a cable.
 
 ### E7. Voice
 
-Hub first, device second, as in `docs/esp32-client.md`:
+Hub first, device second, as in `docs/esp32-client.md`. The concept, the engines and the finer steps (V0 to V6) are in `docs/voice-concept.md`:
 
-- Hub: `/audio`, the per-device token, start and end, STT, the agent bridge, TTS. The engines are chosen at the start of this step.
+- Hub: `/audio`, the per-device token, start and end, STT, the agent bridge, TTS.
 - Device: codec in and out, the ESP-SR front end (echo cancellation, noise suppression, voice detection), tap to talk on the assistant tile, presets `zuhoeren`, `denkt_laedt`, `spricht`, the microphone mark.
 - Then sounds and announcements (`audio_out`), then the wake word.
 Done: tap, speak, the answer plays on the panel, and an agent can make the panel speak.
@@ -244,5 +244,5 @@ H1 does not need the board and can start now. E1 waits for the bring-up results,
 ## Open questions
 
 - The ESP-IDF version and the chip revision: from the bring-up.
-- STT, TTS and the agent bridge: at the start of E7.
+- STT, TTS and the agent bridge: proposed in `docs/voice-concept.md`, confirmed by its spike V0.
 - The satellite hardware: at the start of E8.

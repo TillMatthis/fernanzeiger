@@ -115,7 +115,7 @@ A house-wide sound path, separate from the message queue but used by it.
 - Assistant sequences can name a sound on a keyframe (`sound` in `assistant-motion.json`). A looping sequence does not retrigger that sound every cycle unless the key says so.
 - HTTP and MCP gain `play_sound` with a frame target, a sound id, and a priority that obeys quiet hours.
 
-No samples, mixer, or TTS engine are chosen yet.
+No samples or mixer are chosen yet. The TTS engine and the `speak` route are proposed in `docs/voice-concept.md`.
 
 ## Open questions
 
