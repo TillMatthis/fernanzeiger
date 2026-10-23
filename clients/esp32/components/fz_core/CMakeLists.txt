@@ -1,0 +1,31 @@
+# fz_core: portable code, no ESP-IDF and no LVGL. One file serves two builds:
+# the ESP-IDF component build and the host build in ../../host.
+file(GLOB FZ_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/src/*.cpp")
+
+# Embed protocol/profiles/*.json: the client has no file to read at run time.
+get_filename_component(FZ_PROFILES_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../protocol/profiles" ABSOLUTE)
+file(GLOB FZ_PROFILE_FILES CONFIGURE_DEPENDS "${FZ_PROFILES_DIR}/*.json")
+list(SORT FZ_PROFILE_FILES)
+set(FZ_PROFILES_CPP "${CMAKE_CURRENT_BINARY_DIR}/profiles_embedded.cpp")
+set(FZ_PROFILES_TEXT "// Generated from protocol/profiles/*.json. Do not edit.\nextern \"C\" {\n")
+set(FZ_PROFILES_LIST "")
+set(FZ_PROFILES_COUNT 0)
+foreach(file ${FZ_PROFILE_FILES})
+  file(READ "${file}" body)
+  string(APPEND FZ_PROFILES_TEXT "static const char fz_profile_${FZ_PROFILES_COUNT}[] = R\"fzjson(${body})fzjson\";\n")
+  string(APPEND FZ_PROFILES_LIST "fz_profile_${FZ_PROFILES_COUNT}, ")
+  math(EXPR FZ_PROFILES_COUNT "${FZ_PROFILES_COUNT} + 1")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+endforeach()
+string(APPEND FZ_PROFILES_TEXT "extern const char* const fz_builtin_profiles[] = {${FZ_PROFILES_LIST}nullptr};\n")
+string(APPEND FZ_PROFILES_TEXT "extern const unsigned fz_builtin_profile_count = ${FZ_PROFILES_COUNT};\n}\n")
+file(WRITE "${FZ_PROFILES_CPP}.tmp" "${FZ_PROFILES_TEXT}")
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FZ_PROFILES_CPP}.tmp" "${FZ_PROFILES_CPP}")
+
+if(ESP_PLATFORM)
+  idf_component_register(SRCS ${FZ_CORE_SOURCES} "${FZ_PROFILES_CPP}" INCLUDE_DIRS "include")
+else()
+  add_library(fz_core STATIC ${FZ_CORE_SOURCES} "${FZ_PROFILES_CPP}")
+  target_include_directories(fz_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/include")
+  target_compile_features(fz_core PUBLIC cxx_std_17)
+endif()

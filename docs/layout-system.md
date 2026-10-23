@@ -1,6 +1,6 @@
 # Layout system
 
-Status: proposal. The hub side of profiles, the check of a template against its profile, and the template per frame are a separate change in review. The clients, `hello.features`, `config.profile` and the `nav` kind are not built.
+Status: the hub side is built: profiles, the check of a template against its profile, the template per frame, `hello.features` and `config.profile`. The clients' use of `config.profile` and the `nav` kind are not built.
 
 One hub serves many clients with different screens: the 1280×800 Android frame, the 1024×600 ESP32-P4 panel, and later smaller room satellites. Today one screen's geometry is a set of constants in `PanelGrid.kt`, and the template schema fixes the grid at 6×4 (`col` ≤ 5, `row` ≤ 3, `w` in 1, 2, 4, 6). The hub loads one template file at startup (`FERNANZEIGER_TEMPLATE`) and sends it to every frame. A second panel size would copy the constants and the schema, and a second room would need a second hub.
 
@@ -80,7 +80,7 @@ A widget kind draws into a box measured in cells and units, never in screen px. 
 | `protocol/profiles/` | New. Profile JSON and its schema. Source of truth. |
 | `hub/crates/proto` | Template `profile`, spans per profile, validation against a profile. Tests: the equations for every profile, a valid and an invalid template per profile in `protocol/fixtures`. |
 | `hub/crates/server` | Picks the profile on `hello`, loads the template for the `frame_id`, sends `config.profile` to frames that listed the feature. |
-| `frame-app` | `PanelGrid` becomes a class built from a profile. The current constants become the `wall-1280x800` file. |
+| `clients/android` | `PanelGrid` becomes a class built from a profile. The current constants become the `wall-1280x800` file. |
 | ESP32 client | Draws from the profile. See `docs/esp32-client.md`. |
 
 ## Open questions

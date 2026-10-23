@@ -1,0 +1,775 @@
+{
+  "version": 1,
+  "note": "Primitives of the motion runtime. Expected values come from the Android implementation (RigRuntime, Channels, Ease). A client passes when every value is within its tolerance. See README.md for the vocabulary.",
+  "cases": [
+    {
+      "kind": "easing",
+      "name": "standard",
+      "spec": "cubic-bezier(0.2,0,0,1)",
+      "tol": 0.001,
+      "samples": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 0.1,
+          "v": 0.15625
+        },
+        {
+          "t": 0.25,
+          "v": 0.60722
+        },
+        {
+          "t": 0.5,
+          "v": 0.877834
+        },
+        {
+          "t": 0.75,
+          "v": 0.97548
+        },
+        {
+          "t": 0.9,
+          "v": 0.996459
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "slowInOut",
+      "spec": "cubic-bezier(0.45,0,0.55,1)",
+      "tol": 0.001,
+      "samples": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 0.1,
+          "v": 0.017576
+        },
+        {
+          "t": 0.25,
+          "v": 0.120154
+        },
+        {
+          "t": 0.5,
+          "v": 0.5
+        },
+        {
+          "t": 0.75,
+          "v": 0.879846
+        },
+        {
+          "t": 0.9,
+          "v": 0.982424
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "overshoot",
+      "spec": "cubic-bezier(0.34,1.56,0.64,1)",
+      "tol": 0.001,
+      "samples": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 0.1,
+          "v": 0.403933
+        },
+        {
+          "t": 0.25,
+          "v": 0.816289
+        },
+        {
+          "t": 0.5,
+          "v": 1
+        },
+        {
+          "t": 0.75,
+          "v": 1
+        },
+        {
+          "t": 0.9,
+          "v": 1
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "easeIn",
+      "spec": "cubic-bezier(0.55,0,1,0.45)",
+      "tol": 0.001,
+      "samples": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 0.1,
+          "v": 0.004999
+        },
+        {
+          "t": 0.25,
+          "v": 0.031842
+        },
+        {
+          "t": 0.5,
+          "v": 0.134872
+        },
+        {
+          "t": 0.75,
+          "v": 0.34035
+        },
+        {
+          "t": 0.9,
+          "v": 0.565393
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "exit",
+      "spec": "cubic-bezier(0.4,0,1,1)",
+      "tol": 0.001,
+      "samples": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 0.1,
+          "v": 0.018373
+        },
+        {
+          "t": 0.25,
+          "v": 0.098627
+        },
+        {
+          "t": 0.5,
+          "v": 0.324815
+        },
+        {
+          "t": 0.75,
+          "v": 0.630084
+        },
+        {
+          "t": 0.9,
+          "v": 0.84375
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "anticipate",
+      "spec": "cubic-bezier(0.36,0,0.66,-0.56)",
+      "tol": 0.001,
+      "samples": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 0.1,
+          "v": 0
+        },
+        {
+          "t": 0.25,
+          "v": 0
+        },
+        {
+          "t": 0.5,
+          "v": 0
+        },
+        {
+          "t": 0.75,
+          "v": 0.183711
+        },
+        {
+          "t": 0.9,
+          "v": 0.596067
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "linear",
+      "spec": "linear",
+      "tol": 0.0001,
+      "samples": [
+        {
+          "t": 0.5,
+          "v": 0.5
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "step holds until the end",
+      "spec": "step",
+      "tol": 0.0001,
+      "samples": [
+        {
+          "t": 0.5,
+          "v": 0
+        },
+        {
+          "t": 0.99,
+          "v": 0
+        },
+        {
+          "t": 1,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "easing",
+      "name": "an unknown name is linear",
+      "spec": "nope",
+      "tol": 0.0001,
+      "samples": [
+        {
+          "t": 0.4,
+          "v": 0.4
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "spring 220/22 to 10",
+      "initial": 0,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 10,
+          "transition": {
+            "type": "spring",
+            "stiffness": 220,
+            "damping": 22
+          },
+          "t": 0
+        },
+        {
+          "op": "integrate",
+          "substeps": 12,
+          "expect": {
+            "value": 5.533455,
+            "velocity": 61.30777,
+            "tol": 0.02
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 18,
+          "expect": {
+            "value": 10.017129,
+            "velocity": 7.654273,
+            "tol": 0.02
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 30,
+          "expect": {
+            "value": 10.02172,
+            "velocity": -0.56328,
+            "tol": 0.02
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 60,
+          "expect": {
+            "value": 10,
+            "velocity": 0,
+            "tol": 0.02
+          }
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "spring 380/11 overshoots and rings",
+      "initial": 0,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 10,
+          "transition": {
+            "type": "spring",
+            "stiffness": 380,
+            "damping": 11
+          },
+          "t": 0
+        },
+        {
+          "op": "integrate",
+          "substeps": 12,
+          "expect": {
+            "value": 10.74737,
+            "velocity": 110.680397,
+            "tol": 0.03
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 18,
+          "expect": {
+            "value": 10.339103,
+            "velocity": -49.340221,
+            "tol": 0.05
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 30,
+          "expect": {
+            "value": 10.570422,
+            "velocity": -1.672126,
+            "tol": 0.05
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 60,
+          "expect": {
+            "value": 9.968131,
+            "velocity": 0.185004,
+            "tol": 0.05
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 120,
+          "expect": {
+            "value": 10,
+            "velocity": 0,
+            "tol": 0.02
+          }
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "spring 70/12 is slow (pair position)",
+      "initial": 0,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 10,
+          "transition": {
+            "type": "spring",
+            "stiffness": 70,
+            "damping": 12
+          },
+          "t": 0
+        },
+        {
+          "op": "integrate",
+          "substeps": 12,
+          "expect": {
+            "value": 2.537539,
+            "velocity": 37.054375,
+            "tol": 0.02
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 18,
+          "expect": {
+            "value": 7.643301,
+            "velocity": 25.954809,
+            "tol": 0.03
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 30,
+          "expect": {
+            "value": 10.310721,
+            "velocity": 1.246587,
+            "tol": 0.03
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 60,
+          "expect": {
+            "value": 9.992344,
+            "velocity": -0.102821,
+            "tol": 0.03
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 120,
+          "expect": {
+            "value": 10,
+            "velocity": 0,
+            "tol": 0.02
+          }
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "a spring keeps its velocity when the target changes",
+      "initial": 0,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 10,
+          "transition": {
+            "type": "spring",
+            "stiffness": 220,
+            "damping": 22
+          },
+          "t": 0
+        },
+        {
+          "op": "integrate",
+          "substeps": 8,
+          "expect": {
+            "value": 3.382334,
+            "velocity": 67.255798,
+            "tol": 0.02
+          }
+        },
+        {
+          "op": "retarget",
+          "to": -5,
+          "transition": {
+            "type": "spring",
+            "stiffness": 220,
+            "damping": 22
+          },
+          "t": 67,
+          "expect": {
+            "value": 3.382334,
+            "velocity": 67.255798,
+            "target": -5,
+            "tol": 0.02
+          }
+        },
+        {
+          "op": "integrate",
+          "substeps": 800,
+          "expect": {
+            "value": -5,
+            "velocity": 0,
+            "settled": true,
+            "tol": 0.02
+          }
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "a tween restarts from the current value",
+      "initial": 0,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 10,
+          "transition": {
+            "type": "tween",
+            "durationMs": 1000,
+            "easing": "linear"
+          },
+          "t": 0
+        },
+        {
+          "op": "sync",
+          "t": 500,
+          "expect": {
+            "value": 5,
+            "tol": 0.01
+          }
+        },
+        {
+          "op": "retarget",
+          "to": 0,
+          "transition": {
+            "type": "tween",
+            "durationMs": 1000,
+            "easing": "linear"
+          },
+          "t": 500,
+          "expect": {
+            "value": 5,
+            "tol": 0.01
+          }
+        },
+        {
+          "op": "sync",
+          "t": 1000,
+          "expect": {
+            "value": 2.5,
+            "tol": 0.01
+          }
+        },
+        {
+          "op": "sync",
+          "t": 1500,
+          "expect": {
+            "value": 0,
+            "tweenActive": false,
+            "tol": 0.01
+          }
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "a tween follows its easing",
+      "initial": 0,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 1,
+          "transition": {
+            "type": "tween",
+            "durationMs": 1000,
+            "easing": "cubic-bezier(0.2,0,0,1)"
+          },
+          "t": 0
+        },
+        {
+          "op": "sync",
+          "t": 100,
+          "expect": {
+            "value": 0.15625,
+            "tol": 0.002
+          }
+        },
+        {
+          "op": "sync",
+          "t": 250,
+          "expect": {
+            "value": 0.60722,
+            "tol": 0.002
+          }
+        },
+        {
+          "op": "sync",
+          "t": 500,
+          "expect": {
+            "value": 0.877834,
+            "tol": 0.002
+          }
+        },
+        {
+          "op": "sync",
+          "t": 1000,
+          "expect": {
+            "value": 1,
+            "tweenActive": false,
+            "tol": 0.001
+          }
+        }
+      ]
+    },
+    {
+      "kind": "channel",
+      "name": "a zero-duration tween snaps",
+      "initial": 1,
+      "ops": [
+        {
+          "op": "retarget",
+          "to": 4,
+          "transition": {
+            "type": "tween",
+            "durationMs": 0,
+            "easing": "step"
+          },
+          "t": 10,
+          "expect": {
+            "value": 4,
+            "tweenActive": false,
+            "tol": 0.0001
+          }
+        }
+      ]
+    },
+    {
+      "kind": "swap",
+      "name": "a shape swap squashes, swaps at the bottom, and opens",
+      "initial": "pill",
+      "ops": [
+        {
+          "op": "request",
+          "shape": "half",
+          "t": 0,
+          "viaSquashY": 0.2,
+          "halfMs": 80
+        },
+        {
+          "op": "step",
+          "t": 79,
+          "expect": {
+            "shape": "pill",
+            "scale": {
+              "lt": 0.35
+            },
+            "active": true
+          }
+        },
+        {
+          "op": "step",
+          "t": 80,
+          "expect": {
+            "shape": "half",
+            "scale": {
+              "approx": 0.2,
+              "tol": 0.03
+            },
+            "active": true
+          }
+        },
+        {
+          "op": "step",
+          "t": 160,
+          "expect": {
+            "shape": "half",
+            "scale": {
+              "approx": 1,
+              "tol": 0.03
+            },
+            "active": false
+          }
+        }
+      ]
+    },
+    {
+      "kind": "blink",
+      "name": "blink curve, squash variant (closed 0.15)",
+      "closeMs": 70,
+      "holdMs": 60,
+      "openMs": 140,
+      "closed": 0.15,
+      "tol": 0.001,
+      "samples": [
+        {
+          "elapsedMs": -1,
+          "v": 1
+        },
+        {
+          "elapsedMs": 0,
+          "v": 1
+        },
+        {
+          "elapsedMs": 35,
+          "v": 0.575
+        },
+        {
+          "elapsedMs": 70,
+          "v": 0.15
+        },
+        {
+          "elapsedMs": 100,
+          "v": 0.15
+        },
+        {
+          "elapsedMs": 130,
+          "v": 0.15
+        },
+        {
+          "elapsedMs": 200,
+          "v": 0.575
+        },
+        {
+          "elapsedMs": 270,
+          "v": 1
+        },
+        {
+          "elapsedMs": 300,
+          "v": 1
+        }
+      ]
+    },
+    {
+      "kind": "blink",
+      "name": "blink curve, fill variant (closed 0)",
+      "closeMs": 70,
+      "holdMs": 60,
+      "openMs": 140,
+      "closed": 0,
+      "tol": 0.001,
+      "samples": [
+        {
+          "elapsedMs": 35,
+          "v": 0.5
+        },
+        {
+          "elapsedMs": 70,
+          "v": 0
+        },
+        {
+          "elapsedMs": 100,
+          "v": 0
+        },
+        {
+          "elapsedMs": 200,
+          "v": 0.5
+        }
+      ]
+    },
+    {
+      "kind": "rng",
+      "name": "the idle random source is a seeded LCG",
+      "seed": 1,
+      "unit": [
+        0.345001,
+        0.752709,
+        0.795745,
+        0.777392,
+        0.189214,
+        0.128866
+      ],
+      "unitTol": 2e-06,
+      "between": {
+        "min": 1500,
+        "max": 4000,
+        "values": [
+          2362,
+          3381,
+          3489,
+          3443
+        ],
+        "seed": 1
+      }
+    }
+  ]
+}

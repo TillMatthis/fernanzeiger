@@ -206,7 +206,8 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
         "alert" => &["ttl_ms"],
         "assistant" => &["preset", "sequence", "look", "clock"],
         "message_show" => &["title", "show_ms", "eyes"],
-        "config" => &["template"],
+        "config" => &["template", "profile"],
+        "hello" => &["features"],
         "error" => &["peer_v"],
         _ => &[],
     }
@@ -271,12 +272,30 @@ fn validate_hello(hello: &Hello, version: u32) -> Result<(), Reason> {
     if hello.screen.width == 0 || hello.screen.height == 0 {
         return Err(Reason::malformed("screen size must be positive"));
     }
+    validate_features(&hello.features)?;
     if hello.protocol_version != version {
         return Err(Reason {
             code: ErrorCode::InconsistentVersion,
             text: INCONSISTENT_VERSION_TEXT.to_string(),
             peer_v: Some(hello.protocol_version),
         });
+    }
+    Ok(())
+}
+
+const MAX_FEATURES: usize = 32;
+
+fn validate_features(features: &[String]) -> Result<(), Reason> {
+    if features.len() > MAX_FEATURES {
+        return Err(Reason::malformed("too many features"));
+    }
+    for (index, feature) in features.iter().enumerate() {
+        nonempty("features", feature)?;
+        if features[..index].contains(feature) {
+            return Err(Reason::malformed(format!(
+                "feature {feature} is listed twice"
+            )));
+        }
     }
     Ok(())
 }
@@ -324,6 +343,9 @@ fn validate_alert(alert: &Alert) -> Result<(), Reason> {
 }
 
 fn validate_config(config: &Config) -> Result<(), Reason> {
+    if let Some(profile) = &config.profile {
+        nonempty("profile", profile)?;
+    }
     if let Some(template) = &config.template {
         template.validate().map_err(Reason::malformed)?;
     }
@@ -491,6 +513,39 @@ mod tests {
         let body = reject_body(accept_inbound(&hello(1, 1, 2), 1));
         assert_eq!(body["code"], "inconsistent_version");
         assert_eq!(body["peer_v"], 2);
+    }
+
+    fn hello_with_features(features: &str) -> String {
+        format!(
+            r#"{{"t":"hello","v":1,"seq":1,"body":{{"frame_id":"a","app_version":"1","protocol_version":1,"screen":{{"width":1,"height":1}},"features":{features}}}}}"#
+        )
+    }
+
+    #[test]
+    fn hello_features_are_optional_unique_and_nonempty() {
+        let Accept::Message(decoded) =
+            accept_inbound(&hello_with_features(r#"["layout_profile","sparkles"]"#), 1)
+        else {
+            panic!("rejected");
+        };
+        let Message::Hello(hello) = decoded.message else {
+            panic!("not a hello");
+        };
+        assert!(hello.has_feature("layout_profile"));
+        assert!(!hello.has_feature("audio_in"));
+        for bad in [r#"["a","a"]"#, r#"[""]"#, r#""layout_profile""#, "null"] {
+            let body = reject_body(accept_inbound(&hello_with_features(bad), 1));
+            assert_eq!(body["code"], "malformed", "{bad}");
+        }
+        let many = format!(
+            "[{}]",
+            (0..33)
+                .map(|n| format!("\"f{n}\""))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let body = reject_body(accept_inbound(&hello_with_features(&many), 1));
+        assert_eq!(body["code"], "malformed");
     }
 
     #[test]

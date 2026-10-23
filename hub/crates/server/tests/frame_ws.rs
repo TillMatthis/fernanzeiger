@@ -254,18 +254,21 @@ const SEVEN_INCH: &str = r#"{
 }"#;
 
 fn hello_for(frame_id: &str, width: u32, height: u32) -> String {
-    json!({
-        "t": "hello",
-        "v": 1,
-        "seq": 1,
-        "body": {
-            "frame_id": frame_id,
-            "app_version": "0.1.0",
-            "protocol_version": 1,
-            "screen": { "width": width, "height": height }
-        }
-    })
-    .to_string()
+    hello_with(frame_id, width, height, json!(null))
+}
+
+/// `features` null leaves the field out, as the Android frame does.
+fn hello_with(frame_id: &str, width: u32, height: u32, features: Value) -> String {
+    let mut body = json!({
+        "frame_id": frame_id,
+        "app_version": "0.1.0",
+        "protocol_version": 1,
+        "screen": { "width": width, "height": height }
+    });
+    if !features.is_null() {
+        body["features"] = features;
+    }
+    json!({ "t": "hello", "v": 1, "seq": 1, "body": body }).to_string()
 }
 
 /// Two frames with their own templates, and a third that gets the fallback.
@@ -330,4 +333,46 @@ async fn a_template_for_another_profile_is_left_out_of_config() {
     // wohnen.json is written for 1024x600; this frame says 1280x800.
     let config = config_after_hello(addr, hello_for("wohnen", 1280, 800)).await;
     assert!(config["body"].get("template").is_none(), "{config}");
+}
+
+#[tokio::test]
+async fn the_profile_is_sent_only_to_a_frame_that_listed_layout_profile() {
+    let addr = spawn_hub_with_templates().await;
+
+    // The Android frame sends no features and its parser rejects unknown fields.
+    let plain = config_after_hello(addr, hello_for("wohnen", 1024, 600)).await;
+    assert!(plain["body"].get("profile").is_none(), "{plain}");
+
+    let asked = config_after_hello(
+        addr,
+        hello_with("wohnen", 1024, 600, json!(["layout_profile"])),
+    )
+    .await;
+    assert_eq!(asked["body"]["profile"], "wall-1024x600");
+    assert_eq!(asked["body"]["template"]["frame_id"], "wohnen");
+
+    // A feature the hub does not know is accepted and ignored.
+    let other =
+        config_after_hello(addr, hello_with("wohnen", 1024, 600, json!(["sparkles"]))).await;
+    assert!(other["body"].get("profile").is_none(), "{other}");
+}
+
+#[tokio::test]
+async fn a_malformed_feature_list_is_rejected_and_the_socket_stays_open() {
+    let addr = spawn_hub_with_templates().await;
+    for features in [json!(["a", "a"]), json!([""]), json!("layout_profile")] {
+        let mut socket = connect(addr).await;
+        socket
+            .send(Message::Text(hello_with(
+                "wohnen",
+                1024,
+                600,
+                features.clone(),
+            )))
+            .await
+            .unwrap();
+        let reply = next_text(&mut socket).await;
+        assert_eq!(reply["t"], "error", "{features}");
+        assert_eq!(reply["body"]["code"], "malformed", "{features}");
+    }
 }

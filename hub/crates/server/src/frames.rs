@@ -45,6 +45,7 @@ pub(crate) struct FrameInfo {
     pub protocol_version: u32,
     pub width: u32,
     pub height: u32,
+    pub features: Vec<String>,
     pub connected_at_ms: i64,
 }
 
@@ -110,6 +111,7 @@ impl FrameDirectory {
             protocol_version: hello.protocol_version,
             width: hello.screen.width,
             height: hello.screen.height,
+            features: hello.features.clone(),
             connected_at_ms: now_ms(),
         };
         let mut state = self.inner.write().expect("frames");
@@ -270,6 +272,7 @@ mod tests {
                 width: 1280,
                 height: 800,
             },
+            features: Vec::new(),
         }
     }
 

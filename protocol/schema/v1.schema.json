@@ -100,6 +100,13 @@
             "width": { "type": "integer", "minimum": 1 },
             "height": { "type": "integer", "minimum": 1 }
           }
+        },
+        "features": {
+          "description": "Optional. What the client can do beyond the v1 baseline. The hub sends a feature's message or field only to a client that lists it. Unknown names are accepted and ignored.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/nonEmpty" }
         }
       }
     },
@@ -174,6 +181,10 @@
       "required": ["night_mode"],
       "properties": {
         "night_mode": { "enum": ["auto", "on", "off"] },
+        "profile": {
+          "description": "Id of the screen profile the hub chose from hello.screen (protocol/profiles). Sent only to a frame that listed layout_profile in hello.features.",
+          "$ref": "#/$defs/nonEmpty"
+        },
         "template": { "$ref": "#/$defs/templateFile" }
       }
     },

@@ -1,6 +1,6 @@
 # ESP32 client
 
-Status: proposal. Nothing here is built.
+Status: proposal. Nothing here is built. The step-by-step plan, the language and the libraries are in `docs/esp32-plan.md`; the repository layout and the client contract in `docs/clients.md`.
 
 The base for all ESP32 clients is the ESP32-P4-WIFI6 7 inch touch display board: ESP32-P4 with an ESP32-C6-MINI for Wi-Fi 6 and Bluetooth 5, a 1024×600 IPS panel on MIPI-DSI with 5-point capacitive touch, 32 MB PSRAM in the package, 32 MB NOR flash, two microphones with echo cancellation, a speaker header, an SD card slot, and RS485, CAN, I2C and UART headers with 17 free GPIOs. Smaller room satellites (a 4 inch panel, for example) follow later and reuse the firmware and the profiles in `docs/layout-system.md`.
 
@@ -13,7 +13,7 @@ The client has three roles:
 ## Decisions
 
 - The hub owns the voice pipeline. The device streams audio and plays audio.
-- The firmware is ESP-IDF with LVGL.
+- The firmware is C++17 on ESP-IDF with LVGL (reasons in `docs/esp32-plan.md`).
 - Geometry comes from a screen profile sent by the hub, not from constants in the firmware.
 - The client speaks protocol v1 on `/frame` and finds the hub through `_fernanzeiger._tcp`, as the Android frame does.
 
@@ -33,9 +33,9 @@ Points that decide the shape:
 
 - The framebuffer is 1024×600, about 1.2 MB at RGB565 and 1.8 MB at RGB888. 32 MB PSRAM leaves room for double buffering and for caches.
 - The offline behaviour matches Android: draw the cached template and profile, toggle optimistically, roll back on an error `ack`, reconnect with backoff, show the status dot.
-- The C parser runs the golden files in `protocol/fixtures` in a host test. That is how the strictness stays the same on both clients.
+- The C++ parser runs the golden files in `protocol/fixtures` in a host test. That is how the strictness stays the same on both clients.
 - Fonts are the Android families (Gravitas One, Libre Franklin, Source Code Pro, all OFL), either converted at build time or rendered with Tiny TTF. Icons are Lucide.
-- The assistant rig is the largest port. `RigRuntime.kt` draws it from the JSON; the firmware needs the same runtime in C on LVGL's draw API. Its size is not estimated yet, because the rig format has not been read in detail for this.
+- The assistant rig is the largest port. `RigRuntime.kt` draws it from the JSON; the firmware needs the same runtime in C++. The eyes are drawn by a small rasterizer of our own and composited by LVGL; step S in `docs/esp32-plan.md` measures it on the board before the rest is built.
 
 Checks before the first line of firmware:
 

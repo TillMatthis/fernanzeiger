@@ -9,6 +9,7 @@
     "screen": {
       "width": 1280,
       "height": 800
-    }
+    },
+    "features": ["layout_profile"]
   }
 }

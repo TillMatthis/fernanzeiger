@@ -104,6 +104,20 @@ pub struct Hello {
     pub app_version: String,
     pub protocol_version: u32,
     pub screen: Screen,
+    /// What this client can do beyond the v1 baseline (see [`FEATURE_LAYOUT_PROFILE`]).
+    /// The hub sends a feature's message or field only to a client that lists it.
+    /// Omitted when empty; unknown names are accepted and ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+}
+
+/// The client reads `config.profile`, the id of the screen profile the hub chose for it.
+pub const FEATURE_LAYOUT_PROFILE: &str = "layout_profile";
+
+impl Hello {
+    pub fn has_feature(&self, name: &str) -> bool {
+        self.features.iter().any(|feature| feature == name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
@@ -212,6 +226,10 @@ pub enum NightMode {
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub night_mode: NightMode,
+    /// The screen profile the hub chose from `hello.screen`. Sent only to a frame
+    /// that listed `layout_profile`, because a frame parser rejects unknown fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Omitted when the hub has no template file. The frame then keeps its cache.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<FrameTemplate>,

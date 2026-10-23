@@ -117,6 +117,7 @@ pub(crate) fn list_frames(state: &AppState) -> ApiOutcome {
             "app_version": frame.app_version,
             "protocol_version": frame.protocol_version,
             "screen": {"width": frame.width, "height": frame.height},
+            "features": frame.features,
             "connected_at_ms": frame.connected_at_ms,
         })).collect::<Vec<_>>()
     }))

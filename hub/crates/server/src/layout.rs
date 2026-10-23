@@ -9,11 +9,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fernanzeiger_proto::{Config, FrameTemplate, NightMode, Profiles};
+use fernanzeiger_proto::{
+    Config, FrameTemplate, Hello, NightMode, Profiles, FEATURE_LAYOUT_PROFILE,
+};
 
 pub fn empty_layout() -> Config {
     Config {
         night_mode: NightMode::Auto,
+        profile: None,
         template: None,
     }
 }
@@ -31,6 +34,7 @@ pub fn parse_template(text: &str) -> Result<Config, String> {
     template.validate()?;
     Ok(Config {
         night_mode: NightMode::Auto,
+        profile: None,
         template: Some(template),
     })
 }
@@ -142,7 +146,15 @@ impl Layouts {
     /// The `config` for a frame that just said hello: its own template, else
     /// the fallback. A template written for another profile than the frame's
     /// is not sent, so a frame keeps the template it cached.
-    pub(crate) fn config_for(&self, frame_id: &str, width: u32, height: u32) -> Config {
+    ///
+    /// The profile id goes into `profile` only for a frame that listed
+    /// `layout_profile`: the frame parser rejects fields it does not know.
+    pub(crate) fn config_for(&self, hello: &Hello) -> Config {
+        let (frame_id, width, height) = (
+            hello.frame_id.as_str(),
+            hello.screen.width,
+            hello.screen.height,
+        );
         let profiles = Profiles::builtin();
         let profile = profiles.for_screen(width, height);
         if profiles.for_exact_screen(width, height).is_none() {
@@ -156,7 +168,7 @@ impl Layouts {
             .frames
             .get(frame_id)
             .unwrap_or(&self.inner.fallback);
-        match &config.template {
+        let mut config = match &config.template {
             Some(template) if template.profile_id() != profile.id => {
                 eprintln!(
                     "frame {frame_id} is {} ({width}x{height}), but its template is written for {}; sending no template",
@@ -166,13 +178,28 @@ impl Layouts {
                 empty_layout()
             }
             _ => config.clone(),
+        };
+        if hello.has_feature(FEATURE_LAYOUT_PROFILE) {
+            config.profile = Some(profile.id.to_string());
         }
+        config
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fernanzeiger_proto::Screen;
+
+    fn hello(frame_id: &str, width: u32, height: u32, features: &[&str]) -> Hello {
+        Hello {
+            frame_id: frame_id.to_string(),
+            app_version: "0.1.0".to_string(),
+            protocol_version: 1,
+            screen: Screen { width, height },
+            features: features.iter().map(|name| (*name).to_string()).collect(),
+        }
+    }
 
     fn templates_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../protocol/templates")
@@ -320,15 +347,15 @@ mod tests {
     fn a_frame_gets_its_own_template_before_the_fallback() {
         let layouts = layouts();
         assert_eq!(
-            sent(&layouts.config_for("wohnen", 1024, 600)),
+            sent(&layouts.config_for(&hello("wohnen", 1024, 600, &[]))),
             Some("wohnen")
         );
         assert_eq!(
-            sent(&layouts.config_for("kueche-flur", 1280, 800)),
+            sent(&layouts.config_for(&hello("kueche-flur", 1280, 800, &[]))),
             Some("kueche-flur")
         );
         assert_eq!(
-            sent(&layouts.config_for("irgendein-panel", 1280, 800)),
+            sent(&layouts.config_for(&hello("irgendein-panel", 1280, 800, &[]))),
             Some("kueche-flur")
         );
         assert_eq!(layouts.frame_ids().collect::<Vec<_>>(), ["wohnen"]);
@@ -339,21 +366,52 @@ mod tests {
         let layouts = layouts();
         // The 1280x800 template of the fallback, to a 1024x600 frame.
         assert!(layouts
-            .config_for("irgendein-panel", 1024, 600)
+            .config_for(&hello("irgendein-panel", 1024, 600, &[]))
             .template
             .is_none());
         // The 1024x600 template, to a frame that says it is 1280x800.
-        assert!(layouts.config_for("wohnen", 1280, 800).template.is_none());
+        assert!(layouts
+            .config_for(&hello("wohnen", 1280, 800, &[]))
+            .template
+            .is_none());
     }
 
     #[test]
     fn an_unknown_screen_size_keeps_the_template_of_before() {
         let layouts = layouts();
         assert_eq!(
-            sent(&layouts.config_for("irgendein-panel", 1366, 768)),
+            sent(&layouts.config_for(&hello("irgendein-panel", 1366, 768, &[]))),
             Some("kueche-flur")
         );
-        assert!(layouts.config_for("wohnen", 1366, 768).template.is_none());
+        assert!(layouts
+            .config_for(&hello("wohnen", 1366, 768, &[]))
+            .template
+            .is_none());
+    }
+
+    #[test]
+    fn the_profile_is_named_only_to_a_frame_that_asked_for_it() {
+        let layouts = layouts();
+        let plain = layouts.config_for(&hello("wohnen", 1024, 600, &[]));
+        assert_eq!(plain.profile, None);
+        let asked = layouts.config_for(&hello("wohnen", 1024, 600, &["layout_profile"]));
+        assert_eq!(asked.profile.as_deref(), Some("wall-1024x600"));
+        assert_eq!(sent(&asked), Some("wohnen"));
+        // Unknown features are ignored.
+        let other = layouts.config_for(&hello("wohnen", 1024, 600, &["sparkles"]));
+        assert_eq!(other.profile, None);
+    }
+
+    #[test]
+    fn a_frame_without_a_template_still_learns_its_profile() {
+        let layouts = layouts();
+        // The 1024x600 template does not fit a 1280x800 frame, so no template is sent.
+        let config = layouts.config_for(&hello("wohnen", 1280, 800, &["layout_profile"]));
+        assert!(config.template.is_none());
+        assert_eq!(config.profile.as_deref(), Some("wall-1280x800"));
+        // An unknown screen size is told the profile it was given, not its own size.
+        let odd = layouts.config_for(&hello("irgendein-panel", 1366, 768, &["layout_profile"]));
+        assert_eq!(odd.profile.as_deref(), Some("wall-1280x800"));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 .git
 .github
-frame-app
+clients
+design
 docs
 **/.gradle
 **/build

@@ -33,13 +33,13 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 
 | `t` | Direction | Body |
 | --- | --- | --- |
-| `hello` | frame → hub | `frame_id`, `app_version`, `protocol_version`, `screen` (`width`, `height`, both ≥ 1). `protocol_version` must equal envelope `v`. |
+| `hello` | frame → hub | `frame_id`, `app_version`, `protocol_version`, `screen` (`width`, `height`, both ≥ 1). `protocol_version` must equal envelope `v`. Optional `features`: see below. |
 | `command` | frame → hub | `request_id`, `name`, `entity_id`, `service`, `data`. v1 allows one name: `call_service`. `data` is an object and may be `{}`. |
 | `snapshot` | hub → frame | `entities` (full list, possibly empty) and `layout`. |
 | `entity_delta` | hub → frame | `entities` that changed since the last snapshot or delta. |
 | `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. `ack.json` is the failure shape. `ack_ok.json` is the success shape. |
 | `alert` | hub → frame | `level` (`info`, `nudge`, `urgent`), `title`, `text`, optional `ttl_ms`. Omitted ttl means the frame's default. `0` means until dismissed. |
-| `config` | hub → frame | `night_mode`: `auto`, `on`, or `off`. Optional `template`: the frame layout. |
+| `config` | hub → frame | `night_mode`: `auto`, `on`, or `off`. Optional `template`: the frame layout. Optional `profile`: the screen profile id, only for a frame that listed `layout_profile`. |
 | `forecast` | hub → frame | Weather reports: current `condition` and `temperature`, plus `daily` and `hourly` slots (`at`, `temperature`, `condition`, optional `precipitation`). |
 | `calendar` | hub → frame | Calendar `events`: `entity_id`, `summary`, `start_ms`, `end_ms`, `all_day`. All-day instants are UTC midnight of the calendar date. |
 | `theme` | hub → frame | Placeholder. `id` plus `#rrggbb` `background`, `foreground`, and `accent`. |
@@ -57,6 +57,16 @@ An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `ki
 `forecast` and `calendar` are full replacements. The hub refreshes them from `weather.get_forecasts` and `calendar.get_events`. A daily slot may include `low` (Home Assistant `templow`). A weather widget may name a climate entity in `options.climate`; that entity arrives through the snapshot, not the forecast. Calendar colours include `indigo`, `lime` (`#d9e84a` for Schule), and `martina` (`#3f9c95`, night `#2a6b66`).
 
 `call_service` is the only command. `service` is `domain.service`, such as `light.turn_on`. The hub splits on the first dot and calls that Home Assistant service with `data` as `service_data`. `ack.ok` is true when Home Assistant accepts the call, and `error` is omitted. Otherwise `error` is `invalid_service`, `home_assistant_not_configured`, `home_assistant_unavailable`, `home_assistant_timeout`, or the Home Assistant error text. The frame shows the optimistic result immediately. An error `ack` with the same `request_id` rolls it back. A success `ack` leaves it in place until `entity_delta` or `snapshot` replaces that entity.
+
+### Features
+
+`hello.features` is an optional array of strings: what the client can do beyond the v1 baseline. The strings are unique and not empty, at most 32. The hub sends a message type or a field that a v1 frame does not know only to a client that listed the feature, because every parser in v1 rejects unknown fields. A client that lists nothing gets exactly what it got before. A name the hub does not know is accepted and ignored, so a client can list a feature before the hub has it. `GET /api/v1/frames` shows each frame's `features`.
+
+| Feature | The hub then sends |
+| --- | --- |
+| `layout_profile` | `config.profile`: the id of the profile in `protocol/profiles/` that the hub chose from `hello.screen`. For a screen that has no profile it is the default, `wall-1280x800`. |
+
+Features that come with their first client are listed in `docs/clients.md`.
 
 ### Template
 

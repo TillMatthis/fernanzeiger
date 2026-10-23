@@ -1,5 +1,5 @@
-# GitHub Actions workflow: hub checks, and the frame app's lint, unit tests,
-# and debug APK (uploaded as the frame-debug-apk artifact).
+# GitHub Actions workflow: hub checks, the Android frame (lint, unit tests, debug APK
+# uploaded as the frame-debug-apk artifact), and the ESP32 core on the host.
 
 name: ci
 
@@ -46,10 +46,42 @@ jobs:
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" "platforms;android-35" "build-tools;34.0.0"
       - name: lint, unit tests, debug APK
-        working-directory: frame-app
+        working-directory: clients/android
         run: ./gradlew lint testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: frame-debug-apk
-          path: frame-app/app/build/outputs/apk/debug/*.apk
+          path: clients/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  # The portable core of the ESP32 client, built and tested on the host. No board needed.
+  esp32-host:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sanitize: ["OFF", "ON"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: configure
+        run: cmake -S clients/esp32/host -B build/esp32-host -DFZ_SANITIZE=${{ matrix.sanitize }}
+      - name: build
+        run: cmake --build build/esp32-host --parallel
+      - name: test
+        run: ctest --test-dir build/esp32-host --output-on-failure
+
+  # The ESP32 session against a real hub: the template for the 7 inch panel, the features, and an
+  # agent driving the panel through the API.
+  esp32-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - name: build the hub
+        working-directory: hub
+        run: cargo build -p fernanzeiger-server --locked
+      - name: build fz_e2e
+        run: |
+          cmake -S clients/esp32/host -B build/esp32-host
+          cmake --build build/esp32-host --target fz_e2e --parallel
+      - name: run
+        run: clients/esp32/host/e2e/run.sh build/esp32-host/fz_e2e hub/target/debug/fernanzeiger-hub

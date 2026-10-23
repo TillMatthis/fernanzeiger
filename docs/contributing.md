@@ -17,7 +17,7 @@ cargo clippy --workspace --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-From `frame-app/`, on JDK 21, with the Android SDK installed:
+From `clients/android/`, on JDK 21, with the Android SDK installed:
 
 ```bash
 ./gradlew lint testDebugUnitTest assembleDebug

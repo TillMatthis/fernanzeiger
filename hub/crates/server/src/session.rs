@@ -100,11 +100,7 @@ impl Session {
                 if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
                     return Action::Stop;
                 }
-                let config = self.layouts.config_for(
-                    &hello.frame_id,
-                    hello.screen.width,
-                    hello.screen.height,
-                );
+                let config = self.layouts.config_for(&hello);
                 if self.send_message(Proto::Config(config)) == Step::Stop {
                     return Action::Stop;
                 }
