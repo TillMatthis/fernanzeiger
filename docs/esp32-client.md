@@ -1,6 +1,6 @@
 # ESP32 client
 
-Status: proposal. Nothing here is built. The step-by-step plan, the language and the libraries are in `docs/esp32-plan.md`; the repository layout and the client contract in `docs/clients.md`.
+Status: proposal. Nothing here is built. The step-by-step plan, the language and the libraries are in `docs/esp32-plan.md`; the repository layout and the client contract in `docs/clients.md`; the facts about the 7 inch board, its vendor documents and the wall case in `docs/esp32-board-7b.md`.
 
 The base for all ESP32 clients is the ESP32-P4-WIFI6 7 inch touch display board: ESP32-P4 with an ESP32-C6-MINI for Wi-Fi 6 and Bluetooth 5, a 1024×600 IPS panel on MIPI-DSI with 5-point capacitive touch, 32 MB PSRAM in the package, 32 MB NOR flash, two microphones with echo cancellation, a speaker header, an SD card slot, and RS485, CAN, I2C and UART headers with 17 free GPIOs. Smaller room satellites (a 4 inch panel, for example) follow later and reuse the firmware and the profiles in `docs/layout-system.md`.
 
