@@ -51,7 +51,8 @@ int brightness_at(float slider_top, float slider_bottom, float y);
 
 // ---- the rail ----
 
-// Space above the first rail icon and between icons, in px. Design constants of the rail.
+// Space before the first rail icon and between icons, in px, along the rail (down a left rail,
+// across a top or bottom one). Design constants of the rail.
 constexpr int kRailPadY = 24;
 constexpr int kRailGap = 8;
 
@@ -61,8 +62,9 @@ struct RailSlot {
   model::Rect box;
 };
 
-// The rail of a template laid out on a profile: the pages top to bottom while they fit, and the
-// overview button at the bottom. Empty when the profile has no rail.
+// The rail of a template laid out on a profile: the pages from the start of the rail while they fit
+// (top to bottom on a left rail, left to right on a top or bottom rail), and the overview button at
+// the far end. Empty when the profile has no rail.
 std::vector<RailSlot> rail(const model::FrameTemplate& tmpl, const model::Profile& profile);
 
 // ---- the overview ----

@@ -85,6 +85,47 @@ TEST_CASE("profiles: the 7 inch panel is 5x3 cells of 168 px") {
   CHECK(p.rect(4, 2, 1, 1).bottom == static_cast<float>(p.height - p.margin.y));
 }
 
+TEST_CASE("profiles: the 7 inch panel in portrait is 3x5 cells of 168 above a bottom rail") {
+  const Profile& p = *Profiles::builtin().find("wall-600x1024");
+  CHECK(p.width == 600);
+  CHECK(p.height == 1024);
+  CHECK(p.rail.position == RailPosition::Bottom);
+  CHECK(p.rail_across());
+  CHECK(p.grid.cols == 3);
+  CHECK(p.grid.rows == 5);
+  // a bottom rail takes nothing off the left
+  CHECK(p.cell_x(0) == 32);
+  CHECK(p.cell_y(0) == 16);
+  CHECK(p.rect(2, 4, 1, 1).right == static_cast<float>(p.width - p.margin.x));
+  CHECK(p.rect(2, 4, 1, 1).bottom == static_cast<float>(p.height - p.rail.size - p.margin.y));
+  Rect band = p.rail_box();
+  CHECK(band.top == 936.0f);
+  CHECK(band.bottom == 1024.0f);
+  CHECK(band.width() == 600.0f);
+  Rect content = p.content();
+  CHECK(content.top == 0.0f);
+  CHECK(content.bottom == 936.0f);
+  auto allowed = p.allowed_sizes();
+  std::set<std::pair<int, int>> got(allowed.begin(), allowed.end());
+  std::set<std::pair<int, int>> want{{1, 1}, {2, 1}, {2, 2}, {2, 3}, {3, 1}, {3, 2}, {3, 5}};
+  CHECK(got == want);
+  // the same profile with the rail on top moves the grid down by the rail
+  Profile top = p;
+  top.rail.position = RailPosition::Top;
+  CHECK(top.validate().empty());
+  CHECK(top.cell_y(0) == 88 + 16);
+  CHECK(top.rail_box().bottom == 88.0f);
+  CHECK(top.content().top == 88.0f);
+  // a left rail counts in the width, so these sums no longer hold
+  Profile left = p;
+  left.rail.position = RailPosition::Left;
+  CHECK(left.validate().find("rail + 2 * margin.x") != std::string::npos);
+  // and a rail across counts in the height
+  Profile taller = p;
+  taller.rail.size = 96;
+  CHECK(taller.validate().find("rail + 2 * margin.y") != std::string::npos);
+}
+
 TEST_CASE("profiles: the Android panel is the 6x4 grid it always was") {
   const Profile& p = wall_1280();
   CHECK(p.grid.cols == 6);

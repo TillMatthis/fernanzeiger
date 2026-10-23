@@ -100,12 +100,19 @@ std::vector<RailSlot> rail(const model::FrameTemplate& tmpl, const model::Profil
     slot.icon = item.icon;
     top.push_back(std::move(slot));
   }
+  // The items run along the rail: top to bottom on a left rail, left to right on a top or bottom
+  // rail. `along` is the position on that axis; across it the item is centred in the rail.
   int item_size = profile.rail.item;
-  float left = static_cast<float>((profile.rail.size - item_size) / 2);
-  auto box_at = [&](int y) {
-    return model::Rect{left, static_cast<float>(y), left + static_cast<float>(item_size), static_cast<float>(y + item_size)};
+  model::Rect band = profile.rail_box();
+  bool across = profile.rail_across();
+  float inset = static_cast<float>((profile.rail.size - item_size) / 2);
+  auto box_at = [&](int along) {
+    float a = static_cast<float>(along), size = static_cast<float>(item_size);
+    if (across) return model::Rect{a, band.top + inset, a + size, band.top + inset + size};
+    return model::Rect{band.left + inset, a, band.left + inset + size, a + size};
   };
-  int bottom_y = profile.height - kRailPadY - item_size;
+  int length = across ? profile.width : profile.height;
+  int bottom_y = length - kRailPadY - item_size;
   int y = kRailPadY;
   for (RailSlot& slot : top) {
     int next = y + item_size;
@@ -125,7 +132,7 @@ std::vector<RailSlot> rail(const model::FrameTemplate& tmpl, const model::Profil
 }
 
 float overview_card_top(const model::Profile& profile) {
-  return static_cast<float>(profile.margin.y + kOverviewHeader + kOverviewGap);
+  return profile.content().top + static_cast<float>(profile.margin.y + kOverviewHeader + kOverviewGap);
 }
 
 std::vector<OverviewCard> overview_cards(const std::vector<model::PageSpec>& pages, const model::Profile& profile) {
@@ -138,7 +145,7 @@ std::vector<OverviewCard> overview_cards(const std::vector<model::PageSpec>& pag
   float natural = kCardPad + kPreviewH + kLabelBlock;
   float card_top = overview_card_top(profile);
   // As on Android, which takes the top margin off twice (once in card_top, once here).
-  float available = static_cast<float>(profile.height - profile.margin.y) - card_top - static_cast<float>(profile.margin.y);
+  float available = profile.content().bottom - static_cast<float>(profile.margin.y) - card_top - static_cast<float>(profile.margin.y);
   float height;
   if (rows <= 1) {
     height = natural;
@@ -243,9 +250,10 @@ model::Rect centred(const model::Profile& profile, float height) {
   float content_left = static_cast<float>(profile.cell_x(0));
   float content_w = static_cast<float>(profile.span(profile.grid.cols));
   float w = std::min(kSheetW, content_w);
-  float h = std::min(height, static_cast<float>(profile.height - 2 * profile.margin.y));
+  model::Rect content = profile.content();
+  float h = std::min(height, content.height() - static_cast<float>(2 * profile.margin.y));
   float left = content_left + (content_w - w) / 2.0f;
-  float top = (static_cast<float>(profile.height) - h) / 2.0f;
+  float top = content.top + (content.height() - h) / 2.0f;
   return {left, top, left + w, top + h};
 }
 

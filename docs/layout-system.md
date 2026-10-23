@@ -21,29 +21,32 @@ A profile is data in `protocol/profiles/<id>.json`, checked by a JSON Schema.
 | `id` | `wall-1280x800`. |
 | `width`, `height` | Device px. |
 | `scale` | Device px per logical px. Default 1. |
-| `rail` | `position` (`left` or `none`), `size`, `item`. |
+| `rail` | `position` (`left`, `top`, `bottom`, or `none`), `size`, `item`. |
 | `margin` | `x` and `y`, the space on each side of the content. |
 | `grid` | `cols`, `rows`, `cell`, `gutter`. |
 | `type_scale` | `regular` or `compact`. Picks the text size step. |
 
-A unit test per profile checks these, as `PanelGrid.screenChecks` does today. The rail size is 0 for `none`:
+A unit test per profile checks these, as `PanelGrid.screenChecks` does today. The rail counts along the axis it takes space from: `rail_w` is the rail size for a `left` rail and 0 otherwise, `rail_h` is the rail size for a `top` or `bottom` rail and 0 otherwise. The rail size is 0 for `none`:
 
 ```
-rail + 2 * margin.x + cols * cell + (cols - 1) * gutter == width
-2 * margin.y + rows * cell + (rows - 1) * gutter == height
+rail_w + 2 * margin.x + cols * cell + (cols - 1) * gutter == width
+rail_h + 2 * margin.y + rows * cell + (rows - 1) * gutter == height
 every length % 8 == 0
 ```
 
-Derived: `pitch = cell + gutter`, a cell's origin is `x = rail + margin.x + col * pitch` and `y = margin.y + row * pitch`, and a span of `n` cells is `n * cell + (n - 1) * gutter`. These are the formulas in `PanelGrid` with the constants taken out.
+Derived: `pitch = cell + gutter`, a cell's origin is `x = left_rail + margin.x + col * pitch` and `y = top_rail + margin.y + row * pitch` (`left_rail` and `top_rail` are the rail size when the rail is on that side, else 0), and a span of `n` cells is `n * cell + (n - 1) * gutter`. These are the formulas in `PanelGrid` with the constants taken out. The content area is the screen without the rail; the overview and the sheets sit in it, so they never cover the rail.
 
 | Id | Screen | Rail | Margin x / y | Cell | Gutter | Grid |
 | --- | --- | --- | --- | --- | --- | --- |
 | `wall-1280x800` | 1280×800 | 112 | 16 / 24 | 176 | 16 | 6×4 |
 | `wall-1024x600` | 1024×600 | 88 | 16 / 32 | 168 | 16 | 5×3 |
+| `wall-600x1024` | 600×1024 | 88, bottom | 32 / 16 | 168 | 16 | 3×5 |
 
 The first row is the current panel. The second is the 7 inch ESP32 board, which is a wall panel: it keeps the rail, with the same pages and the overview item as the Android frame, and it needs its own home template written for 5×3. The cell stays close to the 176 px tile, so widgets keep their proportions and nothing shrinks to fit more.
 
-The room satellites get a profile with `rail.position: none` when their panel is chosen. A rail at the bottom is not part of the system: it is ruled out on the satellites, and the wall panels use the side rail.
+The third is the same 7 inch board mounted in portrait, which is how it hangs on the wall (`docs/esp32-board-7b.md`). At 600 px wide a side rail would take 15 % of the width and shrink the cells to 144 px, so the rail runs along the bottom: 3×5 cells of the same 168 px, 15 cells like the landscape 5×3, and an exact fit. A rail across the screen lays its items out left to right, with the overview button at the right end; a left rail stacks them top to bottom with the overview at the bottom. `top` works the same way along the top edge; no profile uses it yet.
+
+The room satellites get a profile with `rail.position: none` when their panel is chosen.
 
 Adding a size: choose rail, gutter, and cell so that both equations hold with whole-unit margins of at least 16 px. Not every size has an exact fit. 1024×600 is 128 by 75 units, and 75 is odd, so only an odd-height content block gives whole-unit margins on both sides. With a gutter of 8 to 24 px, margins of 16 to 40 px and a rail of 64 to 128 px there are 15 combinations. A small tool, `fz profile <width> <height>`, should list the candidates so nobody does this by hand.
 

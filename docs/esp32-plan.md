@@ -1,6 +1,6 @@
 # ESP32 client: implementation plan
 
-Status: plan. The portable core (`fz_core`) is built and tested on the host; nothing that needs the board is. What exists is listed under "Done without the board" below. The design is `docs/esp32-client.md`; the board checks are `docs/esp32-bringup.md` (PR #13); the repository layout and the client contract are `docs/clients.md`.
+Status: plan. The portable core (`fz_core`) is built and tested on the host; nothing that needs the board is. What exists is listed under "Done without the board" below. The design is `docs/esp32-client.md`; the board checks and their results are `docs/esp32-bringup.md`; the repository layout and the client contract are `docs/clients.md`.
 
 The first board is the ESP32-P4-WIFI6 7 inch panel. Every later ESP32 board, including the room satellites, is the same firmware with another board layer and another profile.
 

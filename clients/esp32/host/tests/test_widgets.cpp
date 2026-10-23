@@ -411,6 +411,41 @@ TEST_CASE("rail and overview: the 7 inch panel") {
   CHECK(panel::rail(*parsed.value, satellite).empty());
 }
 
+TEST_CASE("rail and overview: a bottom rail runs left to right") {
+  model::FrameTemplate t = family();
+  const model::Profile& p = *model::Profiles::builtin().find("wall-600x1024");
+  auto slots = panel::rail(t, p);
+  REQUIRE(slots.size() >= 3);
+  CHECK(slots.front().page == "home");
+  CHECK(slots.back().overview);
+  // centred across the 88 px rail at the bottom: 8 px above and below a 72 px item
+  for (const auto& s : slots) {
+    CHECK(s.box.top == 1024.0f - 88.0f + 8.0f);
+    CHECK(s.box.height() == 72.0f);
+  }
+  // 24 px in from the left, one item and one gap apart, the overview button 24 px from the right
+  CHECK(slots[0].box.left == 24.0f);
+  for (std::size_t i = 1; i + 1 < slots.size(); ++i) {
+    CHECK(slots[i].box.left == slots[i - 1].box.left + 72.0f + 8.0f);
+    CHECK(slots[i].box.right + 8.0f <= slots.back().box.left);
+  }
+  CHECK(slots.back().box.left == 600.0f - 24.0f - 72.0f);
+  // the overview and the sheets stay above the rail
+  float rail_top = p.rail_box().top;
+  for (const auto& c : panel::overview_cards(t.pages, p)) CHECK(c.outer.bottom <= rail_top);
+  CHECK(panel::overview_card_top(p) == static_cast<float>(16 + panel::kOverviewHeader + panel::kOverviewGap));
+  panel::Sheets sheets = panel::sheets(p);
+  CHECK(sheets.overlay.bottom <= rail_top);
+  CHECK((sheets.overlay.top + sheets.overlay.bottom) / 2.0f == doctest::Approx(rail_top / 2.0f));
+  // on a top rail the content moves down instead
+  model::Profile top = p;
+  top.rail.position = model::RailPosition::Top;
+  auto top_slots = panel::rail(t, top);
+  CHECK(top_slots.front().box.top == 8.0f);
+  CHECK(panel::overview_card_top(top) == static_cast<float>(88 + 16 + panel::kOverviewHeader + panel::kOverviewGap));
+  CHECK(panel::sheets(top).overlay.top >= 88.0f);
+}
+
 // ---- messages and the assistant tile ----
 
 TEST_CASE("messages: the clock hides before the bubble grows") {

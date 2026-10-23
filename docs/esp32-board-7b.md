@@ -1,6 +1,6 @@
 # ESP32 board: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B
 
-Status: reference. Facts about the first ESP32 board, taken from the vendor's documents and code (October 2026), plus what is decided and what comes next. A fact marked *(docs)* is from a document and still has to be confirmed on the board. The design of the client is `docs/esp32-client.md`, the plan `docs/esp32-plan.md`, the board checks `docs/esp32-bringup.md` (PR #13).
+Status: reference. Facts about the first ESP32 board, taken from the vendor's documents and code (October 2026), plus what is decided and what comes next. A fact marked *(docs)* is from a document and still has to be confirmed on the board. The design of the client is `docs/esp32-client.md`, the plan `docs/esp32-plan.md`, the board checks and their results `docs/esp32-bringup.md`.
 
 ## Vendor documents
 
@@ -30,13 +30,13 @@ From the dimension drawing. "Back view" is the board seen from behind, as the dr
 | Glass (lens outline) | 164.28 × 99.17 mm (±0.1) |
 | Active area | 154.58 × 86.42 mm (±0.2). Black border to the glass edge, front view: 3.06 left, 6.64 right, 4.02 top, 8.73 bottom |
 | PCB | 164 × 97 mm, 1.6 mm thick |
-| Depth | 15.3 mm in total: LCD module 5.7 mm, PCB 1.6 mm, parts up to about 8 mm above the PCB |
-| Mounting | 4 × M2.5 threaded holes, 156 × 89 mm apart |
+| Depth | 15.3 mm in total. From the STEP model: the glass front is 8.8 mm in front of the PCB's back surface, and parts stand at most 6.5 mm behind it (the PH2.0 and 4-pin headers, the `SPK` header). USB-A 6.3 mm, the four standoffs 6.0 mm |
+| Mounting | 4 × SMT standoffs with M2.5 thread (`SMTSO-M2_5-6ET`), 6.0 mm tall, 156 × 89 mm apart. Their tops are the natural seat for the case back; the headers stand 0.5 mm above them |
 | USB-A (OTG), USB-C "USB", USB-C "USB TO UART", ON/OFF switch | All on one short edge (right in back view, left from the front). The drawing places the USB-C ports at 13.6 mm and 28.9 mm from the bottom edge |
 | RESET and BOOT buttons | Other short edge, top corner (back view) |
-| MIC1, MIC2 | The two ends of the bottom long edge (back view), about 150 mm apart. Whether the sound port faces the back or goes through the PCB: check on the board |
+| MIC1, MIC2 | The two ends of the bottom long edge (back view), 2.6 mm in from the PCB edge, about 136 mm apart (centres 14 mm and 150 mm along the edge). Top-port MEMS: the sound hole is in the metal lid and faces the back, away from the screen (vendor photo; the STEP model shows a plain box). In portrait at 270° both sit on the right edge, MIC2 about 14 mm above the bottom, MIC1 about 14 mm below the top |
 | Speaker header `SPK` | PH2.0, top left (back view) |
-| Free area | 60 × 42 mm next to the USB edge, meant for a battery. Planned place for the speaker |
+| Free area | Drawn as 60 × 42 mm next to the USB edge, meant for a battery. In the STEP model the PCB is bare from x 103 to 142 mm and y 14 to 71 mm (back view, origin at the bottom-left corner): about 39 × 57 mm with nothing on it. Planned place for the speaker. Its height is the gap between PCB and case back: 6 mm if the back sits on the standoffs, more if the case gets deeper |
 | TF slot | Bottom long edge, middle |
 
 ## Electrical
@@ -101,7 +101,7 @@ What it means:
 - Full-screen text is slow in both orientations. That is the software renderer, not the rotation: no screen-sized text in the UI, and large figures such as the clock stay small areas.
 - The demo warns that its draw buffer is under 1/10 of the screen and that `LV_DRAW_LAYER_SIMPLE_BUF_SIZE` is small (more than 60 kB suggested). Our firmware sets both, which can only make these numbers better.
 
-What follows from it: a profile `wall-600x1024` in `protocol/profiles/` with the rail at the bottom, templates for it, the host renderer in that profile, and the case with the USB edge down.
+What follows from it: the profile `wall-600x1024` in `protocol/profiles/`, 3×5 cells of 168 px with an 88 px rail along the bottom (done, with the host renderer and a portrait demo template); the real portrait template for the wall; and the case with the USB edge down.
 
 ## Wall case
 
@@ -110,45 +110,31 @@ Planned, not designed yet. Settled so far:
 - Portrait, USB edge at the bottom (above). Cable, speaker slots and vents point down; the microphones end up on one side edge.
 - Two parts: a mounting plate screwed to the flush box (60 mm screw spacing), and a front shell that hooks onto it and can be lifted off for service. The board screws into the shell through its four M2.5 holes.
 - Clean and reduced: glass almost flush, a thin even rim, large edge radii, no visible screws, a small shadow gap to the wall.
-- Power: a 230 V to USB-C PD supply in the box (ZQ-P3020C, 30 W). It feeds the "USB TO UART" port. The native "USB" port stays free for flashing and logs. The mains side is connected by an electrician.
+- Power: a 230 V to USB-C PD supply in the box (ZQ-P3020C, 30 W); it fits the boxes. It feeds the "USB TO UART" port. The native "USB" port stays free for flashing and logs. The mains side is connected by an electrician.
 - The cable leaves the board edge through a flat USB-C FPC extension with a 90° bend, folded behind the PCB, so the case does not grow by the length of a plug.
-- Speaker: the supplied one is 21 mm tall and does not fit. Replace it with a slim enclosed speaker, 4 Ω, 2–3 W, at most 60 × 42 mm, height set by the free depth behind the PCB. Sound leaves through slots in the bottom edge; the same slots vent the case.
-- Microphones: one pinhole each, with a sealed channel and gasket from the microphone to the hole, kept apart from the speaker chamber.
+- Speaker: the supplied one is 21 mm tall and does not fit. Replace it with a slim enclosed speaker, 4 Ω, 2–3 W, at most about 39 × 57 mm, about 6 mm tall if the case back sits on the standoffs. Sound leaves through slots in the bottom edge; the same slots vent the case.
+- Microphones: one pinhole each in the right edge, with a gasket on the microphone lid and a short sealed channel (about 3 mm) to the hole, kept apart from the speaker chamber. MIC2 is about 12 mm from the speaker area, so that wall matters.
 - Wall: solid Poroton. Single box: two box screws plus two wall plugs for Poroton (drill without hammer). Double box (vertical): four box screws. The plate is parametric, so the panel can sit off-centre over the boxes; at the door, the panel's left edge lines up with the left edge of the box.
 - Print: PETG on the Anycubic Kobra S1, front face down on the textured sheet.
 - CAD: parametric (CadQuery or OpenSCAD) in the repository, STEP of the board as the reference, STL/3MF exported.
 
 Open for the case:
 
-- Size of the ZQ-P3020C and whether it fits a German flush box (60 mm inside, 40–47 mm deep). If not: a deep electronics box.
-- Free depth behind the PCB next to the USB edge, for the speaker and the cable.
-- Microphone sound port direction.
+- Case depth: back on the standoffs (about 15.3 mm board plus the back wall) or deeper for a taller speaker.
+- Speaker part and USB-C FPC extension, picked from the space above.
 
-## Bring-up results so far
+## Bring-up results
 
-On Till's board, 2026-10-23, with ESP-IDF v5.5.5 on macOS. The table in `docs/esp32-bringup.md` (PR #13) is filled in once Wi-Fi and audio are tested too.
-
-| Item | Result |
-| --- | --- |
-| Chip | ESP32-P4, revision v3.2, 40 MHz crystal, ROM `esp32p4-eco7-20260109`, CPU 400 MHz. Build profile `rev3_x` (the demo default) |
-| Flash | 32 MB, GigaDevice (ID `c8`/`4019`), quad I/O |
-| PSRAM | 32 MB, AP Memory, hex mode at 200 MHz. 31.9 MiB free after boot; 444 KB internal RAM free |
-| Toolchain | `00_board_check` and `09_lvgl_demo_v9` build, flash and run unchanged |
-| Serial | The USB TO UART port shows up as `/dev/cu.usbmodem…` on macOS. Exit the monitor with `Ctrl+T`, `Ctrl+X` (`Ctrl+]` does not work on a German keyboard) |
-| Display and touch | EK79007 (driver 2.0.2) and GT911 at `0x5D` come up |
-| Display speed | See the orientation section |
-| Warnings in the demo log | `ledc: GPIO 32 is not usable` (check whether backlight dimming works); `LV_USE_GESTURE_RECOGNITION` is off, so the demo reports one touch point (the five-finger test needs it on) |
+In the results table of `docs/esp32-bringup.md`.
 
 ## Next steps
 
 Now, with the board (you):
 
 1. The rest of `docs/esp32-bringup.md`: touch with five fingers, backlight dimming, Wi-Fi through the C6, audio, power draw.
-2. Measure the ZQ-P3020C and check it against the box at each location.
-3. Measure the free depth behind the PCB next to the USB edge and look at the microphones' sound ports.
 
 Without the board (me):
 
-1. The `wall-600x1024` profile, the portrait template, and the rail at the bottom in the host renderer.
-2. Once the measurements are in: pick the speaker and the USB-C FPC extension, then model the case and the plate (one parametric model, a test print of the plate and of a shell corner for fit, then the full shell).
+1. The portrait template for the wall (`protocol/templates/`), and portrait layouts for the widgets that are tight at 3 columns (the week view's filter row, the overview's four columns).
+2. Pick the speaker and the USB-C FPC extension, then model the case and the plate from the STEP model: one parametric model, a test print of the plate and of a shell corner for fit, then the full shell.
 3. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.

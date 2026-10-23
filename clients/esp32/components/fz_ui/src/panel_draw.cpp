@@ -63,13 +63,17 @@ void PanelView::draw(Painter& p, std::int64_t now, std::int64_t wall) {
 
 void PanelView::draw_rail(Painter& p) {
   const model::Profile& pr = *profile_;
-  float rail_w = static_cast<float>(pr.rail.size);
-  if (pr.rail.position == model::RailPosition::None || rail_w <= 0) return;
-  p.fill({0, 0, rail_w, static_cast<float>(pr.height)}, theme_.day.rail, 1.0f);
+  if (pr.rail.position == model::RailPosition::None || pr.rail.size <= 0) return;
+  Rect band = pr.rail_box();
+  bool across = pr.rail_across();
+  p.fill(band, theme_.day.rail, 1.0f);
   Color dot = link_ == client::Link::Connected    ? theme_.day.accent
               : link_ == client::Link::Connecting ? theme_.day.muted
                                                   : theme_.day.critical;
-  p.circle(rail_w / 2.0f, 12.0f, 4.0f, dot, 1.0f);
+  // The link dot sits at the start of the rail, 12 px in: top centre of a left rail, left middle of
+  // a top or bottom rail.
+  if (across) p.circle(12.0f, (band.top + band.bottom) / 2.0f, 4.0f, dot, 1.0f);
+  else p.circle(band.width() / 2.0f, 12.0f, 4.0f, dot, 1.0f);
   const model::FrameTemplate* t = picture_.frame_template;
   if (t == nullptr) return;
   float item = static_cast<float>(pr.rail.item);
@@ -79,8 +83,16 @@ void PanelView::draw_rail(Painter& p) {
     Color fg = active ? theme_.day.text : theme_.day.muted;
     if (active) {
       p.round(slot.box, static_cast<float>(theme_.shape.radius), theme_.day.surface2, 1.0f);
-      float mark_top = slot.box.top + (item - 48.0f) / 2.0f;
-      p.round({0, mark_top, 4, mark_top + 48}, 2, theme_.day.accent, 1.0f);
+      // The accent mark sits on the rail's screen edge: the left edge of a left rail, the top edge
+      // of a top rail, the bottom edge of a bottom rail.
+      if (across) {
+        float mark_left = slot.box.left + (item - 48.0f) / 2.0f;
+        float edge = pr.rail.position == model::RailPosition::Top ? band.top : band.bottom - 4.0f;
+        p.round({mark_left, edge, mark_left + 48, edge + 4}, 2, theme_.day.accent, 1.0f);
+      } else {
+        float mark_top = slot.box.top + (item - 48.0f) / 2.0f;
+        p.round({0, mark_top, 4, mark_top + 48}, 2, theme_.day.accent, 1.0f);
+      }
     }
     p.icon(icon_set().get(slot.icon), slot.box.left + (slot.box.width() - icon) / 2.0f, slot.box.top + item / 5.0f, icon,
            fg, 1.0f);
@@ -111,7 +123,8 @@ void PanelView::draw_body(Painter& p, const Picture& shot, float alpha, std::int
 void PanelView::draw_empty(Painter& p) {
   const model::Profile& pr = *profile_;
   float centre = static_cast<float>(pr.cell_x(0)) + static_cast<float>(pr.span(pr.grid.cols)) / 2.0f;
-  p.text(labels::kEmpty, centre, static_cast<float>(pr.height) / 2.0f,
+  Rect content = pr.content();
+  p.text(labels::kEmpty, centre, (content.top + content.bottom) / 2.0f,
          style(Face::Regular, type_->body, Align::Center, 0, theme_.day.muted, 1.0f));
 }
 
@@ -163,7 +176,7 @@ void PanelView::draw_overview(Painter& p, const Picture& shot, std::int64_t now,
   const model::Profile& pr = *profile_;
   float content_x = static_cast<float>(pr.cell_x(0));
   float content_r = content_x + static_cast<float>(pr.span(pr.grid.cols));
-  float top = static_cast<float>(pr.margin.y);
+  float top = pr.content().top + static_cast<float>(pr.margin.y);
   p.text(labels::kOverview, content_x, top + 48.0f, style(Face::Display, type_->title, Align::Left, 0, theme_.day.text, 1));
   int hidden = static_cast<int>(std::count_if(t.pages.begin(), t.pages.end(), [](const auto& pg) { return pg.hidden; }));
   p.text(labels::overview_caption(static_cast<int>(t.pages.size()), hidden), content_r, top + 44.0f,

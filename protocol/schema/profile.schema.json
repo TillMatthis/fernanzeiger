@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "profile.schema.json",
   "title": "Fernanzeiger screen profile",
-  "description": "The geometry of one screen class, in logical px on an 8 px lattice. One file per profile in protocol/profiles/. The hub checks the sums (rail + 2 * margin.x + cols * cell + (cols - 1) * gutter == width, and the same for the height) and that every length is a multiple of 8; a JSON Schema cannot.",
+  "description": "The geometry of one screen class, in logical px on an 8 px lattice. One file per profile in protocol/profiles/. The hub checks the sums (2 * margin.x + cols * cell + (cols - 1) * gutter == width, and the same for the height, with rail.size added to the width for a left rail and to the height for a top or bottom rail) and that every length is a multiple of 8; a JSON Schema cannot.",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "width", "height", "scale", "rail", "margin", "grid", "type_scale"],
@@ -16,7 +16,7 @@
       "additionalProperties": false,
       "required": ["position", "size", "item"],
       "properties": {
-        "position": { "enum": ["left", "none"] },
+        "position": { "enum": ["left", "top", "bottom", "none"] },
         "size": { "type": "integer", "minimum": 0, "multipleOf": 8 },
         "item": { "type": "integer", "minimum": 0, "multipleOf": 8 }
       }

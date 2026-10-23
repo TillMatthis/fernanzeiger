@@ -1,0 +1,10 @@
+{
+  "id": "wall-600x1024",
+  "width": 600,
+  "height": 1024,
+  "scale": 1,
+  "rail": { "position": "bottom", "size": 88, "item": 72 },
+  "margin": { "x": 32, "y": 16 },
+  "grid": { "cols": 3, "rows": 5, "cell": 168, "gutter": 16 },
+  "type_scale": "regular"
+}

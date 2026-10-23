@@ -128,6 +128,26 @@ std::string size_text(int w, int h) { return std::to_string(w) + "x" + std::to_s
 
 // ---- profile ----
 
+Rect Profile::rail_box() const {
+  float w = static_cast<float>(width), h = static_cast<float>(height), size = static_cast<float>(rail.size);
+  switch (rail.position) {
+    case RailPosition::Left: return {0, 0, size, h};
+    case RailPosition::Top: return {0, 0, w, size};
+    case RailPosition::Bottom: return {0, h - size, w, h};
+    case RailPosition::None: break;
+  }
+  return {};
+}
+
+Rect Profile::content() const {
+  Rect r{0, 0, static_cast<float>(width), static_cast<float>(height)};
+  float size = static_cast<float>(rail.size);
+  if (rail.position == RailPosition::Left) r.left = size;
+  if (rail.position == RailPosition::Top) r.top = size;
+  if (rail.position == RailPosition::Bottom) r.bottom -= size;
+  return r;
+}
+
 Rect Profile::rect(int col, int row, int w, int h) const {
   Rect r;
   r.left = static_cast<float>(cell_x(col));
@@ -162,16 +182,20 @@ std::string Profile::validate() const {
   if (rail.position == RailPosition::None && (rail.size != 0 || rail.item != 0)) {
     return "profile " + id + ": a profile without a rail has rail size and item 0";
   }
-  long long total_w = rail.size + 2LL * margin.x + static_cast<long long>(grid.cols) * grid.cell +
+  // The rail counts along the axis it takes space from: a left rail in the width, a top or bottom
+  // rail in the height.
+  int rail_w = rail.position == RailPosition::Left ? rail.size : 0;
+  int rail_h = rail_across() ? rail.size : 0;
+  long long total_w = rail_w + 2LL * margin.x + static_cast<long long>(grid.cols) * grid.cell +
                       static_cast<long long>(grid.cols - 1) * grid.gutter;
   if (total_w != width) {
-    return "profile " + id + ": rail + 2 * margin.x + " + std::to_string(grid.cols) +
+    return "profile " + id + ": " + (rail_w ? "rail + " : "") + "2 * margin.x + " + std::to_string(grid.cols) +
            " cells and gutters is " + std::to_string(total_w) + ", not the width " + std::to_string(width);
   }
-  long long total_h = 2LL * margin.y + static_cast<long long>(grid.rows) * grid.cell +
+  long long total_h = rail_h + 2LL * margin.y + static_cast<long long>(grid.rows) * grid.cell +
                       static_cast<long long>(grid.rows - 1) * grid.gutter;
   if (total_h != height) {
-    return "profile " + id + ": 2 * margin.y + " + std::to_string(grid.rows) +
+    return "profile " + id + ": " + (rail_h ? "rail + " : "") + "2 * margin.y + " + std::to_string(grid.rows) +
            " cells and gutters is " + std::to_string(total_h) + ", not the height " + std::to_string(height);
   }
   return {};
@@ -209,6 +233,8 @@ ProfileResult parse_profile(const Value& value) {
       std::string position = r.text("position");
       if (!err.failed()) {
         if (position == "left") p.rail.position = RailPosition::Left;
+        else if (position == "top") p.rail.position = RailPosition::Top;
+        else if (position == "bottom") p.rail.position = RailPosition::Bottom;
         else if (position == "none") p.rail.position = RailPosition::None;
         else err.fail("unknown rail position " + position);
       }

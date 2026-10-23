@@ -24,13 +24,26 @@ const BUILTIN: &[&str] = &[
         env!("CARGO_MANIFEST_DIR"),
         "/../../../protocol/profiles/wall-1024x600.json"
     )),
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../protocol/profiles/wall-600x1024.json"
+    )),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RailPosition {
     Left,
+    Top,
+    Bottom,
     None,
+}
+
+impl RailPosition {
+    /// A top or bottom rail takes its size off the height, a left rail off the width.
+    pub fn is_across(self) -> bool {
+        matches!(self, RailPosition::Top | RailPosition::Bottom)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,20 +148,26 @@ impl Profile {
         let rows = u64::from(grid.rows);
         let cell = u64::from(grid.cell);
         let gutter = u64::from(grid.gutter);
-        let width = u64::from(self.rail.size)
-            + 2 * u64::from(self.margin.x)
-            + cols * cell
-            + (cols - 1) * gutter;
+        // The rail counts along the axis it takes space from.
+        let (rail_w, rail_h) = match self.rail.position {
+            RailPosition::Left => (u64::from(self.rail.size), 0),
+            RailPosition::Top | RailPosition::Bottom => (0, u64::from(self.rail.size)),
+            RailPosition::None => (0, 0),
+        };
+        let with_rail = |rail: u64| if rail > 0 { "rail + " } else { "" };
+        let width = rail_w + 2 * u64::from(self.margin.x) + cols * cell + (cols - 1) * gutter;
         if width != u64::from(self.width) {
             return Err(format!(
-                "profile {id}: rail + 2 * margin.x + {cols} cells and gutters is {width}, not the width {}",
+                "profile {id}: {}2 * margin.x + {cols} cells and gutters is {width}, not the width {}",
+                with_rail(rail_w),
                 self.width
             ));
         }
-        let height = 2 * u64::from(self.margin.y) + rows * cell + (rows - 1) * gutter;
+        let height = rail_h + 2 * u64::from(self.margin.y) + rows * cell + (rows - 1) * gutter;
         if height != u64::from(self.height) {
             return Err(format!(
-                "profile {id}: 2 * margin.y + {rows} cells and gutters is {height}, not the height {}",
+                "profile {id}: {}2 * margin.y + {rows} cells and gutters is {height}, not the height {}",
+                with_rail(rail_h),
                 self.height
             ));
         }
@@ -237,7 +256,7 @@ mod tests {
     #[test]
     fn the_built_in_profiles_satisfy_the_sums_and_the_lattice() {
         let profiles = Profiles::builtin();
-        assert_eq!(profiles.iter().count(), 2);
+        assert_eq!(profiles.iter().count(), 3);
         for profile in profiles.iter() {
             profile.validate().unwrap();
         }
@@ -264,9 +283,36 @@ mod tests {
     }
 
     #[test]
+    fn the_seven_inch_panel_in_portrait_is_three_by_five_cells_of_168_above_the_rail() {
+        let profile = Profiles::builtin().get("wall-600x1024").unwrap();
+        assert_eq!(profile.rail.position, RailPosition::Bottom);
+        assert!(profile.rail.position.is_across());
+        assert_eq!((profile.grid.cols, profile.grid.rows), (3, 5));
+        assert_eq!(profile.grid.cell, 168);
+        assert_eq!(profile.rail.size, 88);
+        assert_eq!((profile.margin.x, profile.margin.y), (32, 16));
+    }
+
+    #[test]
+    fn a_rail_across_counts_in_the_height_not_the_width() {
+        let mut profile = Profiles::builtin().get("wall-600x1024").unwrap().clone();
+        profile.rail.position = RailPosition::Top;
+        assert!(profile.validate().is_ok());
+        profile.rail.position = RailPosition::Left;
+        let err = profile.validate().unwrap_err();
+        assert!(err.contains("rail + 2 * margin.x"), "{err}");
+        assert!(err.contains("width"), "{err}");
+        let mut profile = Profiles::builtin().get("wall-600x1024").unwrap().clone();
+        profile.rail.size = 96;
+        let err = profile.validate().unwrap_err();
+        assert!(err.contains("rail + 2 * margin.y"), "{err}");
+    }
+
+    #[test]
     fn a_screen_picks_its_profile_and_an_unknown_one_gets_the_default() {
         let profiles = Profiles::builtin();
         assert_eq!(profiles.for_screen(1024, 600).id, "wall-1024x600");
+        assert_eq!(profiles.for_screen(600, 1024).id, "wall-600x1024");
         assert_eq!(profiles.for_screen(1280, 800).id, "wall-1280x800");
         assert_eq!(profiles.for_screen(1366, 768).id, DEFAULT_PROFILE);
         assert!(profiles.for_exact_screen(1366, 768).is_none());

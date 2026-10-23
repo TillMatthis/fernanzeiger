@@ -153,7 +153,7 @@ std::vector<Intent> PanelView::down(float x, float y, std::int64_t now) {
   }
   const model::FrameTemplate* t = picture_.frame_template;
   if (t == nullptr) {
-    rail_background_ = x < static_cast<float>(profile_->rail.size);
+    rail_background_ = profile_->rail.position != model::RailPosition::None && panel::contains(profile_->rail_box(), x, y);
     return out;
   }
   if (overlay_drawn_ && overlay_to_ > 0.0f) {
@@ -173,7 +173,7 @@ std::vector<Intent> PanelView::down(float x, float y, std::int64_t now) {
       return out;
     }
   }
-  if (x < static_cast<float>(profile_->rail.size)) {
+  if (profile_->rail.position != model::RailPosition::None && panel::contains(profile_->rail_box(), x, y)) {
     rail_background_ = true;
     return out;
   }

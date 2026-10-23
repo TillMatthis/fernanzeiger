@@ -22,7 +22,8 @@ constexpr const char* kDefaultProfile = "wall-1280x800";
 constexpr const char* kOverviewPage = "__overview";
 constexpr int kDefaultIdleS = 60;
 
-enum class RailPosition { Left, None };
+// Where the rail sits. A left rail takes its size off the width, a top or bottom rail off the height.
+enum class RailPosition { Left, Top, Bottom, None };
 enum class TypeScale { Regular, Compact };
 
 struct Rail {
@@ -53,9 +54,15 @@ struct Profile {
 
   // Distance between the origins of two neighbouring cells.
   int pitch() const { return grid.cell + grid.gutter; }
+  // True for a rail along the top or bottom edge.
+  bool rail_across() const { return rail.position == RailPosition::Top || rail.position == RailPosition::Bottom; }
+  // The rail's box, empty without a rail.
+  Rect rail_box() const;
+  // The screen without the rail: the margins and the grid sit in it.
+  Rect content() const;
   // Origin of a cell, in logical px.
-  int cell_x(int col) const { return rail.size + margin.x + col * pitch(); }
-  int cell_y(int row) const { return margin.y + row * pitch(); }
+  int cell_x(int col) const { return (rail.position == RailPosition::Left ? rail.size : 0) + margin.x + col * pitch(); }
+  int cell_y(int row) const { return (rail.position == RailPosition::Top ? rail.size : 0) + margin.y + row * pitch(); }
   // Length of a span of n cells.
   int span(int n) const { return n * grid.cell + (n > 1 ? (n - 1) * grid.gutter : 0); }
   Rect rect(int col, int row, int w, int h) const;

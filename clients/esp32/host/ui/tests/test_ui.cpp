@@ -337,6 +337,30 @@ TEST_CASE("messages: a bubble on the tile, a takeover that a tap acknowledges") 
   CHECK_FALSE(s.app().view().has_takeover());
 }
 
+TEST_CASE("portrait: the bottom rail switches pages and its background opens the settings") {
+  host::Stage s(repo(), repo() + "/clients/esp32/host/ui/demo-hochkant.json", "wand-hochkant-demo", "wall-600x1024");
+  CHECK(s.app().view().profile().id == "wall-600x1024");
+  rail_tap(s, 1);
+  CHECK(s.app().nav().page_id() == "licht");
+  rail_tap(s, 3);
+  CHECK(s.app().nav().page_id() == "woche");
+  auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
+  s.tap(rail.back().box.left + 20, rail.back().box.top + 20);
+  CHECK(s.app().nav().overview());
+  // the overview cards sit above the rail and open their page
+  auto cards = fz::client::panel::overview_cards(s.app().nav().frame_template()->pages, s.app().view().profile());
+  REQUIRE(cards.size() >= 2);
+  s.tap(cards[1].outer.left + 20, cards[1].outer.top + 20);
+  CHECK(s.app().nav().page_id() == "licht");
+  // a long press between the items, on the rail, is the settings; one above it is not
+  int opened = 0;
+  s.app().set_on_settings([&] { ++opened; });
+  s.long_press(440, 980);
+  CHECK(opened == 1);
+  s.long_press(440, 900);
+  CHECK(opened == 1);
+}
+
 TEST_CASE("the rail background opens the settings on a long press") {
   host::Stage s = seven_inch();
   int opened = 0;

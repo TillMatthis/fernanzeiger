@@ -45,7 +45,7 @@ Checks before the first line of firmware (`docs/esp32-bringup.md` is the list to
 
 ## Layout
 
-The 7 inch board is a wall panel. It is mounted in portrait (decided after the rotation benchmark in `docs/esp32-board-7b.md`), so it will run a `wall-600x1024` profile with the rail at the bottom, which is not written yet. Until then the text below describes the landscape `wall-1024x600` profile, 5×3 cells of 168 px with the side rail (see `docs/layout-system.md`). The client asks for nothing else: `hello.screen` is 1024×600, the hub answers with `config.profile` and the template written for this frame. That template is the home template for 5×3, with the same pages and overview as the Android frame. The room satellites come later with their own profile: no rail, one front page with the assistant tile and the room's controls, and "Alles" as a small tile.
+The 7 inch board is a wall panel. It is mounted in portrait (decided after the rotation benchmark in `docs/esp32-board-7b.md`), so it runs the `wall-600x1024` profile: 3×5 cells of 168 px with the rail along the bottom (see `docs/layout-system.md`). The landscape `wall-1024x600` profile, 5×3 cells with the side rail, stays for a board mounted the other way. The client asks for nothing else: `hello.screen` is the logical size after rotation, 600×1024, and the hub answers with `config.profile` and the template written for this frame. That template is the home template for 3×5, with the same pages and overview as the Android frame; `clients/esp32/host/ui/demo-hochkant.json` is a first version for the host renderer. The room satellites come later with their own profile: no rail, one front page with the assistant tile and the room's controls, and "Alles" as a small tile.
 
 ## Voice
 

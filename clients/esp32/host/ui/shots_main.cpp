@@ -76,6 +76,26 @@ void real_seven_inch(const std::string& repo, const std::string& dir) {
   save(s, dir, "7in-wand-7zoll");
 }
 
+void seven_inch_portrait(const std::string& repo, const std::string& dir) {
+  host::Stage s(repo, repo + "/clients/esp32/host/ui/demo-hochkant.json", "wand-hochkant-demo", "wall-600x1024");
+  save(s, dir, "7in-hoch-01-home");
+  auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
+  auto rail_tap = [&](std::size_t i) { s.tap((rail[i].box.left + rail[i].box.right) / 2, (rail[i].box.top + rail[i].box.bottom) / 2); };
+  rail_tap(1);
+  save(s, dir, "7in-hoch-02-licht");
+  fz::model::Rect esstisch = s.rect(0, 0, 2, 2);
+  s.tap(esstisch.left + 60, esstisch.top + 120);
+  save(s, dir, "7in-hoch-03-dimmer");
+  fz::model::Rect sheet = fz::client::panel::sheets(s.app().view().profile()).overlay;
+  s.tap(sheet.left + 20, sheet.top - 20);  // above the sheet: closes it
+  rail_tap(2);
+  save(s, dir, "7in-hoch-04-klima");
+  rail_tap(3);
+  save(s, dir, "7in-hoch-05-woche");
+  s.tap(rail.back().box.left + 20, rail.back().box.top + 20);
+  save(s, dir, "7in-hoch-06-alles");
+}
+
 void android_panel(const std::string& repo, const std::string& dir) {
   host::Stage s(repo, repo + "/protocol/templates/kueche-flur.json", "kueche-flur", "wall-1280x800");
   save(s, dir, "10in-01-home");
@@ -99,6 +119,7 @@ int main(int argc, char** argv) {
   std::string repo = FZ_REPO_ROOT, dir = argv[1];
   seven_inch(repo, dir);
   real_seven_inch(repo, dir);
+  seven_inch_portrait(repo, dir);
   android_panel(repo, dir);
-  return written == 15 ? 0 : 1;
+  return written == 21 ? 0 : 1;
 }
