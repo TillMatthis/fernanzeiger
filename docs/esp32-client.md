@@ -37,7 +37,7 @@ Points that decide the shape:
 - Fonts are the Android families (Gravitas One, Libre Franklin, Source Code Pro, all OFL), either converted at build time or rendered with Tiny TTF. Icons are Lucide.
 - The assistant rig is the largest port. `RigRuntime.kt` draws it from the JSON; the firmware needs the same runtime in C++. The eyes are drawn by a small rasterizer of our own and composited by LVGL; step S in `docs/esp32-plan.md` measures it on the board before the rest is built.
 
-Checks before the first line of firmware:
+Checks before the first line of firmware (`docs/esp32-bringup.md` is the list to run on the board):
 
 - The chip revision of the board and the ESP-IDF version that supports it. P4 revisions differ in what ESP-IDF supports, and this has not been verified here.
 - Whether the C6 ships with the esp-hosted slave firmware, or has to be flashed.
