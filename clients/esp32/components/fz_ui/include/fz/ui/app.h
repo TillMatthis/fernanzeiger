@@ -1,0 +1,88 @@
+// The panel app: wires the session with the hub, the navigation, the calendar filters, the
+// assistant tile and the view, and puts the view on an LVGL screen. Port of FrameActivity.kt. It
+// runs on the one task that touches LVGL; the transport feeds the Session, and tick() picks up
+// what changed.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "fz/assistant.h"
+#include "fz/calendar.h"
+#include "fz/controls.h"
+#include "fz/motion_doc.h"
+#include "fz/nav.h"
+#include "fz/session.h"
+#include "fz/theme.h"
+#include "fz/time.h"
+#include "fz/ui/fonts.h"
+#include "fz/ui/painter.h"
+#include "fz/ui/panel_view.h"
+#include "lvgl.h"
+
+namespace fz::ui {
+
+class App {
+ public:
+  App(client::Session& session, Fonts& fonts, motion::AssistantMotion motion, time::Zone zone,
+      const theme::Theme& theme = theme::builtin());
+  ~App();
+  App(const App&) = delete;
+  App& operator=(const App&) = delete;
+
+  // Put the panel on `parent` (a screen): one object that draws everything and takes the touches.
+  void attach(lv_obj_t* parent);
+  lv_obj_t* object() { return object_; }
+
+  // Once per loop with a monotonic `now` and the wall clock: takes the session's events, runs
+  // idle and the assistant, and invalidates what has to be drawn again. Returns how many ms the
+  // caller may wait before the next tick.
+  std::int64_t tick(std::int64_t now, std::int64_t wall);
+
+  // Touches in panel px. The LVGL object calls these; tests and the screenshot tool may too.
+  void touch_down(float x, float y, std::int64_t now);
+  void touch_move(float x, float y, std::int64_t now);
+  void touch_up(float x, float y, bool cancel, std::int64_t now);
+  void touch_long(std::int64_t now);
+
+  PanelView& view() { return view_; }
+  client::PanelNav& nav() { return nav_; }
+  client::AssistantController& assistant() { return assistant_; }
+  // Blink, saccades and wander of the eyes. Off for pictures that have to be the same every run.
+  void set_idle_motion(bool on) { idle_motion_ = on; }
+  // Called on a long press on the rail background: the settings of the device.
+  void set_on_settings(std::function<void()> callback) { on_settings_ = std::move(callback); }
+
+ private:
+  void handle(const std::vector<Intent>& intents, std::int64_t now);
+  void refresh(std::int64_t now);
+  void invalidate();
+  void place_assistant(std::int64_t now);
+  void apply_template(std::int64_t now);
+  static void on_event(lv_event_t* e);
+
+  client::Session& session_;
+  Fonts& fonts_;
+  IconCache icons_;
+  PanelView view_;
+  client::PanelNav nav_;
+  calendar::CalendarFilters filters_;
+  client::AssistantController assistant_;
+  client::SliderThrottle light_throttle_;
+  client::SliderThrottle heat_throttle_;
+  std::function<void()> on_settings_;
+  lv_obj_t* object_ = nullptr;
+  std::int64_t now_ = 0;
+  std::int64_t wall_ = 0;
+  std::int64_t minute_ = -1;
+  std::set<std::string> flashing_;
+  std::string assistant_setup_;  // the tile options last applied to the rig
+  bool started_ = false;
+  bool idle_motion_ = true;
+};
+
+}  // namespace fz::ui

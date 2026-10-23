@@ -1,6 +1,7 @@
 #include "fz/panel.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace fz::client::panel {
 
@@ -159,6 +160,166 @@ std::vector<OverviewCard> overview_cards(const std::vector<model::PageSpec>& pag
     out.push_back(card);
   }
   return out;
+}
+
+bool contains(const model::Rect& box, float x, float y) {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+std::vector<model::Rect> preset_boxes(const model::Rect& box, int count, float height) {
+  std::vector<model::Rect> out;
+  if (count <= 0) return out;
+  const float pad = 16.0f, gap = 8.0f;
+  float bottom = box.bottom - pad, top = bottom - height;
+  float left = box.left + pad, right = box.right - pad;
+  float width = (right - left - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+  for (int i = 0; i < count; ++i) {
+    float start = left + static_cast<float>(i) * (width + gap);
+    out.push_back({start, top, start + width, bottom});
+  }
+  return out;
+}
+
+TileAction tile_action(const model::WidgetSpec& widget, const model::Rect& box, bool dimmer, bool unavailable,
+                       float x, float y) {
+  TileAction none;
+  if (!contains(box, x, y) || unavailable) return none;
+  if (widget.kind != "light" && widget.kind != "switch") return none;
+  if (!dimmer) return {TileAction::Kind::Toggle, 0};
+  if (widget.w >= 2 && widget.h >= 2) {
+    std::vector<int> presets = large_presets(widget);
+    std::vector<model::Rect> boxes = preset_boxes(box, static_cast<int>(presets.size()));
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+      if (contains(boxes[i], x, y)) return {TileAction::Kind::Preset, presets[i]};
+    }
+    float preset_top = boxes.empty() ? box.bottom - 16.0f - 48.0f : boxes.front().top;
+    if (y >= box.top + 72.0f && y < preset_top) return {TileAction::Kind::Adjust, 0};
+    return {TileAction::Kind::Toggle, 0};
+  }
+  float adjust_top = widget.w >= 2 ? box.bottom - 112.0f : box.bottom - 72.0f;
+  return {y >= adjust_top ? TileAction::Kind::Adjust : TileAction::Kind::Toggle, 0};
+}
+
+model::Rect climate_band(const model::Rect& box) {
+  return {box.left, std::max(box.bottom - 64.0f, box.top), box.right, box.bottom};
+}
+
+std::vector<model::Rect> week_pills(const model::Rect& box, int count) {
+  std::vector<model::Rect> out;
+  if (count <= 0) return out;
+  const float height = 48.0f, gap = 4.0f, width = 156.0f;
+  float top = box.top + 12.0f, right = box.right - 16.0f;
+  for (int i = 0; i < count; ++i) {
+    float end = right - static_cast<float>(count - 1 - i) * (width + gap);
+    out.push_back({end - width, top, end, top + height});
+  }
+  return out;
+}
+
+model::Rect week_grid(const model::Rect& box) {
+  return {box.left + 16.0f + 48.0f, box.top + 128.0f, box.right - 16.0f, box.bottom - 16.0f};
+}
+
+std::vector<model::Rect> week_day_boxes(const model::Rect& box) {
+  model::Rect grid = week_grid(box);
+  const float gap = 8.0f;
+  float col = (grid.width() - gap * 6.0f) / 7.0f;
+  std::vector<model::Rect> out;
+  for (int i = 0; i < 7; ++i) {
+    float left = grid.left + static_cast<float>(i) * (col + gap);
+    out.push_back({left, box.top + 88.0f, left + col, box.top + 120.0f});
+  }
+  return out;
+}
+
+namespace {
+
+constexpr float kSheetW = 784.0f;
+constexpr float kOverlayH = 560.0f;
+constexpr float kDetailsH = 440.0f;
+constexpr float kSheetPad = 32.0f;
+
+model::Rect centred(const model::Profile& profile, float height) {
+  float content_left = static_cast<float>(profile.cell_x(0));
+  float content_w = static_cast<float>(profile.span(profile.grid.cols));
+  float w = std::min(kSheetW, content_w);
+  float h = std::min(height, static_cast<float>(profile.height - 2 * profile.margin.y));
+  float left = content_left + (content_w - w) / 2.0f;
+  float top = (static_cast<float>(profile.height) - h) / 2.0f;
+  return {left, top, left + w, top + h};
+}
+
+}  // namespace
+
+Sheets sheets(const model::Profile& profile) {
+  return {centred(profile, kOverlayH), centred(profile, kDetailsH)};
+}
+
+model::Rect Sheets::close(const model::Rect& panel) const {
+  float left = panel.right - kSheetPad - 64.0f, top = panel.top + kSheetPad;
+  return {left, top, left + 64.0f, top + 64.0f};
+}
+
+model::Rect Sheets::slider() const {
+  float left = overlay.left + kSheetPad;
+  return {left, overlay.top + kSheetPad + 80.0f, left + 160.0f, overlay.bottom - kSheetPad};
+}
+
+std::vector<model::Rect> Sheets::preset_boxes(int count) const {
+  std::vector<model::Rect> out;
+  if (count <= 0) return out;
+  float left = overlay.left + kSheetPad + 160.0f + 40.0f, right = overlay.right - kSheetPad;
+  float bottom = overlay.bottom - kSheetPad, top = bottom - 64.0f;
+  const float gap = 8.0f;
+  float width = (right - left - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
+  for (int i = 0; i < count; ++i) {
+    float start = left + static_cast<float>(i) * (width + gap);
+    out.push_back({start, top, start + width, bottom});
+  }
+  return out;
+}
+
+std::vector<model::Rect> Sheets::heat_modes(int count) const { return preset_boxes(count); }
+
+std::vector<model::Rect> Sheets::heat_presets(int count) const {
+  std::vector<model::Rect> row = preset_boxes(count);
+  for (model::Rect& r : row) {
+    r.top -= 76.0f;
+    r.bottom -= 76.0f;
+  }
+  return row;
+}
+
+model::Rect Sheets::heat_slider(int preset_count) const {
+  model::Rect s = slider();
+  std::vector<model::Rect> presets = heat_presets(preset_count);
+  if (!presets.empty()) s.bottom = presets.front().top - 16.0f;
+  return s;
+}
+
+namespace {
+
+double bezier_x(double u) { return 3.0 * (1.0 - u) * (1.0 - u) * u * 0.2 + u * u * u; }
+double bezier_y(double u) { return 3.0 * (1.0 - u) * u * u + u * u * u; }
+
+}  // namespace
+
+float ease(float t) {
+  float clamped = std::clamp(t, 0.0f, 1.0f);
+  if (clamped == 0.0f || clamped == 1.0f) return clamped;
+  double target = clamped, u = target;
+  for (int i = 0; i < 8; ++i) {
+    double delta = bezier_x(u) - target;
+    double dx = 0.6 * (1.0 - u) * (1.0 - 3.0 * u) + 3.0 * u * u;
+    if (std::fabs(delta) < 1e-5 || std::fabs(dx) < 1e-6) break;
+    u = std::clamp(u - delta / dx, 0.0, 1.0);
+  }
+  return std::clamp(static_cast<float>(bezier_y(u)), 0.0f, 1.0f);
+}
+
+float progress(std::int64_t now, std::int64_t start, std::int64_t duration) {
+  if (duration <= 0) return 1.0f;
+  return ease(static_cast<float>(now - start) / static_cast<float>(duration));
 }
 
 }  // namespace fz::client::panel

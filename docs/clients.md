@@ -1,6 +1,6 @@
 # Clients and repository layout
 
-Status: the layout below is in place (steps R1 to R3). Only the Android client exists; `clients/esp32/` comes with `docs/esp32-plan.md`.
+Status: the layout below is in place (steps R1 to R3). The Android client runs on the frame; `clients/esp32/` draws the same panel on the host and waits for its board (`docs/esp32-plan.md`).
 
 The hub stands on its own. It serves every client the same way, and a client is added by implementing the shared contract for one piece of hardware, not by changing the hub's model. Today there is one client, the Android frame. The ESP32-P4 7 inch panel is the second, room satellites the third, and agents already reach the hub over `/api/v1` and `/mcp`.
 
@@ -31,7 +31,7 @@ design/                     look and behaviour contract
     conformance/            cases every rig runtime has to pass (primitives.json, rig.json)
   widgets/                  one short spec per widget kind: spans, anatomy in units, tap, long-press, optimistic state
   fonts/                    Gravitas One, Libre Franklin, Source Code Pro (OFL sources)
-  icons/lucide/             the Lucide licence; the icon path data is still in Icons.kt and moves here when the ESP32 needs it
+  icons/lucide/             icons.json (Lucide path data, stroke, default icon per kind) and the licence
 clients/
   android/                  the Android frame
   esp32/                    firmware for every ESP32 board (see docs/esp32-plan.md)
@@ -39,7 +39,7 @@ docs/
 deploy/
 ```
 
-Every client build reads `protocol/` and `design/` from the repository. Nothing is copied by hand: Android gets the motion file and fonts through a Gradle copy task, the ESP32 build converts fonts and icons and packs the motion file into its assets partition. A change to `design/motion/assistant-motion.json` therefore reaches both clients in the same pull request, and both conformance suites run on it.
+Every client build reads `protocol/` and `design/` from the repository. Nothing is copied by hand: Android gets the motion file and fonts through a Gradle copy task, the ESP32 build embeds the tokens and icons and reads the fonts and the motion file from its assets partition. A change to `design/motion/assistant-motion.json` therefore reaches both clients in the same pull request, and both conformance suites run on it.
 
 ## The client contract
 
@@ -101,7 +101,7 @@ Three small steps, none of which changed behaviour.
 | R2 | `frame-app/` moved to `clients/android/`. CI, README and docs follow. |
 | R3 | `design/motion/conformance/`: cases taken from `MotionTests.kt`, with expected values from the Android runtime, run by `MotionConformanceTest`. The ESP32 runtime runs the same files later. |
 
-`design/widgets/` grows widget by widget, written when the ESP32 implements a kind, from what the Android frame draws.
+`design/widgets/` has one spec per widget kind, written from the Android frame when the ESP32 panel implemented the kinds.
 
 ## Open questions
 

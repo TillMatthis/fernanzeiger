@@ -17,10 +17,12 @@ The first board is the ESP32-P4-WIFI6 7 inch panel. Every later ESP32 board, inc
 | Light and switch state with optimistic updates and rollback; the slider throttle | E3 | Done. |
 | Assistant rig: loader, springs and tweens, idle, sequences, clock, taps | E4 | Done. Passes the shared conformance files. |
 | Reference renderer for the eyes | S | Done as the readable version. Not yet measured on the board; that decides what gets optimised. |
-| Scene, cover and climate state; weather, clock and calendar text and time; navigation, rail and overview geometry; the assistant controller with messages (ports of the Android logic, same tests) | E5 | Done. The LVGL widgets that draw them are not. |
+| Scene, cover and climate state; weather, clock and calendar text and time; navigation, rail and overview geometry; the assistant controller with messages (ports of the Android logic, same tests) | E5 | Done. |
+| The panel in LVGL (`fz_ui`): rail, pages, overview, every widget kind, the dimmer, heating and details sheets, the assistant tile with eyes, clock and messages, the takeover; touch; fonts from the TrueType files at run time; icons from `design/icons/lucide/icons.json` | E3, E4, E5 | Done on the host: image tests against pictures, behaviour tests through touches, `fz_shots`, and the simulator `fz_sim` against a real hub. Not yet on the board, so frame rate and touch feel are unknown (step S). |
+| `design/widgets/`: one spec per widget kind | E3 | Done. |
 | `hello.features` and `config.profile` in the hub (H1) | H1 | Done. |
 
-Not done, because it needs the board or LVGL on it: the board layer, Wi-Fi and the WebSocket on the chip, the LVGL widgets and fonts, OTA, audio.
+Not done, because it needs the board: the board layer (display, touch, backlight), `esp_lvgl_port`, Wi-Fi and the WebSocket on the chip, the assets partition, OTA, audio.
 
 ## Decisions
 
@@ -42,7 +44,8 @@ Rules for the C++: C++17, no exceptions, no RTTI, no `iostream`. Errors are retu
 | Need | Library | Why |
 | --- | --- | --- |
 | Build, drivers, Wi-Fi, OTA | ESP-IDF, version pinned after bring-up | Vendor support for the P4. The version is whatever the vendor demo needs and the chip revision supports. |
-| UI | LVGL 9 through `esp_lvgl_port` | The standard on ESP32, runs on the host with SDL, has a snapshot API for image tests. |
+| UI | LVGL 9 (9.2.2 on the host) through `esp_lvgl_port` | The standard on ESP32, runs on the host with SDL and headless for image tests. The panel draws itself through LVGL's draw API (`fz_ui/painter.h`), one object for the whole screen, so the Android drawing code ports line by line. |
+| Fonts | LVGL's `tiny_ttf` | The TrueType files of `design/fonts` rendered at run time, so a font change is an asset change. LVGL 9.2's TrueType reader misreads Libre Franklin's `GPOS` table, so the client hides that table and draws without GPOS kerning. |
 | Wi-Fi on the P4 | `esp_wifi_remote` with esp-hosted (C6 over SDIO) | The P4 has no radio. |
 | WebSocket | `esp_websocket_client` | IDF component, reconnect and ping built in. |
 | Discovery | `mdns` component | Browses `_fernanzeiger._tcp` as Android does. |
@@ -111,7 +114,7 @@ clients/esp32/
   host/                   CMake build of fz_core and fz_ui for Linux and macOS
     tests/                fixtures, motion conformance, layout, image tests
     sim/                  SDL window: the real UI against a real hub, on a laptop
-  tools/                  font and icon conversion, asset partition image
+  tools/                  asset partition image
 ```
 
 `fz_core` is the part that matters most for the future: it has no hardware in it, it builds everywhere, and it is the same for every ESP32 board.

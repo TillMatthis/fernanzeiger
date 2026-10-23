@@ -12,7 +12,8 @@ A client decides how to draw. It does not decide what to draw. Anything two clie
 | `motion/assistant-motion.json` | The assistant: rig, presets, transitions, sequences, idle layer, messaging rules. |
 | `motion/conformance/` | Cases every runtime of the assistant has to pass. |
 | `fonts/<family>/` | The font files and their licences. |
-| `icons/lucide/` | The Lucide licence. The icon path data is still in `Icons.kt` and moves here when the ESP32 client needs it. |
+| `widgets/` | One spec per widget kind: spans, anatomy in px relative to the tile, tap, long press, optimistic state. |
+| `icons/lucide/icons.json` | The icons: Lucide path data, the stroke, and the default icon per widget kind. `IconsContractTest` pins `Icons.kt` against it. |
 
 Geometry is not here: screen profiles are in `protocol/profiles/`, templates in `protocol/templates/`.
 

@@ -1,9 +1,10 @@
-// The decisions behind a tap, and the page chrome (rail and overview) laid out from a screen
-// profile. Ported from PanelHit.kt without its 1280x800 constants: geometry comes from the
-// Profile, and the hit testing itself is the UI toolkit's job (each pill is a widget there), so
-// what stays here is which button means what.
+// The decisions behind a tap and the geometry the panel draws and hit-tests with: the rail, the
+// overview, the preset pills, the overlay sheets and the week calendar, laid out from a screen
+// profile. Ported from PanelHit.kt without its 1280x800 constants: what is a screen position on
+// Android is placed from the Profile here, what is relative to a tile box stays as it was.
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -77,5 +78,56 @@ constexpr int kOverviewGap = 24;
 // One card per page, in up to four columns, below the header.
 std::vector<OverviewCard> overview_cards(const std::vector<model::PageSpec>& pages, const model::Profile& profile);
 float overview_card_top(const model::Profile& profile);
+
+// ---- tiles ----
+
+// What a tap at (x, y) does on a light or switch tile `box`.
+struct TileAction {
+  enum class Kind { None, Toggle, Adjust, Preset };
+  Kind kind = Kind::None;
+  int percent = 0;  // Preset
+};
+TileAction tile_action(const model::WidgetSpec& widget, const model::Rect& box, bool dimmer, bool unavailable,
+                       float x, float y);
+
+// Pills along the bottom of a tile: presets, scene pills, cover buttons.
+std::vector<model::Rect> preset_boxes(const model::Rect& box, int count, float height = 48.0f);
+// The indoor band at the bottom of a weather tile with `options.climate`.
+model::Rect climate_band(const model::Rect& box);
+
+bool contains(const model::Rect& box, float x, float y);
+
+// ---- the week calendar ----
+
+std::vector<model::Rect> week_pills(const model::Rect& box, int count);
+model::Rect week_grid(const model::Rect& box);
+std::vector<model::Rect> week_day_boxes(const model::Rect& box);
+
+// ---- overlay sheets ----
+
+// The dimmer and heating sheet, and the details sheet: 784 px wide (less on a narrower grid),
+// centred on the content area, 560 and 440 px high (less on a lower screen).
+struct Sheets {
+  model::Rect overlay;
+  model::Rect details;
+  model::Rect close(const model::Rect& panel) const;
+  model::Rect slider() const;
+  std::vector<model::Rect> preset_boxes(int count) const;
+  std::vector<model::Rect> heat_modes(int count) const;
+  std::vector<model::Rect> heat_presets(int count) const;
+  model::Rect heat_slider(int preset_count) const;
+};
+Sheets sheets(const model::Profile& profile);
+
+// ---- motion ----
+
+// cubic-bezier(0.2, 0, 0, 1), the panel's ease for opacity and position (Motion.kt).
+float ease(float t);
+float progress(std::int64_t now, std::int64_t start, std::int64_t duration);
+constexpr std::int64_t kPressMs = 150;
+constexpr std::int64_t kFadeMs = 150;
+constexpr std::int64_t kOverlayInMs = 180;
+constexpr std::int64_t kOverlayOutMs = 150;
+constexpr float kSlidePx = 16.0f;
 
 }  // namespace fz::client::panel

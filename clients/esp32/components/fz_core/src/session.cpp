@@ -186,6 +186,9 @@ bool Session::apply_template(const json::Value& json, const model::Profile& prof
   template_ = std::move(parsed.value);
   template_json_ = json;
   tiles_.apply_template(*template_);
+  // The hub sends the snapshot before the config, so a light the new template adds already has
+  // a state here; without this it would show off until its next change.
+  tiles_.apply_delta(entities_);
   return true;
 }
 

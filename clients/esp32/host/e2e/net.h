@@ -1,5 +1,5 @@
 // A small blocking WebSocket client and HTTP helper over POSIX sockets, for the end-to-end check
-// against a real hub. Host only; not part of the firmware.
+// and the simulator against a real hub. Host only; not part of the firmware.
 #pragma once
 
 #include <arpa/inet.h>
@@ -20,18 +20,25 @@
 
 namespace net {
 
-inline int connect_to(const std::string& host, int port) {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-  if (fd < 0) return -1;
-  sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  addr.sin_port = htons(static_cast<std::uint16_t>(port));
-  if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1 ||
-      ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0) {
-    ::close(fd);
-    return -1;
+// A connected TCP socket to a host name or address, or -1. Reads time out after `timeout_s`
+// seconds (0: never).
+inline int connect_to(const std::string& host, int port, int timeout_s = 5) {
+  addrinfo hints{};
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo* found = nullptr;
+  if (::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &found) != 0) return -1;
+  int fd = -1;
+  for (addrinfo* a = found; a != nullptr && fd < 0; a = a->ai_next) {
+    fd = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+    if (fd >= 0 && ::connect(fd, a->ai_addr, a->ai_addrlen) != 0) {
+      ::close(fd);
+      fd = -1;
+    }
   }
-  timeval tv{5, 0};
+  ::freeaddrinfo(found);
+  if (fd < 0) return -1;
+  timeval tv{timeout_s, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
   return fd;
 }
@@ -77,8 +84,8 @@ class WebSocket {
  public:
   ~WebSocket() { close(); }
 
-  bool open(const std::string& host, int port, const std::string& path) {
-    fd_ = connect_to(host, port);
+  bool open(const std::string& host, int port, const std::string& path, int timeout_s = 5) {
+    fd_ = connect_to(host, port, timeout_s);
     if (fd_ < 0) return false;
     std::mt19937 rng(std::random_device{}());
     std::vector<std::uint8_t> nonce(16);
@@ -146,6 +153,11 @@ class WebSocket {
       ::close(fd_);
       fd_ = -1;
     }
+  }
+
+  // Ends a receive_text() blocked on another thread; close() afterwards.
+  void shutdown() {
+    if (fd_ >= 0) ::shutdown(fd_, SHUT_RDWR);
   }
 
  private:

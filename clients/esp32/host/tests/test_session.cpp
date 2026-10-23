@@ -586,3 +586,30 @@ TEST_CASE("session: the last forecast and calendar replace the ones before") {
   s.on_text(hub.text(proto::Calendar{}));
   CHECK(s.calendar().events.empty());
 }
+
+TEST_CASE("session: a template that arrives after the snapshot shows the states the snapshot had") {
+  Session s(panel());
+  ScriptedHub hub;
+  s.begin_connect();
+  s.connection_opened();
+  proto::EntityState spots = light_state("light.essentials_gu10_7", "on", 178);
+  s.on_text(hub.text(snapshot_of({spots})));
+  // the config with a template that has this light comes second, as from the real hub
+  proto::Config c = wall_config();
+  auto& page = const_cast<json::Value&>(c.template_json->find("pages")->items()[0]);
+  auto& widgets = const_cast<json::Value::Array&>(page.find("widgets")->items());
+  for (json::Value& w : widgets) {
+    if (w.find("id")->as_string() == "licht_gruppe_1") {
+      for (auto& m : w.members()) {
+        if (m.first == "entity_id") m.second = json::Value::string("light.essentials_gu10_7");
+      }
+    }
+  }
+  s.on_text(hub.text(c));
+  REQUIRE(s.frame_template() != nullptr);
+  auto faces = s.tiles().faces(s.frame_template());
+  REQUIRE(faces.count("home/licht_gruppe_1") == 1);
+  CHECK(faces["home/licht_gruppe_1"].on);
+  CHECK(faces["home/licht_gruppe_1"].dimmer);
+  CHECK(faces["home/licht_gruppe_1"].brightness == 178);
+}

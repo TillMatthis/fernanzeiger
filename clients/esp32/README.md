@@ -2,7 +2,7 @@
 
 Firmware for the ESP32 panels. The design is `docs/esp32-client.md`, the plan `docs/esp32-plan.md`.
 
-Nothing here needs a board yet. `components/fz_core/` is portable C++17 with no ESP-IDF and no LVGL, and `host/` builds and tests it on a computer:
+Nothing here needs a board yet. `components/fz_core/` is portable C++17 with no ESP-IDF and no LVGL, `components/fz_ui/` draws the panel with LVGL, and `host/` builds and tests both on a computer:
 
 ```bash
 cmake -S clients/esp32/host -B build/esp32-host              # add -DFZ_SANITIZE=ON for ASan and UBSan
@@ -10,10 +10,41 @@ cmake --build build/esp32-host --parallel
 ctest --test-dir build/esp32-host --output-on-failure
 ```
 
+The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and everything that draws out. The host needs CMake, a C++17 compiler and zlib; the simulator also needs SDL2.
+
 | Path | What |
 | --- | --- |
 | `components/fz_core/` | Portable core. One `CMakeLists.txt` serves the host build and, later, the ESP-IDF component build. |
+| `components/fz_ui/` | The panel in LVGL: `App` (the wiring, port of `FrameActivity.kt`), `PanelView` (state, touch and drawing, port of `FrameView.kt`, `FramePainter.kt`, `FeedPainter.kt`), `Painter` (Canvas-like drawing over LVGL's draw API), `Fonts` (TrueType at run time). |
 | `host/` | Host build and tests (doctest, vendored in `host/third_party/`). The tests read `protocol/` and `design/` from the repository. |
+| `host/ui/` | The demo hub and the 7 inch demo template, the headless display, `fz_shots`, the image tests (`ui/tests/`) and their pictures (`ui/golden/`). |
+| `host/sim/` | `fz_sim`, the panel in a window. |
+
+## The panel on your computer
+
+```bash
+# macOS: brew install cmake ninja sdl2      Debian/Ubuntu: sudo apt install cmake ninja-build g++ libsdl2-dev zlib1g-dev
+cmake -S clients/esp32/host -B build/esp32-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/esp32-host --target fz_sim
+
+build/esp32-host/fz_sim --demo                                   # no hub needed: demo template and data
+build/esp32-host/fz_sim --hub 192.168.1.20:8787                  # your hub, as the frame "wand-7zoll"
+build/esp32-host/fz_sim --hub fernanzeiger.local:8787 --frame kueche-flur --profile wall-1280x800
+```
+
+The mouse is the finger; a long press is holding the button. `--zoom 2` doubles the window. Against a hub, the simulator says `hello` like the board will (`layout_profile`), gets the template the hub has for its `frame_id`, and shows up in `/api/v1/frames`; agents can drive it through the API.
+
+`fz_shots <dir>` writes a picture of every scene (each page, the sheets, a message, an alarm, the 10 inch template) without a window. CI uploads them as the `esp32-screens` artifact.
+
+## Image tests
+
+`fz_ui_tests` renders the panel headless and compares each widget at each span, the rail and the sheets with `host/ui/golden/*.png`, and drives the app with touches (toggle, dimmer drag, scenes, covers, heating, navigation, idle, messages). After a deliberate change to how something looks, write the pictures anew and look at the diff before committing:
+
+```bash
+FZ_UPDATE_GOLDEN=1 build/esp32-host/fz_ui_tests
+```
+
+A failing comparison writes the picture it got to `FZ_RENDER_DIR` (CI uploads it as `esp32-ui-diff-*`).
 
 What is in `fz_core`:
 
@@ -29,10 +60,12 @@ What is in `fz_core`:
 | `fz/controls.h` | Optimistic state for lights and switches (`TileBoard`) and the dimmer slider throttle. |
 | `fz/session.h` | The conversation with the hub with no socket in it: hello, snapshot, delta, config, acks, the sequence gates, the version errors, the backoff, the cached template. The transport feeds in events and carries out the actions it returns. |
 | `fz/boards.h` | Scenes (the 1.2 s highlight), covers (motion, group aggregate, tap operation), climate (optimistic setpoint and mode, drag). |
-| `fz/panel.h` | Decisions the panels share: what a tap on a scene or cover does, dimmer presets, the rail and the overview cards for a profile. |
+| `fz/panel.h` | Decisions and geometry the panels share: what a tap on a tile does, dimmer presets, pills, the rail, the overview cards and the sheets for a profile, the week calendar, the panel's ease. |
 | `fz/nav.h` | Page, overview, overlay and details navigation, and the idle timeout. |
 | `fz/assistant.h` | The tile's controller: cues, messages (bubble, badge, takeover), the clock layout, taps. |
 | `fz/text.h`, `fz/time.h`, `fz/calendar.h` | The German strings (climate, weather, clock face, labels), calendar time with the Central European DST rule, and the calendar filters, week and event placement. Ports of the Android widget logic with the same tests. |
+| `fz/theme.h` | `design/tokens.json` (embedded at build time): colours, tints, the calendar palette, font files, the type scale, the shape constants. |
+| `fz/icons.h` | `design/icons/lucide/icons.json` (embedded): the SVG path subset Lucide uses, and a stroke rasterizer to an anti-aliased mask. |
 | `fz/raster.h` | The reference renderer for the eyes: anti-aliased, no GPU, every shape, the rounded fill, the ring. Set `FZ_RENDER_DIR` and run the tests to get `presets.png`, all 24 presets on a sheet. |
 
 Code rules (`docs/esp32-plan.md`): C++17, no exceptions, no RTTI, no `iostream`. Errors are return values.

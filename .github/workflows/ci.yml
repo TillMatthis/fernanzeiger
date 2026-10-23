@@ -54,7 +54,8 @@ jobs:
           path: clients/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-  # The portable core of the ESP32 client, built and tested on the host. No board needed.
+  # The ESP32 client on the host: the portable core, and the panel drawn with LVGL into memory
+  # (image tests against clients/esp32/host/ui/golden/). No board needed.
   esp32-host:
     runs-on: ubuntu-latest
     strategy:
@@ -62,12 +63,36 @@ jobs:
         sanitize: ["OFF", "ON"]
     steps:
       - uses: actions/checkout@v4
+      - name: zlib for the PNG files
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
       - name: configure
         run: cmake -S clients/esp32/host -B build/esp32-host -DFZ_SANITIZE=${{ matrix.sanitize }}
       - name: build
         run: cmake --build build/esp32-host --parallel
       - name: test
-        run: ctest --test-dir build/esp32-host --output-on-failure
+        env:
+          FZ_RENDER_DIR: ${{ runner.temp }}/ui-diff
+        run: |
+          mkdir -p "$FZ_RENDER_DIR"
+          ctest --test-dir build/esp32-host --output-on-failure
+      - name: pictures that differ from ui/golden
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-ui-diff-${{ matrix.sanitize }}
+          path: ${{ runner.temp }}/ui-diff
+          if-no-files-found: ignore
+      - name: screenshots
+        if: matrix.sanitize == 'OFF'
+        run: |
+          mkdir -p build/esp32-shots
+          build/esp32-host/fz_shots build/esp32-shots
+      - uses: actions/upload-artifact@v4
+        if: matrix.sanitize == 'OFF'
+        with:
+          name: esp32-screens
+          path: build/esp32-shots/*.png
+          if-no-files-found: error
 
   # The ESP32 session against a real hub: the template for the 7 inch panel, the features, and an
   # agent driving the panel through the API.
@@ -81,7 +106,7 @@ jobs:
         run: cargo build -p fernanzeiger-server --locked
       - name: build fz_e2e
         run: |
-          cmake -S clients/esp32/host -B build/esp32-host
+          cmake -S clients/esp32/host -B build/esp32-host -DFZ_UI=OFF
           cmake --build build/esp32-host --target fz_e2e --parallel
       - name: run
         run: clients/esp32/host/e2e/run.sh build/esp32-host/fz_e2e hub/target/debug/fernanzeiger-hub

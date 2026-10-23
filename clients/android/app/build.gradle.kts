@@ -82,6 +82,10 @@ tasks.withType<Test>().configureEach {
         "fernanzeiger.tokens",
         designDir.resolve("tokens.json").absolutePath,
     )
+    systemProperty(
+        "fernanzeiger.icons",
+        designDir.resolve("icons/lucide/icons.json").absolutePath,
+    )
 }
 
 dependencies {
