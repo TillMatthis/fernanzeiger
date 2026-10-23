@@ -6,6 +6,8 @@
 // an opacity stack.
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -48,6 +50,27 @@ class IconCache {
   std::map<std::pair<const void*, int>, std::unique_ptr<Entry>> cache_;
 };
 
+// How much time the panel's drawing calls take: the calls the painter makes into LVGL (which records
+// a draw task, or for text and icons also measures and makes masks), per kind. For the log of the
+// board; nothing reads it on the host.
+struct DrawProfile {
+  enum Kind { Round, Circle, Ring, Line, Dashed, Text, Measure, Icon, Image, kKinds };
+  struct Row {
+    std::uint32_t calls = 0;
+    std::uint64_t micros = 0;
+  };
+  Row rows[kKinds];
+  // The whole drawing callback of the app: how often LVGL called it and how long it took.
+  std::uint32_t passes = 0;
+  std::uint64_t pass_micros = 0;
+  std::uint32_t pass_max_micros = 0;
+  static const char* name(int kind) {
+    static const char* const names[kKinds] = {"round", "circle", "ring", "line", "dashed", "text", "measure", "icon", "image"};
+    return names[kind];
+  }
+};
+DrawProfile& draw_profile();
+
 class Painter {
  public:
   Painter(lv_layer_t* layer, Fonts& fonts, IconCache& icons);
@@ -88,6 +111,9 @@ class Painter {
   // A panel rect in device pixels.
   Rect device(const Rect& r) const;
   lv_layer_t* layer() { return layer_; }
+  // Whether any part of `r` (grown by `margin` panel px) lies in the area being drawn. LVGL draws a
+  // screen in slices and asks for everything in each of them; the widgets outside a slice can be skipped.
+  bool visible(const Rect& r, float margin = 0) const;
 
  private:
   struct Transform {

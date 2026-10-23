@@ -35,7 +35,11 @@ Flash through the "USB TO UART" port. The log shows `panel up: wand-7zoll-hochka
 
 - The Home page of `protocol/templates/wand-7zoll-hochkant.json` with the eyes moving, the clock running, and the rail along the bottom.
 - The fps while the eyes move and while they rest. The plan wants 20 or more, steady, with no tearing.
-- Touch: tap a rail item, then the light tile. Each point is logged as `touch x y (down|up)` in the 600 × 1024 picture. If it lands elsewhere, change `Fernanzeiger > Touch` in `idf.py menuconfig` (swap, mirror x, mirror y; the defaults are swap and mirror y for 270°, mirror x instead for 90°).
+- Touch: tap a rail item, then the light tile. Each point is logged as `touch x y (down|up)` in the 600 × 1024 picture. If it lands elsewhere, change `Fernanzeiger > Touch` in `idf.py menuconfig` (swap, mirror x, mirror y; the defaults are swap and mirror x, as measured on the board at 270°).
+
+**The renderer.** `Fernanzeiger > Renderer` in `idf.py menuconfig` picks how the panel is drawn: native (LVGL objects per tile, `components/fz_lv`, the default) or canvas (one object that draws everything, `components/fz_ui`). What the native one covers so far is in `docs/esp32-rendering.md`.
+
+**The bench.** While the renderer is being built (`docs/esp32-rendering.md`) the firmware runs a bench about 4 s after boot: it taps every rail item three times and the light on the home page by itself, then logs one block starting `---- bench:` with the time from tap to shown screen, the render times per page, the eye frames and the internal RAM, each against its budget. Copy that block. After `bench done` the panel is yours. `Fernanzeiger > Bench` in `idf.py menuconfig` switches it off.
 
 CI builds the same project in the IDF container and uploads the merged image as `esp32-firmware` (`fernanzeiger-esp32-p4_wifi6_7in.bin`; flash it at 0x0 with `esptool.py --chip esp32p4 write_flash 0x0 <file>`).
 

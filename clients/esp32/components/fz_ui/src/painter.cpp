@@ -7,6 +7,28 @@ namespace fz::ui {
 
 lv_color_t lv(Color color) { return lv_color_hex(color); }
 
+DrawProfile& draw_profile() {
+  static DrawProfile profile;
+  return profile;
+}
+
+namespace {
+
+// Adds the time of its scope to one row of the draw profile.
+struct Timed {
+  explicit Timed(DrawProfile::Kind kind) : kind_(kind), start_(std::chrono::steady_clock::now()) {}
+  ~Timed() {
+    DrawProfile::Row& row = draw_profile().rows[kind_];
+    ++row.calls;
+    row.micros += static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start_).count());
+  }
+  DrawProfile::Kind kind_;
+  std::chrono::steady_clock::time_point start_;
+};
+
+}  // namespace
+
 namespace {
 
 std::int32_t px(float v) { return static_cast<std::int32_t>(std::lround(v)); }
@@ -65,6 +87,13 @@ lv_opa_t Painter::opa(float alpha) const {
   return static_cast<lv_opa_t>(std::lround(a * 255.0f));
 }
 
+bool Painter::visible(const Rect& r, float margin) const {
+  Rect d = device({r.left - margin, r.top - margin, r.right + margin, r.bottom + margin});
+  const lv_area_t& c = layer_->_clip_area;
+  return d.right > static_cast<float>(c.x1) && d.left < static_cast<float>(c.x2 + 1) && d.bottom > static_cast<float>(c.y1) &&
+         d.top < static_cast<float>(c.y2 + 1);
+}
+
 Rect Painter::device(const Rect& r) const { return {dx(r.left), dy(r.top), dx(r.right), dy(r.bottom)}; }
 
 lv_area_t Painter::area(const Rect& r) const {
@@ -80,6 +109,7 @@ lv_area_t Painter::area(const Rect& r) const {
 void Painter::fill(const Rect& r, Color color, float alpha) { round(r, 0, color, alpha); }
 
 void Painter::round(const Rect& r, float radius, Color color, float alpha) {
+  Timed timed(DrawProfile::Round);
   lv_opa_t o = opa(alpha);
   if (o == 0 || r.right <= r.left || r.bottom <= r.top) return;
   lv_draw_rect_dsc_t d;
@@ -93,6 +123,7 @@ void Painter::round(const Rect& r, float radius, Color color, float alpha) {
 }
 
 void Painter::circle(float cx, float cy, float radius, Color color, float alpha) {
+  Timed timed(DrawProfile::Circle);
   lv_opa_t o = opa(alpha);
   if (o == 0) return;
   lv_draw_rect_dsc_t d;
@@ -105,6 +136,7 @@ void Painter::circle(float cx, float cy, float radius, Color color, float alpha)
 }
 
 void Painter::ring(float cx, float cy, float radius, float width, Color color, float alpha) {
+  Timed timed(DrawProfile::Ring);
   lv_opa_t o = opa(alpha);
   if (o == 0) return;
   lv_draw_rect_dsc_t d;
@@ -120,6 +152,7 @@ void Painter::ring(float cx, float cy, float radius, float width, Color color, f
 }
 
 void Painter::line(float x1, float y1, float x2, float y2, float width, Color color, float alpha) {
+  Timed timed(DrawProfile::Line);
   lv_opa_t o = opa(alpha);
   if (o == 0) return;
   lv_draw_line_dsc_t d;
@@ -136,6 +169,7 @@ void Painter::line(float x1, float y1, float x2, float y2, float width, Color co
 
 void Painter::dashed_round(const Rect& r, float radius, float width, float dash, float gap, Color color,
                            float alpha) {
+  Timed timed(DrawProfile::Dashed);
   // The outline as a polyline, clockwise from the end of the top-left corner.
   float rad = std::min(radius, std::min(r.width(), r.height()) / 2.0f);
   std::vector<std::pair<float, float>> pts;
@@ -174,6 +208,7 @@ void Painter::dashed_round(const Rect& r, float radius, float width, float dash,
 }
 
 float Painter::measure(std::string_view s, const TextStyle& style) {
+  Timed timed(DrawProfile::Measure);
   const lv_font_t* font = fonts_.get(style.face, px(style.size));
   if (font == nullptr || s.empty()) return 0;
   std::string copy(s);
@@ -202,6 +237,7 @@ std::string Painter::tracked(std::string_view s, float max, TextStyle& style) {
 }
 
 void Painter::text(std::string_view s, float x, float baseline, const TextStyle& style) {
+  Timed timed(DrawProfile::Text);
   lv_opa_t o = opa(style.alpha);
   if (o == 0 || s.empty()) return;
   float size = style.size * transform_.scale;
@@ -231,6 +267,7 @@ void Painter::text(std::string_view s, float x, float baseline, const TextStyle&
 }
 
 void Painter::icon(const icons::Icon* icon, float x, float y, float size, Color color, float alpha) {
+  Timed timed(DrawProfile::Icon);
   if (icon == nullptr) return;
   int side = std::max(1, static_cast<int>(px(size * transform_.scale)));
   const icons::IconSet& set = icons::IconSet::builtin();
@@ -252,6 +289,7 @@ void Painter::icon(const icons::Icon* icon, float x, float y, float size, Color 
 }
 
 void Painter::image(const lv_image_dsc_t* img, float x, float y, float alpha, Color color) {
+  Timed timed(DrawProfile::Image);
   lv_opa_t o = opa(alpha);
   if (img == nullptr || o == 0) return;
   lv_draw_image_dsc_t d;

@@ -167,6 +167,8 @@ Before anything else is built on the renderer:
 
 Done: at least 20 fps steady with the clock, no tearing. If not, the options in order: smaller dirty area, RGB565 everywhere, the P4's 2D unit (PPA) for compositing, 30 → 20 fps for loops. That decision is made here, not in E4.
 
+Result (October 2026): the first firmware drew the eyes at 1–2 fps, 20–30 fps after the fixes, and a tap redrew the whole page. The measurements, what follows from them and the decision for a native LVGL renderer with budgets are in `docs/esp32-rendering.md`.
+
 ### E2. Session and model
 
 - Strict v1 parser and builder in `fz_core/proto`; every file in `protocol/fixtures/` passes on the host.

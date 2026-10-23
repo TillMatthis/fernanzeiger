@@ -17,13 +17,16 @@
 #include "bsp/esp-bsp.h"
 #include "lvgl.h"
 
+#include "bench.h"
 #include "demo.h"
+#include "fz/lv/native.h"
 #include "fz/model.h"
 #include "fz/motion_doc.h"
 #include "fz/theme.h"
 #include "fz/time.h"
 #include "fz/ui/app.h"
 #include "fz/ui/fonts.h"
+#include "fz/ui/painter.h"
 
 namespace {
 
@@ -74,10 +77,18 @@ struct Panel {
   std::uint32_t frames = 0;
   std::int64_t log_at = 0;
   std::uint32_t ticks = 0;
+  // LVGL's own rendering of a frame (RENDER_START to RENDER_READY): count, total and slowest, in us.
+  std::int64_t render_from = 0;
+  std::uint32_t renders = 0;
+  std::uint64_t render_us = 0;
+  std::uint32_t render_max_us = 0;
+  bench::Bench* bench = nullptr;  // null when the bench is off
+  fz::lv::Native* native = nullptr;  // null with the canvas renderer
 };
 Panel panel;
 
-std::int64_t now_ms() { return esp_timer_get_time() / 1000; }
+// The app compares the time of its touches (LVGL's tick) with the time of its loop, so both use LVGL's.
+std::int64_t now_ms() { return static_cast<std::int64_t>(lv_tick_get()); }
 
 // The wall clock of the demo data (Thursday, 15 October 2026, 11:07, Berlin) plus the uptime, so
 // the clock on the tile moves.
@@ -85,8 +96,19 @@ std::int64_t wall_ms() { return panel.wall_at_boot + now_ms(); }
 
 void on_frame(lv_event_t*) { ++panel.frames; }
 
+void on_render_start(lv_event_t*) { panel.render_from = esp_timer_get_time(); }
+
+void on_render_ready(lv_event_t*) {
+  auto us = static_cast<std::uint32_t>(esp_timer_get_time() - panel.render_from);
+  ++panel.renders;
+  panel.render_us += us;
+  panel.render_max_us = std::max(panel.render_max_us, us);
+  if (panel.bench != nullptr) panel.bench->rendered(us);
+}
+
 void on_tick(lv_timer_t* timer) {
   std::int64_t now = now_ms();
+  if (panel.bench != nullptr) panel.bench->tick(now);
   std::int64_t wait = panel.app->tick(now, wall_ms());
   ++panel.ticks;
   panel.session->take_actions();  // there is no hub to answer yet
@@ -96,8 +118,37 @@ void on_tick(lv_timer_t* timer) {
     ESP_LOGI(TAG, "%.1f fps, %.0f ticks/s | free: %u KB internal, %u KB PSRAM", static_cast<double>(panel.frames) / seconds,
              static_cast<double>(panel.ticks) / seconds, static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    fz::ui::PanelView::EyeStats eyes =
+        panel.native != nullptr ? panel.native->take_eye_stats() : panel.app->view().take_eye_stats();
+    if (panel.bench != nullptr) {
+      panel.bench->second(static_cast<double>(panel.frames) / seconds, eyes.frames,
+                          eyes.frames ? static_cast<double>(eyes.micros) / eyes.frames / 1000.0 : 0.0,
+                          static_cast<double>(eyes.max_micros) / 1000.0);
+    }
+    ESP_LOGI(TAG, "eyes: %u drawn, avg %.1f ms, max %.1f ms | render: %u, avg %.1f ms, max %.1f ms",
+             static_cast<unsigned>(eyes.frames), eyes.frames ? static_cast<double>(eyes.micros) / eyes.frames / 1000.0 : 0.0,
+             static_cast<double>(eyes.max_micros) / 1000.0, static_cast<unsigned>(panel.renders),
+             panel.renders ? static_cast<double>(panel.render_us) / panel.renders / 1000.0 : 0.0,
+             static_cast<double>(panel.render_max_us) / 1000.0);
+    fz::ui::DrawProfile& draw = fz::ui::draw_profile();
+    if (draw.passes > 0) {
+      // Our drawing callback per pass, then what each kind of call cost in total, as "calls/ms".
+      char kinds[160];
+      int used = 0;
+      for (int k = 0; k < fz::ui::DrawProfile::kKinds && used < static_cast<int>(sizeof(kinds)) - 24; ++k) {
+        if (draw.rows[k].calls == 0) continue;
+        used += std::snprintf(kinds + used, sizeof(kinds) - static_cast<std::size_t>(used), " %s %u/%.1f", fz::ui::DrawProfile::name(k),
+                              static_cast<unsigned>(draw.rows[k].calls), static_cast<double>(draw.rows[k].micros) / 1000.0);
+      }
+      ESP_LOGI(TAG, "draw: %u passes, avg %.1f ms, max %.1f ms |%s", static_cast<unsigned>(draw.passes),
+               static_cast<double>(draw.pass_micros) / draw.passes / 1000.0, static_cast<double>(draw.pass_max_micros) / 1000.0, kinds);
+    }
+    draw = fz::ui::DrawProfile();
     panel.frames = 0;
     panel.ticks = 0;
+    panel.renders = 0;
+    panel.render_us = 0;
+    panel.render_max_us = 0;
     panel.log_at = now;
   }
 }
@@ -149,6 +200,10 @@ extern "C" void app_main(void) {
   auto* app = new fz::ui::App(*session, *fonts, fz::motion::load_motion(FZ_TEXT(assistant_motion_json)),
                               fz::time::Zone::central_europe());
   demo::Hub* hub = new demo::Hub();
+#ifdef CONFIG_FZ_RENDERER_NATIVE
+  panel.native = new fz::lv::Native(*fonts);
+  app->set_renderer(panel.native);
+#endif
   panel.session = session;
   panel.app = app;
   panel.wall_at_boot = demo::wall() - now_ms();
@@ -159,9 +214,16 @@ extern "C" void app_main(void) {
   app->attach(screen);
   demo::greet(*session, *hub, FZ_TEXT(wand_7zoll_hochkant_json), kProfile);
   lv_display_add_event_cb(display, on_frame, LV_EVENT_REFR_READY, nullptr);
+  lv_display_add_event_cb(display, on_render_start, LV_EVENT_RENDER_START, nullptr);
+  lv_display_add_event_cb(display, on_render_ready, LV_EVENT_RENDER_READY, nullptr);
   lv_obj_add_event_cb(app->object(), on_touch_log, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_event_cb(app->object(), on_touch_log, LV_EVENT_RELEASED, nullptr);
+#ifdef CONFIG_FZ_BENCH
+  panel.bench = new bench::Bench(*app);
+  ESP_LOGI(TAG, "bench on: the panel taps through every page by itself, then prints a summary");
+#endif
   panel.timer = lv_timer_create(on_tick, 16, nullptr);
   bsp_display_unlock();
-  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d", kFrameId, kProfile, profile->width, profile->height);
+  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer", kFrameId, kProfile, profile->width, profile->height,
+           panel.native != nullptr ? "native" : "canvas");
 }

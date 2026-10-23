@@ -368,3 +368,61 @@ TEST_CASE("the rail background opens the settings on a long press") {
   s.long_press(44, 450);
   CHECK(opened == 1);
 }
+
+TEST_CASE("the eyes: redrawing only where they moved leaves nothing behind") {
+  host::Stage s(repo(), repo() + "/protocol/templates/wand-7zoll-hochkant.json", "wand-7zoll-hochkant", "wall-600x1024");
+  s.frame();
+  for (const char* preset : {"freut_sich", "wuetend", "wach_neutral", "freut_sich"}) {
+    fz::proto::Assistant cue;
+    cue.preset = preset;
+    s.session().on_text(s.hub().text(cue));
+    for (int i = 0; i < 20; ++i) s.frame();
+  }
+  for (int i = 0; i < 150; ++i) s.frame();  // until the eyes have stopped, so that one more frame changes nothing
+  pngio::Image partial = s.image();
+  pngio::Image full = s.shoot();  // draws the whole screen again
+  int bad = differing(partial, full, 8);
+  int x0 = full.width, y0 = full.height, x1 = -1, y1 = -1;
+  for (int y = 0; y < full.height; ++y) {
+    for (int x = 0; x < full.width; ++x) {
+      std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(full.width) + static_cast<std::size_t>(x)) * 3;
+      int d = 0;
+      for (std::size_t c = 0; c < 3; ++c) d = std::max(d, std::abs(static_cast<int>(partial.rgb[i + c]) - static_cast<int>(full.rgb[i + c])));
+      if (d > 8) {
+        x0 = std::min(x0, x);
+        y0 = std::min(y0, y);
+        x1 = std::max(x1, x);
+        y1 = std::max(y1, y);
+      }
+    }
+  }
+  CHECK_MESSAGE(bad <= 16, bad << " pixels differ between the partial and the full redraw, in x " << x0 << ".." << x1 << ", y " << y0 << ".." << y1);
+}
+
+TEST_CASE("the eyes are drawn once for however many times LVGL asks for the tile") {
+  host::Stage s(repo(), repo() + "/protocol/templates/wand-7zoll-hochkant.json", "wand-7zoll-hochkant", "wall-600x1024");
+  for (int i = 0; i < 150; ++i) s.frame();  // until the eyes rest
+  s.shoot();
+  s.app().view().take_eye_stats();
+  for (int i = 0; i < 3; ++i) s.shoot();    // three full draws of an unchanged screen
+  fz::ui::PanelView::EyeStats stats = s.app().view().take_eye_stats();
+  // On the board LVGL draws a full screen in 25 slices and asks for the tile in each; the eyes are
+  // 40 ms of work and the picture is the same every time.
+  CHECK_MESSAGE(stats.frames == 0, "the eyes were drawn " << stats.frames << " times for an unchanged screen");
+}
+
+TEST_CASE("drawing a page in slices, as LVGL does on the board, gives the same picture as drawing it whole") {
+  host::Stage s(repo(), repo() + "/protocol/templates/wand-7zoll-hochkant.json", "wand-7zoll-hochkant", "wall-600x1024");
+  for (int i = 0; i < 150; ++i) s.frame();  // the eyes rest
+  auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
+  for (std::size_t page = 0; page + 1 < rail.size(); ++page) {
+    s.tap((rail[page].box.left + rail[page].box.right) / 2, (rail[page].box.top + rail[page].box.bottom) / 2);
+    for (int i = 0; i < 40; ++i) s.frame();
+    pngio::Image whole = s.shoot();
+    // the same picture again, built from stripes of 41 rows over a cleared screen
+    s.redraw_area(0, 0, s.width() - 1, s.height() - 1);
+    for (int top = 0; top < s.height(); top += 41) s.redraw_area(0, top, s.width() - 1, std::min(top + 40, s.height() - 1));
+    int bad = differing(whole, s.image(), 8);
+    CHECK_MESSAGE(bad <= 16, "page " << page << ": " << bad << " pixels differ between the whole and the sliced drawing");
+  }
+}

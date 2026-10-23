@@ -81,6 +81,16 @@ void real_seven_inch_portrait(const std::string& repo, const std::string& dir) {
   save(s, dir, "7in-wand-7zoll-hochkant");
 }
 
+// The same panel built from LVGL objects (fz_lv): the pictures to hold next to the drawn ones.
+void native_portrait(const std::string& repo, const std::string& dir) {
+  host::Stage s(repo, repo + "/protocol/templates/wand-7zoll-hochkant.json", "wand-7zoll-hochkant", "wall-600x1024", true);
+  save(s, dir, "7in-native-01-home");
+  auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
+  auto rail_tap = [&](std::size_t i) { s.tap((rail[i].box.left + rail[i].box.right) / 2, (rail[i].box.top + rail[i].box.bottom) / 2); };
+  rail_tap(1);
+  save(s, dir, "7in-native-02-licht");
+}
+
 void seven_inch_portrait(const std::string& repo, const std::string& dir) {
   host::Stage s(repo, repo + "/clients/esp32/host/ui/demo-hochkant.json", "wand-hochkant-demo", "wall-600x1024");
   save(s, dir, "7in-hoch-01-home");
@@ -125,7 +135,8 @@ int main(int argc, char** argv) {
   seven_inch(repo, dir);
   real_seven_inch(repo, dir);
   real_seven_inch_portrait(repo, dir);
+  native_portrait(repo, dir);
   seven_inch_portrait(repo, dir);
   android_panel(repo, dir);
-  return written == 22 ? 0 : 1;
+  return written == 24 ? 0 : 1;
 }

@@ -1,6 +1,8 @@
 #include "fz/ui/app.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 
 #include "fz/taps.h"
 
@@ -36,6 +38,7 @@ App::~App() {
 }
 
 void App::attach(lv_obj_t* parent) {
+  if (renderer_ != nullptr) renderer_->build(parent);
   object_ = lv_obj_create(parent);
   lv_obj_remove_style_all(object_);
   lv_obj_set_size(object_, lv_pct(100), lv_pct(100));
@@ -49,8 +52,16 @@ void App::on_event(lv_event_t* e) {
   App* app = static_cast<App*>(lv_event_get_user_data(e));
   lv_event_code_t code = lv_event_get_code(e);
   if (code == LV_EVENT_DRAW_MAIN) {
+    if (app->renderer_ != nullptr) return;  // the renderer's objects draw themselves
+    auto started = std::chrono::steady_clock::now();
     Painter p(lv_event_get_layer(e), app->fonts_, app->icons_);
     app->view_.draw(p, app->now_, app->wall_);
+    DrawProfile& profile = draw_profile();
+    auto micros = static_cast<std::uint32_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
+    ++profile.passes;
+    profile.pass_micros += micros;
+    profile.pass_max_micros = std::max(profile.pass_max_micros, micros);
     return;
   }
   lv_indev_t* indev = lv_indev_active();
@@ -81,6 +92,11 @@ void App::on_event(lv_event_t* e) {
 }
 
 void App::invalidate() {
+  if (renderer_ != nullptr) {
+    if (object_ != nullptr) renderer_->sync(view_, now_, wall_);
+    return;
+  }
+  view_.mark_eyes_dirty();
   if (object_ != nullptr) lv_obj_invalidate(object_);
 }
 
@@ -330,11 +346,19 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   assistant_.tick(now);
   std::optional<Rect> box = view_.assistant_box();
   bool eyes_moving = box && assistant_.rig().needs_frames(now);
-  if (view_.animating(now)) invalidate();
-  else if (eyes_moving && object_ != nullptr) {
-    lv_area_t a{static_cast<std::int32_t>(box->left), static_cast<std::int32_t>(box->top),
-                static_cast<std::int32_t>(box->right) - 1, static_cast<std::int32_t>(box->bottom) - 1};
-    lv_obj_invalidate_area(object_, &a);
+  if (renderer_ != nullptr && object_ != nullptr) {
+    // The renderer's objects say themselves what to draw again.
+    if (view_.animating(now)) invalidate();
+    if (eyes_moving) renderer_->eyes(view_, now);
+  } else if (view_.animating(now)) {
+    invalidate();
+  } else if (eyes_moving && object_ != nullptr) {
+    // Only where the eyes were and are: the rest of the tile and the page stay as they are.
+    if (std::optional<Rect> area = view_.eyes_area(now)) {
+      lv_area_t a{static_cast<std::int32_t>(std::floor(area->left)), static_cast<std::int32_t>(std::floor(area->top)),
+                  static_cast<std::int32_t>(std::ceil(area->right)) - 1, static_cast<std::int32_t>(std::ceil(area->bottom)) - 1};
+      lv_obj_invalidate_area(object_, &a);
+    }
   }
   bool busy = view_.animating(now) || eyes_moving;
   std::int64_t deadline = box ? assistant_.rig().next_deadline(now) : now + 1000;

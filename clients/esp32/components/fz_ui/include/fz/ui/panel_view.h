@@ -100,6 +100,13 @@ class PanelView {
   // A new picture. Starts the page fade and the sheet slides as needed.
   void set_picture(Picture picture, std::int64_t now);
   const Picture& picture() const { return picture_; }
+  // For a renderer of its own: the link, the assistant, and the widget a finger is on now.
+  client::Link link() const { return link_; }
+  client::AssistantController* assistant() const { return assistant_; }
+  std::optional<std::string> pressed() const { return press_to_ < 1.0f ? press_key_ : std::nullopt; }
+  const theme::TypeScale& type() const { return *type_; }
+  const theme::Theme& theme() const { return theme_; }
+  time::Zone zone() const { return zone_; }
   void set_link(client::Link link) { link_ = link; }
   // The assistant tile's state, owned by the app. Null hides the eyes (the tile stays cream).
   void set_assistant(client::AssistantController* assistant) { assistant_ = assistant; }
@@ -114,6 +121,24 @@ class PanelView {
   bool animating(std::int64_t now);
   // The assistant tile on the shown page, in panel px.
   std::optional<Rect> assistant_box() const;
+
+  // How long the eyes took to draw into their buffer since the last call: frames, total and slowest
+  // frame in microseconds. For the log of the board; the host tools ignore it.
+  struct EyeStats {
+    std::uint32_t frames = 0;
+    std::uint64_t micros = 0;
+    std::uint32_t max_micros = 0;
+  };
+  // The rig or the tile changed: draw the eyes again the next time.
+  void mark_eyes_dirty() { eyes_dirty_ = true; }
+  // The eyes moved to this tick: the panel area (px) that has to be drawn again, which is where they
+  // were plus where they are now. Nothing when there is no tile or no eye to show.
+  std::optional<Rect> eyes_area(std::int64_t now);
+  EyeStats take_eye_stats() {
+    EyeStats out = eye_stats_;
+    eye_stats_ = {};
+    return out;
+  }
 
   // Touch, in panel px.
   std::vector<Intent> down(float x, float y, std::int64_t now);
@@ -216,6 +241,13 @@ class PanelView {
   bool skip_click_ = false;
   // the eyes, drawn into a buffer the size of the tile
   raster::Surface eyes_;
+  EyeStats eye_stats_;
+  // The eyes are drawn into `eyes_` once per change of the rig. LVGL asks for the tile once per slice of
+  // the screen it renders (8 times on the board), and the picture is the same each time.
+  bool eyes_dirty_ = true;
+  raster::IntRect eyes_area_;  // where the eyes in `eyes_` sit in the tile, px
+  int eyes_tile_w_ = 0, eyes_tile_h_ = 0;
+  raster::IntRect eyes_last_;  // where the eyes were at the last eyes_area(), in tile px
   lv_image_dsc_t eyes_image_{};
 };
 

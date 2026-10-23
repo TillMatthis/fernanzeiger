@@ -1,6 +1,7 @@
 // Drawing of the panel: the FramePainter.kt and FeedPainter.kt half of PanelView. Offsets inside a
 // tile are Android's px relative to the tile box; screen positions come from the profile.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
@@ -79,6 +80,7 @@ void PanelView::draw_rail(Painter& p) {
   float item = static_cast<float>(pr.rail.item);
   const float icon = 28.0f;
   for (const panel::RailSlot& slot : panel::rail(*t, pr)) {
+    if (!p.visible(slot.box, 8.0f)) continue;
     bool active = slot.overview ? picture_.overview : !picture_.overview && slot.page == picture_.page_id;
     Color fg = active ? theme_.day.text : theme_.day.muted;
     if (active) {
@@ -137,6 +139,7 @@ void PanelView::draw_page(Painter& p, const model::PageSpec& page, const Picture
     std::string key = model::widget_key(page.id, w.id);
     float alpha = pressed && key == *pressed ? press_alpha : 1.0f;
     Rect box = tile_box(w);
+    if (!p.visible(box, 16.0f)) continue;  // not in the slice LVGL is drawing now
     const std::string& k = w.kind;
     if (k == "light" || k == "switch") {
       auto face = shot.faces.find(key);
@@ -183,6 +186,7 @@ void PanelView::draw_overview(Painter& p, const Picture& shot, std::int64_t now,
          style(Face::Regular, type_->body, Align::Right, 0, theme_.day.muted, 1));
   float radius = static_cast<float>(theme_.shape.radius), radius_sm = static_cast<float>(theme_.shape.radius_sm);
   for (const panel::OverviewCard& card : panel::overview_cards(t.pages, pr)) {
+    if (!p.visible(card.outer, 8.0f)) continue;
     std::string key = "overview/" + card.page->id;
     float pressed = press_key_ && *press_key_ == key ? press_alpha(now) : 1.0f;
     p.push_alpha(pressed * (card.page->hidden ? 0.55f : 1.0f));
@@ -893,24 +897,71 @@ void PanelView::draw_week(Painter& p, const model::PageSpec& page, const model::
 
 // ---- the assistant ----
 
-void PanelView::draw_eyes(Painter& p, const Rect& box, std::int64_t now) {
-  int w = static_cast<int>(std::lround(box.width() * p.scale()));
-  int h = static_cast<int>(std::lround(box.height() * p.scale()));
-  if (w <= 0 || h <= 0) return;
-  if (eyes_.width != w || eyes_.height != h) eyes_ = raster::Surface(w, h);
-  eyes_.fill(0xFF000000u | theme_.day.bg);
+// The tile's size in px for the rasterizer.
+static void tile_size(const Rect& box, float scale, int& w, int& h) {
+  w = static_cast<int>(std::lround(box.width() * scale));
+  h = static_cast<int>(std::lround(box.height() * scale));
+}
+
+std::optional<Rect> PanelView::eyes_area(std::int64_t now) {
+  std::optional<Rect> box = assistant_box();
+  if (!box || assistant_ == nullptr) return std::nullopt;
+  int w, h;
+  tile_size(*box, 1.0f, w, h);
+  if (w <= 0 || h <= 0) return std::nullopt;
   const motion::RigRuntime& rig = assistant_->rig();
-  raster::draw_assistant(eyes_, rig, static_cast<float>(w), static_cast<float>(h),
-                         raster::tile_scale(rig.doc(), w, h, 1.0f), now);
+  raster::IntRect now_area = raster::eyes_bounds(rig, static_cast<float>(w), static_cast<float>(h),
+                                                 raster::tile_scale(rig.doc(), w, h, 1.0f), now);
+  raster::IntRect both = eyes_last_.united(now_area);
+  eyes_last_ = now_area;
+  eyes_dirty_ = true;
+  if (both.empty()) return std::nullopt;
+  return Rect{box->left + static_cast<float>(both.left), box->top + static_cast<float>(both.top),
+              box->left + static_cast<float>(both.right), box->top + static_cast<float>(both.bottom)};
+}
+
+void PanelView::draw_eyes(Painter& p, const Rect& box, std::int64_t now) {
+  int w, h;
+  tile_size(box, p.scale(), w, h);
+  if (w <= 0 || h <= 0) return;
+  const motion::RigRuntime& rig = assistant_->rig();
+  raster::TileScale tile = raster::tile_scale(rig.doc(), w, h, 1.0f);
+  // The tile's background is LVGL's (a rounded rectangle); the eyes are a transparent picture of
+  // their own rectangle laid over it.
+  Color background = motion::hex_to_argb(rig.background()) & 0x00FFFFFFu;
+  p.round(box, 16.0f * tile.tile_px / p.scale(), background, 1);
+  // `eyes_` holds only the eyes' rectangle, so the tile's size is remembered on the side.
+  if (eyes_tile_w_ != w || eyes_tile_h_ != h) eyes_dirty_ = true;
+  if (eyes_dirty_) {
+    auto started = std::chrono::steady_clock::now();
+    eyes_area_ = raster::eyes_bounds(rig, static_cast<float>(w), static_cast<float>(h), tile, now);
+    eyes_.transparent = true;
+    eyes_.width = eyes_area_.width();
+    eyes_.height = eyes_area_.height();
+    eyes_.pixels.assign(static_cast<std::size_t>(std::max(eyes_.width, 0)) * static_cast<std::size_t>(std::max(eyes_.height, 0)), 0u);
+    if (!eyes_area_.empty()) {
+      raster::draw_eyes_only(eyes_, eyes_area_, rig, static_cast<float>(w), static_cast<float>(h), tile, now);
+    }
+    eyes_tile_w_ = w;
+    eyes_tile_h_ = h;
+    eyes_dirty_ = false;
+    auto micros = static_cast<std::uint32_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
+    ++eye_stats_.frames;
+    eye_stats_.micros += micros;
+    eye_stats_.max_micros = std::max(eye_stats_.max_micros, micros);
+  }
+  if (eyes_area_.empty()) return;
   lv_image_cache_drop(&eyes_image_);
   eyes_image_.header.magic = LV_IMAGE_HEADER_MAGIC;
   eyes_image_.header.cf = LV_COLOR_FORMAT_ARGB8888;
-  eyes_image_.header.w = static_cast<std::uint16_t>(w);
-  eyes_image_.header.h = static_cast<std::uint16_t>(h);
-  eyes_image_.header.stride = static_cast<std::uint16_t>(w * 4);
+  eyes_image_.header.w = static_cast<std::uint16_t>(eyes_.width);
+  eyes_image_.header.h = static_cast<std::uint16_t>(eyes_.height);
+  eyes_image_.header.stride = static_cast<std::uint16_t>(eyes_.width * 4);
   eyes_image_.data = reinterpret_cast<const std::uint8_t*>(eyes_.pixels.data());
   eyes_image_.data_size = static_cast<std::uint32_t>(eyes_.pixels.size() * 4);
-  p.image(&eyes_image_, box.left, box.top, 1);
+  p.image(&eyes_image_, box.left + static_cast<float>(eyes_area_.left) / p.scale(),
+          box.top + static_cast<float>(eyes_area_.top) / p.scale(), 1);
 }
 
 void PanelView::draw_assistant(Painter& p, const model::WidgetSpec& w, const Rect& box, std::int64_t now,

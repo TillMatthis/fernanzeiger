@@ -98,15 +98,30 @@ jobs:
   esp32-firmware:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
+    env:
+      # A clean build compiles all of ESP-IDF and LVGL (about 10 minutes); ccache keeps the objects.
+      IDF_CCACHE_ENABLE: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 800M
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: esp32-ccache-${{ hashFiles('clients/esp32/dependencies.lock', 'clients/esp32/sdkconfig.defaults') }}-${{ github.sha }}
+          restore-keys: |
+            esp32-ccache-${{ hashFiles('clients/esp32/dependencies.lock', 'clients/esp32/sdkconfig.defaults') }}-
+            esp32-ccache-
       - name: build
         working-directory: clients/esp32
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          command -v ccache >/dev/null || (apt-get update && apt-get install -y --no-install-recommends ccache)
           . "$IDF_PATH/export.sh"
           idf.py set-target esp32p4
           idf.py build
+          ccache --show-stats || true
           idf.py merge-bin -o "$PWD/build/fernanzeiger-esp32-p4_wifi6_7in.bin"
       - uses: actions/upload-artifact@v4
         with:

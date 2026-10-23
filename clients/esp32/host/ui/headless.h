@@ -33,7 +33,12 @@ class Headless {
     lv_display_set_color_format(display_, LV_COLOR_FORMAT_XRGB8888);
     lv_display_set_buffers(display_, buffer_.data(), nullptr, static_cast<std::uint32_t>(buffer_.size() * 4),
                            LV_DISPLAY_RENDER_MODE_DIRECT);
-    lv_display_set_flush_cb(display_, [](lv_display_t* d, const lv_area_t*, std::uint8_t*) { lv_display_flush_ready(d); });
+    lv_display_set_user_data(display_, this);
+    lv_display_set_flush_cb(display_, [](lv_display_t* d, const lv_area_t* area, std::uint8_t*) {
+      auto* self = static_cast<Headless*>(lv_display_get_user_data(d));
+      self->flushed_.push_back(*area);
+      lv_display_flush_ready(d);
+    });
     lv_display_set_default(display_);
   }
   ~Headless() { lv_display_delete(display_); }
@@ -44,6 +49,14 @@ class Headless {
   void render() {
     lv_obj_invalidate(screen());
     lv_refr_now(display_);
+  }
+  // Draw only what has been invalidated, over the pixels of the last frame, as the board does.
+  void refresh() { lv_refr_now(display_); }
+  // The areas drawn since the last call: what the board would have rendered and sent to the panel.
+  std::vector<lv_area_t> take_flushed() {
+    std::vector<lv_area_t> out;
+    out.swap(flushed_);
+    return out;
   }
   pngio::Image image() const {
     pngio::Image out;
@@ -63,6 +76,7 @@ class Headless {
   int width_, height_;
   std::vector<std::uint32_t> buffer_;
   lv_display_t* display_ = nullptr;
+  std::vector<lv_area_t> flushed_;
 };
 
 inline std::vector<std::uint8_t> read_file(const std::string& path) {

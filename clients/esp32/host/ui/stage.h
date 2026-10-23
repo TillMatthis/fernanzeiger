@@ -8,6 +8,7 @@
 
 #include "demo.h"
 #include "fz/motion_doc.h"
+#include "fz/lv/native.h"
 #include "fz/ui/app.h"
 #include "headless.h"
 
@@ -15,7 +16,9 @@ namespace host {
 
 class Stage {
  public:
-  Stage(const std::string& repo, const std::string& template_path, const std::string& frame_id, const std::string& profile_id)
+  // `native`: the panel built from LVGL objects (fz_lv) instead of drawn by the app (fz_ui).
+  Stage(const std::string& repo, const std::string& template_path, const std::string& frame_id, const std::string& profile_id,
+        bool native = false)
       : repo_(repo) {
     const fz::model::Profile* profile = fz::model::Profiles::builtin().find(profile_id);
     width_ = profile->width;
@@ -29,11 +32,16 @@ class Stage {
     app_ = std::make_unique<fz::ui::App>(*session_, *fonts_,
                                           fz::motion::load_motion(std::string(motion.begin(), motion.end())), demo::zone());
     app_->set_idle_motion(false);
+    if (native) {
+      native_ = std::make_unique<fz::lv::Native>(*fonts_);
+      app_->set_renderer(native_.get());
+    }
     app_->attach(display_->screen());
     settle(600);
   }
 
   fz::ui::App& app() { return *app_; }
+  fz::lv::Native* native() { return native_.get(); }
   fz::client::Session& session() { return *session_; }
   demo::Hub& hub() { return hub_; }
   std::int64_t now() const { return now_; }
@@ -71,6 +79,23 @@ class Stage {
   }
   fz::model::Rect rect(int col, int row, int w, int h) const { return app_->view().profile().rect(col, row, w, h); }
 
+  // One frame of 33 ms drawn on top of the last one: only the areas the app invalidated are drawn again.
+  void frame() {
+    app_->tick(now_, wall());
+    display_->refresh();
+    now_ += 33;
+  }
+  // Mark a rectangle of the screen (px, edges included) to be drawn again, and draw only that.
+  void redraw_area(int x1, int y1, int x2, int y2) {
+    lv_area_t a{x1, y1, x2, y2};
+    lv_obj_invalidate_area(app_->object(), &a);
+    display_->refresh();
+  }
+  // The areas drawn since the last call (see Headless::take_flushed).
+  std::vector<lv_area_t> take_flushed() { return display_->take_flushed(); }
+  // The pixels as they are, without drawing again.
+  pngio::Image image() const { return display_->image(); }
+
   pngio::Image shoot() {
     app_->tick(now_, wall());
     display_->render();
@@ -85,6 +110,7 @@ class Stage {
   std::unique_ptr<fz::ui::Fonts> fonts_;
   std::unique_ptr<fz::client::Session> session_;
   demo::Hub hub_;
+  std::unique_ptr<fz::lv::Native> native_;
   std::unique_ptr<fz::ui::App> app_;
   std::int64_t now_ = kStart;
 };

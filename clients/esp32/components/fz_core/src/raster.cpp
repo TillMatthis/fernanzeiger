@@ -188,6 +188,21 @@ void blend(Surface& surface, int x, int y, std::uint32_t color, float alpha) {
   if (x < 0 || y < 0 || x >= surface.width || y >= surface.height || alpha <= 0.0f) return;
   alpha = std::min(alpha, 1.0f);
   std::uint32_t& dst = surface.at(x, y);
+  if (surface.transparent) {
+    // Source-over on straight alpha: the eyes on their own, to be laid over a tile by the UI.
+    float ad = static_cast<float>(dst >> 24) / 255.0f;
+    float out_a = alpha + ad * (1.0f - alpha);
+    if (out_a <= 0.0f) return;
+    auto over = [&](int shift) {
+      float s = static_cast<float>((color >> shift) & 0xFFu);
+      float d = static_cast<float>((dst >> shift) & 0xFFu);
+      float c = (s * alpha + d * ad * (1.0f - alpha)) / out_a;
+      return static_cast<std::uint32_t>(std::lround(c)) & 0xFFu;
+    };
+    std::uint32_t a8 = static_cast<std::uint32_t>(std::lround(out_a * 255.0f)) & 0xFFu;
+    dst = (a8 << 24) | (over(16) << 16) | (over(8) << 8) | over(0);
+    return;
+  }
   auto mix = [&](int shift) {
     float s = static_cast<float>((color >> shift) & 0xFFu);
     float d = static_cast<float>((dst >> shift) & 0xFFu);
@@ -205,10 +220,18 @@ void fill_round_rect(Surface& surface, float left, float top, float right, float
   float cx = (left + right) / 2.0f, cy = (top + bottom) / 2.0f;
   float hx = (right - left) / 2.0f, hy = (bottom - top) / 2.0f;
   float r = std::min(radius, std::min(hx, hy));
+  // Where both q are negative the distance is at most -r, so the pixel is covered whole once r is at
+  // least half a pixel: write it without the square root and the blend.
+  const bool whole_inside = r >= 0.5f;
+  const std::uint32_t opaque = 0xFF000000u | (color & 0x00FFFFFFu);
   for (int y = y0; y < y1; ++y) {
     for (int x = x0; x < x1; ++x) {
       float qx = std::fabs(static_cast<float>(x) + 0.5f - cx) - (hx - r);
       float qy = std::fabs(static_cast<float>(y) + 0.5f - cy) - (hy - r);
+      if (whole_inside && qx < 0.0f && qy < 0.0f) {
+        surface.at(x, y) = opaque;
+        continue;
+      }
       float outside = std::sqrt(std::max(qx, 0.0f) * std::max(qx, 0.0f) + std::max(qy, 0.0f) * std::max(qy, 0.0f));
       float d = outside + std::min(std::max(qx, qy), 0.0f) - r;
       blend(surface, x, y, color, clampf(0.5f - d, 0.0f, 1.0f));
@@ -247,11 +270,15 @@ TileScale tile_scale(const fz::motion::AssistantMotion& doc, int width_px, int h
   return out;
 }
 
-void draw_eye(Surface& surface, const RigRuntime& rig, const EyePose& eye, float cx, float cy,
-              float eye_px, std::int64_t now) {
+namespace {
+
+// Draws one eye into `surface` (null: only measure) and returns the pixels it can touch, clipped to
+// clip_w x clip_h. The empty rectangle when there is nothing to draw.
+IntRect eye_impl(Surface* surface_ptr, int clip_w, int clip_h, const RigRuntime& rig, const EyePose& eye, float cx,
+                 float cy, float eye_px, std::int64_t now) {
   float w = eye.w.value() * eye_px;
   float h = eye.h.value() * eye_px;
-  if (w < 1.0f || h < 1.0f) return;
+  if (w < 1.0f || h < 1.0f) return {};
   const std::string& shape = eye.swap.shape();
 
   // local -> device: translate, rotate, scale (the scale applies first)
@@ -327,7 +354,7 @@ void draw_eye(Surface& surface, const RigRuntime& rig, const EyePose& eye, float
       }
     }
   }
-  if (parts.empty()) return;
+  if (parts.empty()) return {};
 
   // device bounding box of the grown local bounds
   float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
@@ -350,44 +377,110 @@ void draw_eye(Surface& surface, const RigRuntime& rig, const EyePose& eye, float
   }
   int x0 = std::max(static_cast<int>(std::floor(min_x)) - 1, 0);
   int y0 = std::max(static_cast<int>(std::floor(min_y)) - 1, 0);
-  int x1 = std::min(static_cast<int>(std::ceil(max_x)) + 1, surface.width);
-  int y1 = std::min(static_cast<int>(std::ceil(max_y)) + 1, surface.height);
+  int x1 = std::min(static_cast<int>(std::ceil(max_x)) + 1, clip_w);
+  int y1 = std::min(static_cast<int>(std::ceil(max_y)) + 1, clip_h);
+  if (x1 <= x0 || y1 <= y0) return {};
+  if (surface_ptr == nullptr) return {x0, y0, x1, y1};
+  Surface& surface = *surface_ptr;
 
-  for (int y = y0; y < y1; ++y) {
-    for (int x = x0; x < x1; ++x) {
-      // device -> local: undo translate, rotate, scale
-      float ux = static_cast<float>(x) + 0.5f - tx;
-      float uy = static_cast<float>(y) + 0.5f - ty;
-      float lx = (ux * cs + uy * sn) / sx;
-      float ly = (-ux * sn + uy * cs) / sy;
-      float covered = 0.0f;       // union of the parts
-      float ring_outer = 0.0f;    // coverage of the outer silhouette of a ring, for the hole
-      for (std::size_t k = 0; k < parts.size(); ++k) {
-        const Part& part = parts[k];
-        Hit hit = distance(part.path, lx, ly);
-        // pixels per local unit along the gradient: |S^-1 n|
-        float scale_back = std::sqrt((hit.nx / sx) * (hit.nx / sx) + (hit.ny / sy) * (hit.ny / sy));
-        float dev = scale_back > 1e-6f ? (hit.d - part.grow) / scale_back : (hit.d - part.grow);
-        float a = clampf(0.5f - dev, 0.0f, 1.0f);
-        if (part.hole) {
-          // ring = outer minus inner
-          float ring = ring_outer * (1.0f - a);
-          covered = 1.0f - (1.0f - covered) * (1.0f - ring);
-        } else if (k + 1 < parts.size() && parts[k + 1].hole) {
-          ring_outer = a;
-        } else {
-          covered = 1.0f - (1.0f - covered) * (1.0f - a);
+  // Coverage at a point of the device (px), and whether every part is at least `threshold` local
+  // units away from its edge there, so that a whole block around the point is covered the same.
+  const float min_scale = std::min(sx, sy);
+  auto eval = [&](float px, float py, float threshold, bool* decisive) {
+    // device -> local: undo translate, rotate, scale
+    float ux = px - tx;
+    float uy = py - ty;
+    float lx = (ux * cs + uy * sn) / sx;
+    float ly = (-ux * sn + uy * cs) / sy;
+    float covered = 0.0f;     // union of the parts
+    float ring_outer = 0.0f;  // coverage of the outer silhouette of a ring, for the hole
+    for (std::size_t k = 0; k < parts.size(); ++k) {
+      const Part& part = parts[k];
+      Hit hit = distance(part.path, lx, ly);
+      if (decisive != nullptr && std::fabs(hit.d - part.grow) < threshold) *decisive = false;
+      // pixels per local unit along the gradient: |S^-1 n|
+      float scale_back = std::sqrt((hit.nx / sx) * (hit.nx / sx) + (hit.ny / sy) * (hit.ny / sy));
+      float dev = scale_back > 1e-6f ? (hit.d - part.grow) / scale_back : (hit.d - part.grow);
+      float a = clampf(0.5f - dev, 0.0f, 1.0f);
+      if (part.hole) {
+        // ring = outer minus inner
+        float ring = ring_outer * (1.0f - a);
+        covered = 1.0f - (1.0f - covered) * (1.0f - ring);
+      } else if (k + 1 < parts.size() && parts[k + 1].hole) {
+        ring_outer = a;
+      } else {
+        covered = 1.0f - (1.0f - covered) * (1.0f - a);
+      }
+    }
+    return covered;
+  };
+  // A block of n x n pixels is decided by its middle when the middle is further from every edge than
+  // the block can reach: a pixel is at most (n/2 - 0.5) * sqrt(2) px from the middle, which is
+  // 1/min(sx, sy) local units per px at most, and a pixel needs half a pixel more to be covered
+  // whole or not at all.
+  auto block_threshold = [&](int n) {
+    float reach = (static_cast<float>(n) / 2.0f - 0.5f) * 1.4143f;
+    return (reach + 0.5f + 0.3f) / min_scale;
+  };
+  const float threshold8 = block_threshold(8), threshold4 = block_threshold(4);
+  auto paint_pixels = [&](int bx, int by, int bw, int bh) {
+    for (int y = by; y < by + bh; ++y) {
+      for (int x = bx; x < bx + bw; ++x) {
+        blend(surface, x, y, color, eval(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, 0.0f, nullptr));
+      }
+    }
+  };
+  auto paint_block = [&](int bx, int by, int bw, int bh, float coverage) {
+    if (coverage <= 0.0f) return;
+    for (int y = by; y < by + bh; ++y) {
+      for (int x = bx; x < bx + bw; ++x) blend(surface, x, y, color, coverage);
+    }
+  };
+  for (int by = y0; by < y1; by += 8) {
+    for (int bx = x0; bx < x1; bx += 8) {
+      int bw = std::min(8, x1 - bx), bh = std::min(8, y1 - by);
+      bool whole = bw == 8 && bh == 8;
+      bool decisive = true;
+      if (whole) {
+        float c = eval(static_cast<float>(bx) + 4.0f, static_cast<float>(by) + 4.0f, threshold8, &decisive);
+        if (decisive) {
+          paint_block(bx, by, bw, bh, c);
+          continue;
         }
       }
-      blend(surface, x, y, color, covered);
+      for (int sy4 = by; sy4 < by + bh; sy4 += 4) {
+        for (int sx4 = bx; sx4 < bx + bw; sx4 += 4) {
+          int w4 = std::min(4, bx + bw - sx4), h4 = std::min(4, by + bh - sy4);
+          if (w4 == 4 && h4 == 4) {
+            decisive = true;
+            float c = eval(static_cast<float>(sx4) + 2.0f, static_cast<float>(sy4) + 2.0f, threshold4, &decisive);
+            if (decisive) {
+              paint_block(sx4, sy4, w4, h4, c);
+              continue;
+            }
+          }
+          paint_pixels(sx4, sy4, w4, h4);
+        }
+      }
     }
   }
+  return {x0, y0, x1, y1};
 }
 
-void draw_assistant(Surface& surface, const RigRuntime& rig, float width, float height,
-                    const TileScale& scale, std::int64_t now) {
-  std::uint32_t background = fz::motion::hex_to_argb(rig.background());
-  fill_round_rect(surface, 0, 0, width, height, 16.0f * scale.tile_px, background);
+}  // namespace
+
+void draw_eye(Surface& surface, const RigRuntime& rig, const EyePose& eye, float cx, float cy,
+              float eye_px, std::int64_t now) {
+  eye_impl(&surface, surface.width, surface.height, rig, eye, cx, cy, eye_px, now);
+}
+
+namespace {
+
+struct Pair {
+  float left_cx, right_cx, cy, eye_px;
+};
+
+Pair pair_layout(const RigRuntime& rig, float width, float height, const TileScale& scale) {
   float inset = rig.doc().pair.bounds_inset * scale.tile_px;
   float inner_w = std::max(width - 2.0f * inset, 1.0f);
   float inner_h = std::max(height - 2.0f * inset, 1.0f);
@@ -397,8 +490,34 @@ void draw_assistant(Surface& surface, const RigRuntime& rig, float width, float 
   float left_w = rig.left.w.value() * scale.eye_px * pair;
   float right_w = rig.right.w.value() * scale.eye_px * pair;
   float gap = rig.spacing.value() * left_w;
-  draw_eye(surface, rig, rig.left, px - gap / 2.0f - left_w / 2.0f, py, scale.eye_px * pair, now);
-  draw_eye(surface, rig, rig.right, px + gap / 2.0f + right_w / 2.0f, py, scale.eye_px * pair, now);
+  return {px - gap / 2.0f - left_w / 2.0f, px + gap / 2.0f + right_w / 2.0f, py, scale.eye_px * pair};
+}
+
+}  // namespace
+
+IntRect eyes_bounds(const RigRuntime& rig, float width, float height, const TileScale& scale, std::int64_t now) {
+  Pair p = pair_layout(rig, width, height, scale);
+  int w = static_cast<int>(std::ceil(width)), h = static_cast<int>(std::ceil(height));
+  IntRect a = eye_impl(nullptr, w, h, rig, rig.left, p.left_cx, p.cy, p.eye_px, now);
+  IntRect b = eye_impl(nullptr, w, h, rig, rig.right, p.right_cx, p.cy, p.eye_px, now);
+  return a.united(b);
+}
+
+void draw_eyes_only(Surface& surface, const IntRect& area, const RigRuntime& rig, float width, float height,
+                    const TileScale& scale, std::int64_t now) {
+  Pair p = pair_layout(rig, width, height, scale);
+  float ox = static_cast<float>(area.left), oy = static_cast<float>(area.top);
+  eye_impl(&surface, surface.width, surface.height, rig, rig.left, p.left_cx - ox, p.cy - oy, p.eye_px, now);
+  eye_impl(&surface, surface.width, surface.height, rig, rig.right, p.right_cx - ox, p.cy - oy, p.eye_px, now);
+}
+
+void draw_assistant(Surface& surface, const RigRuntime& rig, float width, float height,
+                    const TileScale& scale, std::int64_t now) {
+  std::uint32_t background = fz::motion::hex_to_argb(rig.background());
+  fill_round_rect(surface, 0, 0, width, height, 16.0f * scale.tile_px, background);
+  Pair p = pair_layout(rig, width, height, scale);
+  draw_eye(surface, rig, rig.left, p.left_cx, p.cy, p.eye_px, now);
+  draw_eye(surface, rig, rig.right, p.right_cx, p.cy, p.eye_px, now);
 }
 
 }  // namespace fz::raster

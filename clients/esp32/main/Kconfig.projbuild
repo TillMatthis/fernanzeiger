@@ -4,17 +4,38 @@ menu "Fernanzeiger"
         bool "Touch: swap x and y"
         default y
         help
-            The panel runs in portrait at 270 degrees: swap x and y, then mirror y (esp_lcd_touch
-            mirrors in panel coordinates first and swaps after). At 90 degrees it is swap and
-            mirror x. If a finger lands in the wrong place, these three options are what to
-            change; the log prints each point as "touch x y".
+            The panel runs in portrait at 270 degrees. Measured on the board: swap x and y, then
+            mirror x (a tap on the bottom rail arrived at the top with mirror y). If a finger lands
+            in the wrong place, these three options are what to change; the log prints each point
+            as "touch x y".
 
     config FZ_TOUCH_MIRROR_X
         bool "Touch: mirror x"
-        default n
+        default y
 
     config FZ_TOUCH_MIRROR_Y
         bool "Touch: mirror y"
+        default n
+
+    choice FZ_RENDERER
+        prompt "Renderer"
+        default FZ_RENDERER_NATIVE
+        help
+            How the panel is drawn (docs/esp32-rendering.md).
+
+        config FZ_RENDERER_NATIVE
+            bool "Native: LVGL objects per tile (fz_lv)"
+        config FZ_RENDERER_CANVAS
+            bool "Canvas: one object that draws everything (fz_ui), as before"
+    endchoice
+
+    config FZ_BENCH
+        bool "Bench: tap through every page after boot and print a summary"
         default y
+        help
+            On while the renderer is being built (docs/esp32-rendering.md): about 4 s after boot
+            the panel taps every rail item three times and the light on the home page, then logs
+            one summary (tap to shown, render times, eye frames, internal RAM) against the
+            budgets. After that the panel behaves as usual.
 
 endmenu

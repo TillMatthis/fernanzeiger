@@ -16,10 +16,29 @@
 
 namespace fz::raster {
 
-// 0xAARRGGBB, straight alpha, rows top to bottom.
+// A rectangle of whole pixels, left and top included, right and bottom not.
+struct IntRect {
+  int left = 0, top = 0, right = 0, bottom = 0;
+  bool empty() const { return right <= left || bottom <= top; }
+  int width() const { return right - left; }
+  int height() const { return bottom - top; }
+  bool operator==(const IntRect& o) const {
+    return left == o.left && top == o.top && right == o.right && bottom == o.bottom;
+  }
+  IntRect united(const IntRect& o) const {
+    if (empty()) return o;
+    if (o.empty()) return *this;
+    return {left < o.left ? left : o.left, top < o.top ? top : o.top, right > o.right ? right : o.right,
+            bottom > o.bottom ? bottom : o.bottom};
+  }
+};
+
+// 0xAARRGGBB, straight alpha, rows top to bottom. An opaque surface (the default) is treated as
+// opaque by blend(); a transparent one keeps its alpha, to be laid over something else.
 struct Surface {
   int width = 0;
   int height = 0;
+  bool transparent = false;
   std::vector<std::uint32_t> pixels;
 
   Surface() = default;
@@ -56,6 +75,16 @@ TileScale tile_scale(const fz::motion::AssistantMotion& doc, int width_px, int h
 // One eye at (cx, cy), `eye_px` pixels per dp. Draws nothing when it is under a pixel.
 void draw_eye(Surface& surface, const fz::motion::RigRuntime& rig, const fz::motion::EyePose& eye,
               float cx, float cy, float eye_px, std::int64_t now);
+
+// The pixels of the tile (px, from its top left) that the two eyes can touch now, clipped to the tile.
+// Empty when no eye is visible.
+IntRect eyes_bounds(const fz::motion::RigRuntime& rig, float width, float height, const TileScale& scale,
+                    std::int64_t now);
+
+// The eyes alone, over transparent pixels, into a transparent `surface` that holds the tile's `area`
+// (from eyes_bounds) and has been cleared to 0. The UI lays it over the tile's background.
+void draw_eyes_only(Surface& surface, const IntRect& area, const fz::motion::RigRuntime& rig, float width,
+                    float height, const TileScale& scale, std::int64_t now);
 
 // The tile: background, then both eyes at the pair position. The clock and the z glyphs are text
 // and belong to the UI layer.

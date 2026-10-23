@@ -22,6 +22,7 @@
 #include "fz/ui/fonts.h"
 #include "fz/ui/painter.h"
 #include "fz/ui/panel_view.h"
+#include "fz/ui/renderer.h"
 #include "fz/ui/lvgl_private.h"
 
 namespace fz::ui {
@@ -34,7 +35,10 @@ class App {
   App(const App&) = delete;
   App& operator=(const App&) = delete;
 
-  // Put the panel on `parent` (a screen): one object that draws everything and takes the touches.
+  // Draw with `renderer` instead of one object that paints everything. Before attach(); not owned.
+  void set_renderer(Renderer* renderer) { renderer_ = renderer; }
+  // Put the panel on `parent` (a screen): one object that draws everything and takes the touches,
+  // or, with a renderer, the renderer's objects and a touch layer on top of them.
   void attach(lv_obj_t* parent);
   lv_obj_t* object() { return object_; }
 
@@ -75,6 +79,7 @@ class App {
   client::SliderThrottle light_throttle_;
   client::SliderThrottle heat_throttle_;
   std::function<void()> on_settings_;
+  Renderer* renderer_ = nullptr;
   lv_obj_t* object_ = nullptr;
   std::int64_t now_ = 0;
   std::int64_t wall_ = 0;
