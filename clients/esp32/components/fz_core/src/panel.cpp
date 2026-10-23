@@ -138,11 +138,15 @@ float overview_card_top(const model::Profile& profile) {
 std::vector<OverviewCard> overview_cards(const std::vector<model::PageSpec>& pages, const model::Profile& profile) {
   std::vector<OverviewCard> out;
   if (pages.empty()) return out;
-  int cols = std::min(4, static_cast<int>(pages.size()));
+  // Four cards across, as on Android; a grid of fewer columns (portrait) has one card per column.
+  int cols = std::min(std::min(4, profile.grid.cols), static_cast<int>(pages.size()));
   int rows = (static_cast<int>(pages.size()) + cols - 1) / cols;
   float gap = static_cast<float>(profile.grid.gutter);
   float width = (static_cast<float>(profile.span(profile.grid.cols)) - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
-  float natural = kCardPad + kPreviewH + kLabelBlock;
+  // A page taller than it is wide gets a preview of its own shape instead of a thin strip.
+  float page_w = static_cast<float>(profile.span(profile.grid.cols)), page_h = static_cast<float>(profile.span(profile.grid.rows));
+  float preview_h = page_h > page_w ? (width - 2.0f * kCardPad) * page_h / page_w : kPreviewH;
+  float natural = kCardPad + preview_h + kLabelBlock;
   float card_top = overview_card_top(profile);
   // As on Android, which takes the top margin off twice (once in card_top, once here).
   float available = profile.content().bottom - static_cast<float>(profile.margin.y) - card_top - static_cast<float>(profile.margin.y);
@@ -211,10 +215,29 @@ model::Rect climate_band(const model::Rect& box) {
   return {box.left, std::max(box.bottom - 64.0f, box.top), box.right, box.bottom};
 }
 
+bool week_stacked(const model::Rect& box) { return box.width() < 700.0f; }
+
+// A stacked week (a narrow widget, portrait) puts the filter pills in a row of their own under the
+// title; the day headers and the grid move down by the difference.
+namespace {
+constexpr float kStackedShift = 36.0f;
+float week_shift(const model::Rect& box) { return week_stacked(box) ? kStackedShift : 0.0f; }
+}  // namespace
+
 std::vector<model::Rect> week_pills(const model::Rect& box, int count) {
   std::vector<model::Rect> out;
   if (count <= 0) return out;
-  const float height = 48.0f, gap = 4.0f, width = 156.0f;
+  const float height = 48.0f, gap = 4.0f;
+  if (week_stacked(box)) {
+    float width = std::min(156.0f, (box.width() - 32.0f - gap * static_cast<float>(count - 1)) / static_cast<float>(count));
+    float top = box.top + 64.0f;
+    for (int i = 0; i < count; ++i) {
+      float left = box.left + 16.0f + static_cast<float>(i) * (width + gap);
+      out.push_back({left, top, left + width, top + height});
+    }
+    return out;
+  }
+  const float width = 156.0f;
   float top = box.top + 12.0f, right = box.right - 16.0f;
   for (int i = 0; i < count; ++i) {
     float end = right - static_cast<float>(count - 1 - i) * (width + gap);
@@ -224,17 +247,18 @@ std::vector<model::Rect> week_pills(const model::Rect& box, int count) {
 }
 
 model::Rect week_grid(const model::Rect& box) {
-  return {box.left + 16.0f + 48.0f, box.top + 128.0f, box.right - 16.0f, box.bottom - 16.0f};
+  return {box.left + 16.0f + 48.0f, box.top + 128.0f + week_shift(box), box.right - 16.0f, box.bottom - 16.0f};
 }
 
 std::vector<model::Rect> week_day_boxes(const model::Rect& box) {
   model::Rect grid = week_grid(box);
   const float gap = 8.0f;
   float col = (grid.width() - gap * 6.0f) / 7.0f;
+  float top = box.top + 88.0f + week_shift(box);
   std::vector<model::Rect> out;
   for (int i = 0; i < 7; ++i) {
     float left = grid.left + static_cast<float>(i) * (col + gap);
-    out.push_back({left, box.top + 88.0f, left + col, box.top + 120.0f});
+    out.push_back({left, top, left + col, top + 32.0f});
   }
   return out;
 }

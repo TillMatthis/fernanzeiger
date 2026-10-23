@@ -6,7 +6,13 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ## [Unreleased]
 
+### Fixed
+
+- The ESP32 renderer on the portrait profile `wall-600x1024`. The overview has three cards across, one per grid column, with a preview as tall as the page; a hidden page's chip is left out of cards too narrow for it (the dashed preview marks it). The week calendar puts its filter pills in a row under the title instead of running them off the left edge, and the day headers and the grid move down to follow. The calendar dot in a narrow pill no longer touches its label. Landscape profiles draw as before.
+
 ### Added
+
+- `protocol/templates/wand-7zoll-hochkant.json`: the template for the 7 inch panel in portrait (`wall-600x1024`, frame `wand-7zoll-hochkant`). For now it has the pages and entity ids of the portrait demo (Home, Licht, Klima & Termine, Familienkalender, a hidden Diagnose page); the real content comes per frame later. `fz_shots` draws it.
 
 - A rail at the top or bottom of the screen, and the portrait profile `wall-600x1024` for the 7 inch panel. `rail.position` in a profile is now `left`, `top`, `bottom`, or `none`; a left rail counts in the width, a top or bottom rail in the height, and the hub, `fz_core` and the schema check the sums that way. `wall-600x1024` is 3×5 cells of 168 px with an 88 px rail along the bottom, and the hub picks it for a frame whose `hello.screen` is 600×1024. The ESP32 renderer lays the rail items out left to right on a top or bottom rail, keeps the overview and the sheets in the area above or below it, and `fz_shots` draws a portrait demo (`clients/esp32/host/ui/demo-hochkant.json`). Existing profiles, templates and the Android frame are unchanged.
 

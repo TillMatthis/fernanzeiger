@@ -437,6 +437,17 @@ TEST_CASE("rail and overview: a bottom rail runs left to right") {
   panel::Sheets sheets = panel::sheets(p);
   CHECK(sheets.overlay.bottom <= rail_top);
   CHECK((sheets.overlay.top + sheets.overlay.bottom) / 2.0f == doctest::Approx(rail_top / 2.0f));
+  // three cards across, one per grid column, each as tall as its page is (a portrait preview)
+  auto cards = panel::overview_cards(t.pages, p);
+  REQUIRE(cards.size() >= 4);
+  CHECK(cards[0].outer.left == static_cast<float>(p.cell_x(0)));
+  CHECK(cards[0].outer.width() == static_cast<float>(p.grid.cell));
+  CHECK(cards[1].outer.left == static_cast<float>(p.cell_x(1)));
+  CHECK(cards[2].outer.left == static_cast<float>(p.cell_x(2)));
+  CHECK(cards[2].outer.right == static_cast<float>(p.cell_x(0) + p.span(3)));
+  CHECK(cards[3].outer.left == cards[0].outer.left);  // the fourth page starts the second row
+  CHECK(cards[3].outer.top > cards[0].outer.bottom);
+  CHECK(cards[0].preview.height() > cards[0].preview.width());
   // on a top rail the content moves down instead
   model::Profile top = p;
   top.rail.position = model::RailPosition::Top;

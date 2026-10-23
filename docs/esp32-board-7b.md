@@ -135,6 +135,6 @@ Now, with the board (you):
 
 Without the board (me):
 
-1. The portrait template for the wall (`protocol/templates/`), and portrait layouts for the widgets that are tight at 3 columns (the week view's filter row, the overview's four columns).
+1. Done: the portrait template for the wall (`protocol/templates/wand-7zoll-hochkant.json`, the demo's pages and real entity ids until each frame gets its own content), and the portrait layouts of the week view's filter row and the overview (three columns).
 2. Pick the speaker and the USB-C FPC extension, then model the case and the plate from the STEP model: one parametric model, a test print of the plate and of a shell corner for fit, then the full shell.
 3. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.

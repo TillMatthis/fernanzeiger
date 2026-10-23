@@ -199,8 +199,12 @@ void PanelView::draw_overview(Painter& p, const Picture& shot, std::int64_t now,
     if (card.page->hidden) p.dashed_round(card.preview, radius_sm, 2, 8, 6, theme_.day.muted, 1);
     float name_top = card.preview.bottom + 8.0f;
     TextStyle name = style(Face::Semi, type_->overview_name, Align::Left, 0, theme_.day.text, 1);
-    p.text(p.fit(card.page->title, card.outer.width() * 0.62f, name), card.outer.left + 12.0f, name_top + 18.0f, name);
-    if (card.page->hidden) draw_chip(p, upper_de(labels::kHidden), card.outer.right - 12.0f, name_top, 1);
+    // A hidden page's chip sits at the right of its name. A narrow card has no room for both: the
+    // name gets the width, and the dashed preview and the faded card say "hidden".
+    bool chip = card.page->hidden && card.outer.width() >= 200.0f;
+    float name_max = card.page->hidden && !chip ? card.outer.width() - 24.0f : card.outer.width() * 0.62f;
+    p.text(p.fit(card.page->title, name_max, name), card.outer.left + 12.0f, name_top + 18.0f, name);
+    if (chip) draw_chip(p, upper_de(labels::kHidden), card.outer.right - 12.0f, name_top, 1);
     p.pop_alpha();
   }
 }
@@ -604,14 +608,16 @@ void PanelView::draw_feed_pill(Painter& p, const Rect& box, const std::string& l
   p.round(box, box.height() / 2.0f, active ? c.accent : c.surface2, 1);
   Color fg = active ? c.ink : c.text;
   float x = box.left + box.width() / 2.0f;
+  if (dot) x += 8.0f;
+  TextStyle st = style(Face::Bold, overlay ? type_->button_overlay : type_->button, Align::Center, type_->track_button, fg, 1);
+  std::string text = p.fit(upper_de(label), box.width() - (dot ? 36.0f : 16.0f), st);
   if (dot) {
-    float cx = box.left + 22.0f, cy = box.top + box.height() / 2.0f;
+    // The dot sits 22 px in, or 14 px before the text when a narrow pill leaves the text closer.
+    float cx = std::min(box.left + 22.0f, x - p.measure(text, st) / 2.0f - 14.0f), cy = box.top + box.height() / 2.0f;
     p.circle(cx, cy, 6.0f, theme_.calendar_color(*dot), 1);
     if (active && !dot->empty()) p.ring(cx, cy, 6.0f, 2.0f, c.ink, 1);
-    x += 8.0f;
   }
-  TextStyle st = style(Face::Bold, overlay ? type_->button_overlay : type_->button, Align::Center, type_->track_button, fg, 1);
-  p.text(p.fit(upper_de(label), box.width() - (dot ? 36.0f : 16.0f), st), x, box.top + box.height() / 2.0f + 6.0f, st);
+  p.text(text, x, box.top + box.height() / 2.0f + 6.0f, st);
 }
 
 void PanelView::draw_chip(Painter& p, const std::string& label, float right, float top, float alpha) {
@@ -827,7 +833,8 @@ void PanelView::draw_week(Painter& p, const model::PageSpec& page, const model::
   std::string selected = filter != feed.week_filters.end() ? filter->second : calendar::default_filter(page);
   auto pills = panel::week_pills(box, static_cast<int>(chips.size()));
   // A narrower grid than Android's has less room before the filter pills.
-  float title_max = std::min(box.width() * 0.4f, pills.front().left - box.left - 20.0f - 16.0f);
+  float title_max = panel::week_stacked(box) ? box.width() - 40.0f
+                                              : std::min(box.width() * 0.4f, pills.front().left - box.left - 20.0f - 16.0f);
   TextStyle title = style(Face::Display, 32, Align::Left, 0, theme_.day.text, alpha);
   p.text(p.fit(calendar::title(page, selected, own), title_max, title), box.left + 20.0f, box.top + 48.0f, title);
   for (std::size_t i = 0; i < pills.size(); ++i) {

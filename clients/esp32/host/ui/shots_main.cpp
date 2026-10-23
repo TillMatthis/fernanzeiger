@@ -76,6 +76,11 @@ void real_seven_inch(const std::string& repo, const std::string& dir) {
   save(s, dir, "7in-wand-7zoll");
 }
 
+void real_seven_inch_portrait(const std::string& repo, const std::string& dir) {
+  host::Stage s(repo, repo + "/protocol/templates/wand-7zoll-hochkant.json", "wand-7zoll-hochkant", "wall-600x1024");
+  save(s, dir, "7in-wand-7zoll-hochkant");
+}
+
 void seven_inch_portrait(const std::string& repo, const std::string& dir) {
   host::Stage s(repo, repo + "/clients/esp32/host/ui/demo-hochkant.json", "wand-hochkant-demo", "wall-600x1024");
   save(s, dir, "7in-hoch-01-home");
@@ -119,7 +124,8 @@ int main(int argc, char** argv) {
   std::string repo = FZ_REPO_ROOT, dir = argv[1];
   seven_inch(repo, dir);
   real_seven_inch(repo, dir);
+  real_seven_inch_portrait(repo, dir);
   seven_inch_portrait(repo, dir);
   android_panel(repo, dir);
-  return written == 21 ? 0 : 1;
+  return written == 22 ? 0 : 1;
 }

@@ -215,6 +215,22 @@ TEST_CASE("tiles: pills, the climate band and the week calendar") {
   CHECK(days.front().left == panel::week_grid(week).left);
   CHECK(days.back().right == doctest::Approx(panel::week_grid(week).right));
   CHECK(days[0].top == 24.0f + 88.0f);
+  CHECK_FALSE(panel::week_stacked(week));
+  // a narrow week (portrait) puts the pills in a row under the title, all inside the box
+  model::Rect narrow{32.0f, 16.0f, 568.0f, 920.0f};
+  CHECK(panel::week_stacked(narrow));
+  auto row = panel::week_pills(narrow, 4);
+  REQUIRE(row.size() == 4);
+  CHECK(row.front().left == 48.0f);
+  CHECK(row.back().right <= narrow.right - 16.0f);
+  for (std::size_t i = 1; i < row.size(); ++i) {
+    CHECK(row[i].left >= row[i - 1].right);
+    CHECK(row[i].top == row[0].top);
+  }
+  CHECK(row[0].top > narrow.top + 48.0f);  // below the title
+  auto narrow_days = panel::week_day_boxes(narrow);
+  CHECK(narrow_days[0].top >= row[0].bottom);
+  CHECK(panel::week_grid(narrow).top >= narrow_days[0].bottom);
 }
 
 TEST_CASE("motion: the panel ease is cubic-bezier(0.2, 0, 0, 1)") {

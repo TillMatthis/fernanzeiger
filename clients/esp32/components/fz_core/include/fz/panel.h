@@ -101,6 +101,8 @@ bool contains(const model::Rect& box, float x, float y);
 
 // ---- the week calendar ----
 
+// A week widget narrower than 700 px (portrait) is stacked: title, then a row of pills, then the days.
+bool week_stacked(const model::Rect& box);
 std::vector<model::Rect> week_pills(const model::Rect& box, int count);
 model::Rect week_grid(const model::Rect& box);
 std::vector<model::Rect> week_day_boxes(const model::Rect& box);
