@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "fz/boards.h"
 #include "fz/controls.h"
 #include "fz/model.h"
 #include "fz/proto.h"
@@ -118,11 +119,26 @@ class Session {
 
   TileBoard& tiles() { return tiles_; }
   const TileBoard& tiles() const { return tiles_; }
+  SceneBoard& scenes() { return scenes_; }
+  const SceneBoard& scenes() const { return scenes_; }
+  CoverBoard& covers() { return covers_; }
+  const CoverBoard& covers() const { return covers_; }
+  ClimateBoard& climate() { return climate_; }
+  const ClimateBoard& climate() const { return climate_; }
+  // The last forecast and calendar the hub sent. Each message replaces the one before.
+  const proto::Forecast& forecast() const { return forecast_; }
+  const proto::Calendar& calendar() const { return calendar_; }
 
   // Light and switch gestures. They update the local state, then send the command. With no open
   // socket they revert at once and return false.
   bool toggle(const model::WidgetSpec& widget);
   bool commit_brightness(const std::string& entity_id, int brightness);
+  // A scene lights up for a moment and runs. Reverts when it cannot be sent.
+  bool activate_scene(const std::string& entity_id, std::int64_t now_ms);
+  // One command per entity; a cover has no optimistic state, so nothing needs undoing.
+  bool cover_command(CoverOp op, const std::vector<std::string>& entity_ids);
+  bool set_climate_target(const std::string& entity_id, int tenths);
+  bool set_climate_mode(const std::string& entity_id, const std::string& mode);
   // Any other command. False when it cannot be sent; the caller reverts what it changed.
   bool send_command(const proto::Command& command);
   bool send_tap(const std::string& widget_id);
@@ -161,6 +177,11 @@ class Session {
   const model::Profile* profile_;
   proto::NightMode night_mode_ = proto::NightMode::Auto;
   TileBoard tiles_;
+  SceneBoard scenes_;
+  CoverBoard covers_;
+  ClimateBoard climate_;
+  proto::Forecast forecast_;
+  proto::Calendar calendar_;
   std::vector<Action> actions_;
   std::vector<Event> events_;
 };

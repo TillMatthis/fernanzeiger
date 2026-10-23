@@ -17,9 +17,10 @@ The first board is the ESP32-P4-WIFI6 7 inch panel. Every later ESP32 board, inc
 | Light and switch state with optimistic updates and rollback; the slider throttle | E3 | Done. |
 | Assistant rig: loader, springs and tweens, idle, sequences, clock, taps | E4 | Done. Passes the shared conformance files. |
 | Reference renderer for the eyes | S | Done as the readable version. Not yet measured on the board; that decides what gets optimised. |
+| Scene, cover and climate state; weather, clock and calendar text and time; navigation, rail and overview geometry; the assistant controller with messages (ports of the Android logic, same tests) | E5 | Done. The LVGL widgets that draw them are not. |
 | `hello.features` and `config.profile` in the hub (H1) | H1 | Done. |
 
-Not done, because it needs the board or LVGL on it: the board layer, Wi-Fi and the WebSocket on the chip, the LVGL widgets and fonts, OTA, audio. The scene, cover, climate, weather and calendar state still has to be ported from the Android boards (E5).
+Not done, because it needs the board or LVGL on it: the board layer, Wi-Fi and the WebSocket on the chip, the LVGL widgets and fonts, OTA, audio.
 
 ## Decisions
 

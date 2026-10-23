@@ -1,5 +1,6 @@
 // The session against a scripted hub: the rules of HubSocket.kt and FrameActivity.kt.
 #include <algorithm>
+#include <set>
 
 #include "doctest.h"
 #include "fz/session.h"
@@ -442,4 +443,146 @@ TEST_CASE("session: it runs the whole recorded greeting from the fixtures") {
   }
   CHECK(s.link() == Link::Connected);
   CHECK(s.take_actions().empty());
+}
+
+namespace {
+
+proto::EntityState scene_state(const std::string& id) {
+  proto::EntityState e;
+  e.id = id;
+  e.kind = proto::EntityKind::Scene;
+  e.name = "Film";
+  e.state = "unknown";
+  return e;
+}
+
+proto::EntityState cover_state(const std::string& id, const std::string& state) {
+  proto::EntityState e;
+  e.id = id;
+  e.kind = proto::EntityKind::Cover;
+  e.name = id;
+  e.state = state;
+  return e;
+}
+
+proto::EntityState climate_state(const std::string& id, int target) {
+  proto::EntityState e;
+  e.id = id;
+  e.kind = proto::EntityKind::Climate;
+  e.name = id;
+  e.state = "auto";
+  e.target_temperature = target;
+  return e;
+}
+
+proto::Command command_of(const Action& action) {
+  auto parsed = proto::parse(action.text);
+  REQUIRE_MESSAGE(parsed.ok(), parsed.error);
+  return std::get<proto::Command>(parsed.envelope->message);
+}
+
+}  // namespace
+
+TEST_CASE("session: scenes, covers and climate learn from snapshots and deltas") {
+  Session s(panel());
+  ScriptedHub hub;
+  greet(s, hub, {scene_state("scene.film"), cover_state("cover.kuche", "open"), climate_state("climate.a", 210)});
+  CHECK(s.scenes().names().count("scene.film") == 1);
+  REQUIRE(s.covers().face("cover.kuche") != nullptr);
+  CHECK(s.covers().face("cover.kuche")->motion == CoverMotion::Open);
+  REQUIRE(s.climate().face("climate.a").has_value());
+  CHECK(s.climate().face("climate.a")->target == 210);
+
+  proto::EntityDelta delta;
+  delta.entities = {cover_state("cover.kuche", "closing")};
+  s.on_text(hub.text(delta));
+  CHECK(s.covers().face("cover.kuche")->motion == CoverMotion::Closing);
+  s.on_text(hub.text(snapshot_of({light_state("light.a", "on")})));
+  CHECK(s.covers().faces().empty());
+  CHECK(s.scenes().names().empty());
+}
+
+TEST_CASE("session: a scene tap sends scene.turn_on, and without a socket the highlight goes out") {
+  Session s(panel());
+  ScriptedHub hub;
+  greet(s, hub, {scene_state("scene.film")});
+  s.take_actions();
+  CHECK(s.activate_scene("scene.film", 1000));
+  auto sent = sends(s.take_actions());
+  REQUIRE(sent.size() == 1);
+  CHECK(command_of(sent[0]).service == "scene.turn_on");
+  CHECK(command_of(sent[0]).entity_id == "scene.film");
+  CHECK(s.scenes().flashing(1100) == std::set<std::string>{"scene.film"});
+
+  Session offline(panel());
+  CHECK_FALSE(offline.activate_scene("scene.film", 1000));
+  CHECK(offline.scenes().flashing(1001).empty());
+}
+
+TEST_CASE("session: a cover group sends one command per member") {
+  Session s(panel());
+  ScriptedHub hub;
+  greet(s, hub, {cover_state("cover.a", "open"), cover_state("cover.b", "open")});
+  s.take_actions();
+  CHECK(s.cover_command(CoverOp::Close, {"cover.a", "cover.b"}));
+  auto sent = sends(s.take_actions());
+  REQUIRE(sent.size() == 2);
+  CHECK(command_of(sent[0]).service == "cover.close_cover");
+  CHECK(command_of(sent[0]).entity_id == "cover.a");
+  CHECK(command_of(sent[1]).entity_id == "cover.b");
+  CHECK_FALSE(s.cover_command(CoverOp::Close, {}));
+  Session offline(panel());
+  CHECK_FALSE(offline.cover_command(CoverOp::Open, {"cover.a"}));
+}
+
+TEST_CASE("session: climate changes are optimistic, roll back on an error ack and on a lost link") {
+  Session s(panel());
+  ScriptedHub hub;
+  greet(s, hub, {climate_state("climate.a", 210)});
+  s.take_actions();
+  CHECK(s.set_climate_target("climate.a", 203));
+  CHECK(s.climate().face("climate.a")->target == 205);
+  auto sent = sends(s.take_actions());
+  REQUIRE(sent.size() == 1);
+  proto::Command command = command_of(sent[0]);
+  CHECK(command.service == "climate.set_temperature");
+  proto::Ack ack;
+  ack.request_id = command.request_id;
+  ack.ok = false;
+  ack.error = "home_assistant_unavailable";
+  s.on_text(hub.text(ack));
+  CHECK(s.climate().face("climate.a")->target == 210);
+
+  CHECK(s.set_climate_mode("climate.a", "heat"));
+  CHECK(s.climate().face("climate.a")->mode == "heat");
+  s.connection_closed();  // nobody will ack it now
+  CHECK(s.climate().face("climate.a")->mode == "auto");
+  CHECK_FALSE(s.set_climate_target("climate.a", 220));
+  CHECK(s.climate().face("climate.a")->target == 210);
+  CHECK_FALSE(s.set_climate_target("climate.unknown", 220));
+}
+
+TEST_CASE("session: the last forecast and calendar replace the ones before") {
+  Session s(panel());
+  ScriptedHub hub;
+  greet(s, hub);
+  proto::Forecast forecast;
+  forecast.reports.push_back(proto::ForecastReport{"weather.home", "sunny", 150, std::nullopt, {}, {}});
+  s.on_text(hub.text(forecast));
+  REQUIRE(s.forecast().reports.size() == 1);
+  CHECK(s.forecast().reports[0].condition == "sunny");
+  CHECK(find_event<ForecastReceived>(s.take_events()) != nullptr);
+  forecast.reports[0].condition = "rainy";
+  s.on_text(hub.text(forecast));
+  CHECK(s.forecast().reports[0].condition == "rainy");
+
+  proto::Calendar calendar;
+  proto::CalendarEvent event;
+  event.entity_id = "calendar.familie";
+  event.summary = "Schule";
+  calendar.events = {event};
+  s.on_text(hub.text(calendar));
+  REQUIRE(s.calendar().events.size() == 1);
+  s.on_text(hub.text(proto::Calendar{}));
+  CHECK(s.calendar().events.empty());
 }

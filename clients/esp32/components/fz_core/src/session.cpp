@@ -70,7 +70,11 @@ void Session::close(int code, const char* reason) {
 void Session::publish(Link next) {
   link_ = next;
   events_.push_back(LinkChanged{next, next == Link::Connected ? entity_count() : 0});
-  if (next != Link::Connected) tiles_.drop_pending();
+  if (next != Link::Connected) {
+    tiles_.drop_pending();
+    scenes_.drop_pending();
+    climate_.drop_pending();
+  }
 }
 
 void Session::settle(bool reconnect) {
@@ -114,6 +118,9 @@ void Session::handle(const proto::Envelope& envelope) {
     void operator()(const proto::Snapshot& m) {
       s.entities_ = m.entities;
       s.tiles_.apply_snapshot(m.entities);
+      s.scenes_.apply_snapshot(m.entities);
+      s.covers_.apply_snapshot(m.entities);
+      s.climate_.apply_snapshot(m.entities);
       s.publish(Link::Connected);
       s.events_.push_back(EntitiesChanged{});
     }
@@ -128,14 +135,25 @@ void Session::handle(const proto::Envelope& envelope) {
         }
       }
       s.tiles_.apply_delta(m.entities);
+      s.scenes_.apply_delta(m.entities);
+      s.covers_.apply_delta(m.entities);
+      s.climate_.apply_delta(m.entities);
       s.publish(Link::Connected);
       s.events_.push_back(EntitiesChanged{});
     }
     void operator()(const proto::Config& m) { s.apply_config(m); }
-    void operator()(const proto::Forecast& m) { s.events_.push_back(ForecastReceived{m}); }
-    void operator()(const proto::Calendar& m) { s.events_.push_back(CalendarReceived{m}); }
+    void operator()(const proto::Forecast& m) {
+      s.forecast_ = m;
+      s.events_.push_back(ForecastReceived{m});
+    }
+    void operator()(const proto::Calendar& m) {
+      s.calendar_ = m;
+      s.events_.push_back(CalendarReceived{m});
+    }
     void operator()(const proto::Ack& m) {
       s.tiles_.on_ack(m.request_id, m.ok);
+      s.climate_.on_ack(m.request_id, m.ok);
+      s.scenes_.on_ack(m.request_id, m.ok);
       s.events_.push_back(AckReceived{m});
     }
     void operator()(const proto::Assistant& m) { s.events_.push_back(AssistantCue{m}); }
@@ -209,6 +227,35 @@ bool Session::commit_brightness(const std::string& entity_id, int brightness) {
   if (!command) return false;
   if (send(*command)) return true;
   tiles_.on_ack(command->request_id, false);
+  return false;
+}
+
+bool Session::activate_scene(const std::string& entity_id, std::int64_t now_ms) {
+  proto::Command command = scenes_.activate(entity_id, now_ms);
+  if (send(command)) return true;
+  scenes_.on_ack(command.request_id, false);
+  return false;
+}
+
+bool Session::cover_command(CoverOp op, const std::vector<std::string>& entity_ids) {
+  bool all = !entity_ids.empty();
+  for (const std::string& id : entity_ids) all = send(covers_.command(op, id)) && all;
+  return all;
+}
+
+bool Session::set_climate_target(const std::string& entity_id, int tenths) {
+  std::optional<proto::Command> command = climate_.set_target(entity_id, tenths);
+  if (!command) return false;
+  if (send(*command)) return true;
+  climate_.on_ack(command->request_id, false);
+  return false;
+}
+
+bool Session::set_climate_mode(const std::string& entity_id, const std::string& mode) {
+  std::optional<proto::Command> command = climate_.set_mode(entity_id, mode);
+  if (!command) return false;
+  if (send(*command)) return true;
+  climate_.on_ack(command->request_id, false);
   return false;
 }
 

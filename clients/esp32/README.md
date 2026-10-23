@@ -28,6 +28,11 @@ What is in `fz_core`:
 | `fz/model.h` | Screen profiles (embedded from `protocol/profiles/` at build time) and the frame template: parse, validate against a profile, cell geometry. Runs every file in `protocol/templates/`. |
 | `fz/controls.h` | Optimistic state for lights and switches (`TileBoard`) and the dimmer slider throttle. |
 | `fz/session.h` | The conversation with the hub with no socket in it: hello, snapshot, delta, config, acks, the sequence gates, the version errors, the backoff, the cached template. The transport feeds in events and carries out the actions it returns. |
+| `fz/boards.h` | Scenes (the 1.2 s highlight), covers (motion, group aggregate, tap operation), climate (optimistic setpoint and mode, drag). |
+| `fz/panel.h` | Decisions the panels share: what a tap on a scene or cover does, dimmer presets, the rail and the overview cards for a profile. |
+| `fz/nav.h` | Page, overview, overlay and details navigation, and the idle timeout. |
+| `fz/assistant.h` | The tile's controller: cues, messages (bubble, badge, takeover), the clock layout, taps. |
+| `fz/text.h`, `fz/time.h`, `fz/calendar.h` | The German strings (climate, weather, clock face, labels), calendar time with the Central European DST rule, and the calendar filters, week and event placement. Ports of the Android widget logic with the same tests. |
 | `fz/raster.h` | The reference renderer for the eyes: anti-aliased, no GPU, every shape, the rounded fill, the ring. Set `FZ_RENDER_DIR` and run the tests to get `presets.png`, all 24 presets on a sheet. |
 
 Code rules (`docs/esp32-plan.md`): C++17, no exceptions, no RTTI, no `iostream`. Errors are return values.

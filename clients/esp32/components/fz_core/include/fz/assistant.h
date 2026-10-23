@@ -1,0 +1,93 @@
+// The assistant tile's behaviour, with no drawing: cues from the hub, taps, and the message
+// bubble, badge and takeover. It drives a RigRuntime. Ported from the non-drawing parts of
+// AssistantView.kt and MessageLayout.kt.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "fz/proto.h"
+#include "fz/rig.h"
+#include "fz/taps.h"
+
+namespace fz::client {
+
+// Timing from `sequences.message` and `transitions.clock` `small->hidden`. The clock is gone at
+// 180 ms. The bubble starts at 300 ms and grows for 420 ms.
+struct MessageLayout {
+  static constexpr std::int64_t kClockHideMs = 180;
+  static constexpr std::int64_t kBubbleStartMs = 300;
+  static constexpr std::int64_t kBubbleGrowMs = 420;
+  static constexpr float kBubbleFrom = 0.30f;
+  static constexpr std::int64_t kExitMs = 220;
+  static constexpr std::int64_t kNormalShowMs = 12000;
+  static constexpr std::int64_t kImportantShowMs = 30000;
+  static constexpr std::int64_t kImportantWaitMs = 4000;
+  static constexpr std::int64_t kNightEyesMs = 3000;
+
+  // 0 until the bubble starts, then 0.30..1.
+  static float bubble_fraction(std::int64_t elapsed_ms);
+  // Ease-in from 1 to 0 across the hide.
+  static float clock_scale(std::int64_t elapsed_ms);
+  // How long a bubble stays: nullopt for anything but a bubble, and for critical.
+  static std::optional<std::int64_t> show_ms(const std::string& priority, const std::string& surface);
+};
+
+// One thing the hub (or the tile itself) asks the eyes to do.
+struct Cue {
+  std::optional<std::string> preset;
+  std::optional<std::string> sequence;
+  std::optional<float> look_x, look_y;
+  std::optional<motion::ClockOption> clock;
+
+  static Cue from_proto(const proto::Assistant& assistant);
+};
+
+// The message on the tile. One at a time.
+struct ShownMessage {
+  std::string id;
+  std::optional<std::string> title;
+  std::string text;
+  proto::MessagePriority priority = proto::MessagePriority::Normal;
+  std::string surface;  // "badge", "bubble", "takeover"
+  std::optional<std::int64_t> show_ms;
+  int unread = 0;
+  std::int64_t started_at = 0;
+};
+
+class AssistantController {
+ public:
+  explicit AssistantController(motion::AssistantMotion document, std::int64_t seed = 1);
+
+  motion::RigRuntime& rig() { return rig_; }
+  const motion::RigRuntime& rig() const { return rig_; }
+  const std::optional<ShownMessage>& shown() const { return shown_; }
+
+  // Apply a cue now. Unknown presets and sequences are ignored.
+  void apply_cue(const Cue& cue, std::int64_t now);
+  // The template's `options.clock` of the tile.
+  void set_template_clock(const std::optional<std::string>& raw, std::int64_t now);
+
+  // A message from the hub. Returns it when it is a takeover, so the UI can cover the screen.
+  std::optional<proto::MessageShow> show_message(const proto::MessageShow& message, std::int64_t now);
+  void clear_message(const std::string& id, std::int64_t now);
+
+  // A tap on the tile. When a message is up (not a takeover) the tap acknowledges it and the
+  // message id is returned; the caller sends `message_ack`. Otherwise the tile reacts to the tap.
+  std::optional<std::string> on_tap(std::int64_t now);
+
+  // Once per frame: a bubble that has run out becomes a badge, an annoyed tile calms down, and
+  // the rig takes its step.
+  void tick(std::int64_t now);
+
+ private:
+  void demote_bubble(std::int64_t now);
+
+  motion::RigRuntime rig_;
+  motion::AssistantTaps taps_;
+  std::optional<ShownMessage> shown_;
+};
+
+}  // namespace fz::client
