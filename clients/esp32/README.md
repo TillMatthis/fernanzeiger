@@ -20,6 +20,25 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 | `host/ui/` | The demo hub and the 7 inch demo template, the headless display, `fz_shots`, the image tests (`ui/tests/`) and their pictures (`ui/golden/`). |
 | `host/sim/` | `fz_sim`, the panel in a window. |
 
+## The firmware (the board)
+
+`CMakeLists.txt`, `main/`, `sdkconfig.defaults` and `partitions.csv` here are the ESP-IDF project for the ESP32-P4 7 inch board, pinned to ESP-IDF v5.5.5, the vendor BSP `waveshare/esp32_p4_wifi6_touch_lcd_7b` 3.0.1 and LVGL 9.5.0 (`main/idf_component.yml`). `fz_core` and `fz_ui` are the same sources the host build compiles. The first version is the spike of `docs/esp32-plan.md` (step S): the panel in portrait at 270° with the portrait wall template and the demo data of the host tools, no Wi-Fi and no hub yet. It logs the frame rate and the free memory once a second.
+
+```bash
+cd clients/esp32
+. ~/esp/esp-idf/export.sh                  # once per terminal
+idf.py set-target esp32p4                  # once
+idf.py -p /dev/cu.usbmodemXXXX build flash monitor
+```
+
+Flash through the "USB TO UART" port. The log shows `panel up: wand-7zoll-hochkant on wall-600x1024, 600 x 1024` and then, every second, `NN.N fps, NN ticks/s | free: ... KB internal, ... KB PSRAM`. Leave the monitor with `Ctrl+T`, `Ctrl+X`. What to look at on the board:
+
+- The Home page of `protocol/templates/wand-7zoll-hochkant.json` with the eyes moving, the clock running, and the rail along the bottom.
+- The fps while the eyes move and while they rest. The plan wants 20 or more, steady, with no tearing.
+- Touch: tap a rail item, then the light tile. Each point is logged as `touch x y (down|up)` in the 600 × 1024 picture. If it lands elsewhere, change `Fernanzeiger > Touch` in `idf.py menuconfig` (swap, mirror x, mirror y; the defaults are swap and mirror y for 270°, mirror x instead for 90°).
+
+CI builds the same project in the IDF container and uploads the merged image as `esp32-firmware` (`fernanzeiger-esp32-p4_wifi6_7in.bin`; flash it at 0x0 with `esptool.py --chip esp32p4 write_flash 0x0 <file>`).
+
 ## The panel on your computer
 
 ```bash

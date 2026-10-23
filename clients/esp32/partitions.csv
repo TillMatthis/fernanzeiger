@@ -1,0 +1,5 @@
+# Name,   Type, SubType, Offset,  Size, Flags
+# One app slot for now. OTA slots and the assets partition come with the network step (docs/esp32-plan.md, E1/E2).
+nvs,      data, nvs,     0x9000,  0x6000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 8M,

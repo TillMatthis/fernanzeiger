@@ -1,5 +1,12 @@
 # fz_core: portable code, no ESP-IDF and no LVGL. One file serves two builds:
 # the ESP-IDF component build and the host build in ../../host.
+
+# ESP-IDF reads this file once in script mode to learn the requirements, where file(GLOB
+# CONFIGURE_DEPENDS) and the generated files do not apply.
+if(CMAKE_SCRIPT_MODE_FILE)
+  idf_component_register()
+  return()
+endif()
 file(GLOB FZ_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/src/*.cpp")
 
 # Embed protocol/profiles/*.json: the client has no file to read at run time.

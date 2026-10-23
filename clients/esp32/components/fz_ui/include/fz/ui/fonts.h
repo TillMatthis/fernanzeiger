@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "fz/theme.h"
-#include "lvgl.h"
+#include "fz/ui/lvgl_private.h"
 
 namespace fz::ui {
 

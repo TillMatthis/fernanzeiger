@@ -22,7 +22,7 @@
 #include "fz/ui/fonts.h"
 #include "fz/ui/painter.h"
 #include "fz/ui/panel_view.h"
-#include "lvgl.h"
+#include "fz/ui/lvgl_private.h"
 
 namespace fz::ui {
 

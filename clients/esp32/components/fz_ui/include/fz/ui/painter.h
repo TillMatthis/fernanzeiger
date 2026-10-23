@@ -17,7 +17,7 @@
 #include "fz/model.h"
 #include "fz/theme.h"
 #include "fz/ui/fonts.h"
-#include "lvgl.h"
+#include "fz/ui/lvgl_private.h"
 
 namespace fz::ui {
 

@@ -22,6 +22,8 @@ The first board is the ESP32-P4-WIFI6 7 inch panel. Every later ESP32 board, inc
 | `design/widgets/`: one spec per widget kind | E3 | Done. |
 | `hello.features` and `config.profile` in the hub (H1) | H1 | Done. |
 
+First firmware (`clients/esp32/main`, built in CI, not yet run on the board): the ESP-IDF project for the board with the vendor BSP, `fz_ui` at 270° with the portrait template and demo data, and the frame rate in the log. It is step S, and a first slice of E1 without Wi-Fi, SNTP, OTA slots and the assets partition. Its result is the first real frame-rate and touch numbers.
+
 Not done, because it needs the board: the board layer (display, touch, backlight), `esp_lvgl_port`, Wi-Fi and the WebSocket on the chip, the assets partition, OTA, audio.
 
 ## Decisions

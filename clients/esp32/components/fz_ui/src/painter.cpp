@@ -178,7 +178,7 @@ float Painter::measure(std::string_view s, const TextStyle& style) {
   if (font == nullptr || s.empty()) return 0;
   std::string copy(s);
   std::int32_t spacing = px(style.tracking * style.size);
-  return static_cast<float>(lv_text_get_width(copy.c_str(), static_cast<std::uint32_t>(copy.size()), font, spacing));
+  return static_cast<float>(text_width(copy.c_str(), static_cast<std::uint32_t>(copy.size()), font, spacing));
 }
 
 std::string Painter::fit(std::string_view s, float max, const TextStyle& style) {
@@ -209,7 +209,7 @@ void Painter::text(std::string_view s, float x, float baseline, const TextStyle&
   if (font == nullptr) return;
   std::string copy(s);
   std::int32_t spacing = px(style.tracking * size);
-  std::int32_t width = lv_text_get_width(copy.c_str(), static_cast<std::uint32_t>(copy.size()), font, spacing);
+  std::int32_t width = text_width(copy.c_str(), static_cast<std::uint32_t>(copy.size()), font, spacing);
   float left = dx(x);
   if (style.align == Align::Center) left -= static_cast<float>(width) / 2.0f;
   if (style.align == Align::Right) left -= static_cast<float>(width);

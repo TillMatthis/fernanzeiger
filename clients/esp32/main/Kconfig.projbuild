@@ -1,0 +1,20 @@
+menu "Fernanzeiger"
+
+    config FZ_TOUCH_SWAP_XY
+        bool "Touch: swap x and y"
+        default y
+        help
+            The panel runs in portrait at 270 degrees: swap x and y, then mirror y (esp_lcd_touch
+            mirrors in panel coordinates first and swaps after). At 90 degrees it is swap and
+            mirror x. If a finger lands in the wrong place, these three options are what to
+            change; the log prints each point as "touch x y".
+
+    config FZ_TOUCH_MIRROR_X
+        bool "Touch: mirror x"
+        default n
+
+    config FZ_TOUCH_MIRROR_Y
+        bool "Touch: mirror y"
+        default y
+
+endmenu
