@@ -64,28 +64,50 @@ From the dimension drawing. "Back view" is the board seen from behind, as the dr
 - BSP `waveshare/esp32_p4_wifi6_touch_lcd_7b` 3.0.1, LVGL 9.5.0, `esp_lvgl_adapter` about 0.6. The demos run at `ESP_LV_ADAPTER_ROTATE_180` with touch `mirror_x` and `mirror_y`.
 - `examples/esp-idf/09_lvgl_demo_v9` has `lv_demo_benchmark()` ready; it is commented out in favour of `lv_demo_widgets()`.
 
-## Portrait or landscape
+## Orientation: portrait at 270°
 
-Not decided. The cost of portrait is the rotation from the logical 600 × 1024 into the native 1024 × 600 framebuffer, because the panel scans out landscape and LVGL lays out text and layout along the panel's x axis.
+Decided (2026-10-23): the wall panel runs in portrait, `ESP_LV_ADAPTER_ROTATE_270`, with the USB edge at the bottom. At 270° the logical origin (top left) is the corner diagonally opposite the USB TO UART port; at 90° it is that corner, with the USB edge at the top.
 
-What the vendor stack offers:
+Why portrait costs anything: the panel scans out landscape, and LVGL lays out text and layout along the panel's x axis. So the logical 600 × 1024 picture is rotated into the native 1024 × 600 framebuffer. `esp_lvgl_adapter` does that on MIPI-DSI in the tear-free mode `ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL`, with the P4's 2D unit (PPA) where it can and a block-wise CPU copy otherwise, and only for the areas that changed. It needs three framebuffers (about 3.6 MB of PSRAM at RGB565). The adapter's README lists a freeze on the P4 with this mode plus rotation on ESP-IDF v6.0, with a patch; on v5.5.5 none was seen.
 
-- `esp_lvgl_adapter` rotates by 90° and 270° on MIPI-DSI in the tear-free mode `ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL`. It uses the P4's 2D unit (PPA) when it can, otherwise a block-wise CPU copy. It needs three framebuffers (about 3.6 MB of PSRAM at RGB565).
-- Only changed areas are rotated. A static page with a ticking clock costs almost nothing; swipes, slider drags and the eyes cost every frame.
-- The adapter's README lists a freeze on the P4 with `TRIPLE_PARTIAL` plus rotation on ESP-IDF v6.0, with a patch shipped in the adapter. Whether v5.5.5 is affected is not known.
+Measured with `lv_demo_benchmark()` in the vendor's `examples/esp-idf/09_lvgl_demo_v9` (ESP-IDF v5.5.5, BSP 3.0.1, LVGL 9.5.0, RGB565, refresh period 15 ms, so at most about 66 fps), touch `swap_xy = 1` for the portrait runs. Average fps, and render + flush time:
 
-The test, in `examples/esp-idf/09_lvgl_demo_v9/main/main.c`:
+| Scene | 180° (landscape) | 90° | 270° |
+| --- | --- | --- | --- |
+| All scenes | 50 (13 + 6 ms) | 48 (12 + 8 ms) | 48 (12 + 7 ms) |
+| Empty screen | 57 | 56 | 56 |
+| Moving wallpaper | 58 | 49 | 49 |
+| Single rectangle | 60 | 60 | 60 |
+| Multiple rectangles | 60 | 60 | 60 |
+| Multiple RGB images | 60 | 60 | 60 |
+| Multiple ARGB images | 60 | 60 | 60 |
+| Rotated ARGB images | 53 | 28 | 28 |
+| Multiple labels | 59 | 60 | 60 |
+| Screen sized text | 16 | 14 | 14 |
+| Multiple arcs | 41 | 38 | 38 |
+| Containers | 66 | 65 | 65 |
+| Containers with overlay | 34 | 28 | 28 |
+| Containers with opa | 66 | 64 | 64 |
+| Containers with opa_layer | 65 | 63 | 64 |
+| Containers with scrolling | 32 | 34 | 34 |
+| Widgets demo | not read | 40 | 39 |
 
-1. Replace `lv_demo_widgets()` with `lv_demo_benchmark()`.
-2. Flash and run three times: `.rotation = ESP_LV_ADAPTER_ROTATE_180` (baseline), `ESP_LV_ADAPTER_ROTATE_90`, `ESP_LV_ADAPTER_ROTATE_270`. For the two portrait runs set touch `swap_xy = 1` and adjust the mirror flags until touch matches.
-3. Write down for each run: the benchmark's frame rate and render time, CPU load, tearing, and whether it froze.
+The CPU column is 100 % in every scene because the benchmark draws flat out, so it is left out. No run froze or tore.
 
-Portrait passes if the 90° or 270° run holds at least 20 fps in the full-screen scenes and stays within about 10 % of the baseline. Then portrait needs a profile `wall-600x1024` in `protocol/profiles/` (rail at the bottom), templates for it, and the case turned so the USB edge points down.
+What it means:
+
+- Portrait costs about 4 % on average. 90° and 270° cost the same.
+- The losses are in LVGL's own image transforms and overlays. The eyes are drawn by our rasterizer into an ARGB buffer that LVGL only composites ("Multiple ARGB images", 60 fps), so they do not take that path.
+- Full-screen text is slow in both orientations. That is the software renderer, not the rotation: no screen-sized text in the UI, and large figures such as the clock stay small areas.
+- The demo warns that its draw buffer is under 1/10 of the screen and that `LV_DRAW_LAYER_SIMPLE_BUF_SIZE` is small (more than 60 kB suggested). Our firmware sets both, which can only make these numbers better.
+
+What follows from it: a profile `wall-600x1024` in `protocol/profiles/` with the rail at the bottom, templates for it, the host renderer in that profile, and the case with the USB edge down.
 
 ## Wall case
 
 Planned, not designed yet. Settled so far:
 
+- Portrait, USB edge at the bottom (above). Cable, speaker slots and vents point down; the microphones end up on one side edge.
 - Two parts: a mounting plate screwed to the flush box (60 mm screw spacing), and a front shell that hooks onto it and can be lifted off for service. The board screws into the shell through its four M2.5 holes.
 - Clean and reduced: glass almost flush, a thin even rim, large edge radii, no visible screws, a small shadow gap to the wall.
 - Power: a 230 V to USB-C PD supply in the box (ZQ-P3020C, 30 W). It feeds the "USB TO UART" port. The native "USB" port stays free for flashing and logs. The mains side is connected by an electrician.
@@ -98,23 +120,35 @@ Planned, not designed yet. Settled so far:
 
 Open for the case:
 
-- Orientation (above).
 - Size of the ZQ-P3020C and whether it fits a German flush box (60 mm inside, 40–47 mm deep). If not: a deep electronics box.
 - Free depth behind the PCB next to the USB edge, for the speaker and the cable.
 - Microphone sound port direction.
+
+## Bring-up results so far
+
+On Till's board, 2026-10-23, with ESP-IDF v5.5.5 on macOS. The table in `docs/esp32-bringup.md` (PR #13) is filled in once Wi-Fi and audio are tested too.
+
+| Item | Result |
+| --- | --- |
+| Chip | ESP32-P4, revision v3.2, 40 MHz crystal, ROM `esp32p4-eco7-20260109`, CPU 400 MHz. Build profile `rev3_x` (the demo default) |
+| Flash | 32 MB, GigaDevice (ID `c8`/`4019`), quad I/O |
+| PSRAM | 32 MB, AP Memory, hex mode at 200 MHz. 31.9 MiB free after boot; 444 KB internal RAM free |
+| Toolchain | `00_board_check` and `09_lvgl_demo_v9` build, flash and run unchanged |
+| Serial | The USB TO UART port shows up as `/dev/cu.usbmodem…` on macOS. Exit the monitor with `Ctrl+T`, `Ctrl+X` (`Ctrl+]` does not work on a German keyboard) |
+| Display and touch | EK79007 (driver 2.0.2) and GT911 at `0x5D` come up |
+| Display speed | See the orientation section |
+| Warnings in the demo log | `ledc: GPIO 32 is not usable` (check whether backlight dimming works); `LV_USE_GESTURE_RECOGNITION` is off, so the demo reports one touch point (the five-finger test needs it on) |
 
 ## Next steps
 
 Now, with the board (you):
 
-1. Bring-up from `docs/esp32-bringup.md`, starting with the chip revision, because it picks the build profile. Use ESP-IDF v5.5.5. Several answers are already in this document; confirm them rather than search for them.
-2. The rotation test above. It is bring-up section 7 run three times.
-3. Measure the ZQ-P3020C and check it against the box at each location.
-4. Measure the free depth behind the PCB next to the USB edge and look at the microphones' sound ports.
+1. The rest of `docs/esp32-bringup.md`: touch with five fingers, backlight dimming, Wi-Fi through the C6, audio, power draw.
+2. Measure the ZQ-P3020C and check it against the box at each location.
+3. Measure the free depth behind the PCB next to the USB edge and look at the microphones' sound ports.
 
-Without the board (me), once those answers are in:
+Without the board (me):
 
-1. Pick the speaker and the USB-C FPC extension from the measured space.
-2. Model the case and the plate: one parametric model, a first test print of the plate and of a corner of the shell to check fit and tolerances, then the full shell.
-3. If portrait passes: the `wall-600x1024` profile, the portrait template, and the rail at the bottom in the host renderer.
-4. E1 from `docs/esp32-plan.md` on BSP 3.0.1 and the ESP-IDF version and revision profile from the bring-up.
+1. The `wall-600x1024` profile, the portrait template, and the rail at the bottom in the host renderer.
+2. Once the measurements are in: pick the speaker and the USB-C FPC extension, then model the case and the plate (one parametric model, a test print of the plate and of a shell corner for fit, then the full shell).
+3. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.
