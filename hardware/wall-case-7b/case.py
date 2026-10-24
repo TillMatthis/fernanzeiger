@@ -65,7 +65,7 @@ P = dict(
     bump_flat=0.2,
     bump_w0=0.3,  # bump starts this far above the cover's back face
     # Plate and pegs. Peg positions are where the pegs sit when the unit hangs.
-    plate_gap=1.0,  # cover back face to plate front face: the shadow gap
+    plate_gap=1.0,  # cover back face to plate front face; the unit stands plate_t + plate_gap off the wall
     plate_t=2.5,
     pegs=[(25.0, 75.0), (72.0, 75.0), (25.0, 145.0), (72.0, 145.0)],
     peg_d=4.0,
@@ -85,7 +85,8 @@ P = dict(
     plug_hole_d=5.0,  # wall plugs for Poroton, 6 mm, screws about 4.5 mm
     plug_csk_d=9.0,
     plate_opening_d=34.0,  # over the box mouth: the PSU, wiring and the cable
-    # Speaker.
+    # Speaker: flat rectangular, membrane on the top face, which faces the back cover. The sound
+    # goes through the air gap above the membrane (cover_inner_w - speaker top) to the bottom slots.
     speaker="3525",
     speaker_thickness=6.0,
     speaker_centre=(54.5, 41.5),  # centre of the bare PCB area, u 26..83, v 22..61
@@ -94,10 +95,9 @@ P = dict(
     speaker_clip_t=1.2,
     speaker_clip_bottom_w=-1.0,  # clips stop 1 mm above the PCB
     # Vents / speaker outlet in the bottom wall.
-    vent_n=12,
+    vent_n=12,  # centred on the speaker (u), so the sound has the shortest way out
     vent_pitch=3.6,
     vent_w=1.4,
-    vent_u0=22.0,
     vent_w_range=(-8.0, -1.0),
     # Microphone pinholes in the right wall (u max side).
     mic_v=(14.0, 150.0),
@@ -263,8 +263,9 @@ def make_bezel(p, d):
 
     # Vents and speaker outlet, bottom wall.
     w0, w1 = p["vent_w_range"]
+    vent_u0 = p["speaker_centre"][0] - ((p["vent_n"] - 1) * p["vent_pitch"] + p["vent_w"]) / 2
     for i in range(p["vent_n"]):
-        u = p["vent_u0"] + i * p["vent_pitch"]
+        u = vent_u0 + i * p["vent_pitch"]
         body = body.cut(box(u, u + p["vent_w"], d["out_v"][0] - 0.5, d["cav_v"][0] + 0.5, w0, w1))
     return body
 
@@ -432,6 +433,12 @@ def run_checks(parts, p, d):
         expect_zero(f"{name} / speaker", parts[name], speaker)
         expect_zero(f"{name} / USB-C plug", parts[name], plug)
     expect_zero("speaker / board", speaker, board)
+    lu, wv = speaker_dims(p)
+    cu_, cv_ = p["speaker_centre"]
+    above = box(cu_ - lu / 2, cu_ + lu / 2, cv_ - wv / 2, cv_ + wv / 2, p["cover_inner_w"], -p["speaker_thickness"])
+    expect_zero("air above the speaker's membrane / back cover", above, parts["back_cover"])
+    gap = -p["speaker_thickness"] - p["cover_inner_w"]
+    print(f"            membrane to cover: {gap:.1f} mm of air")
     expect_zero("USB-C plug / board", plug, board)
 
     # The tongues must really stand out of the cover's edge, one per listed tongue, so the

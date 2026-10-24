@@ -12,7 +12,7 @@ Status: first model, checked against the board's STEP model on the computer. **N
 | `back_cover` | Seats on the four board standoffs (M2.5 × 10 countersunk screws), holds the speaker with four corner clips, has six snap tongues and four keyholes | outer face down |
 | `plate` | Screwed to the flush box (two box screws 60 mm apart, two wall plugs), four pegs for the keyholes | wall side down |
 
-From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, 3.0 to the standoff tops, 14.8 from there to the glass front, lip gap 0.2 and lip 1.2. That is 25.1 mm from the wall, 104.6 × 177.7 mm. The rim is 3.7 mm at the sides and top; at the bottom 8 mm more, as room for the flat USB-C plug (placeholder).
+From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, 3.0 to the standoff tops, 14.8 from there to the glass front, lip gap 0.2 and lip 1.2. That is 25.1 mm from the wall, 104.6 × 177.7 mm; the unit's back edge stands 3.5 mm off the wall (plate and gap). The rim is 3.7 mm at the sides and top; at the bottom 8 mm more, as room for the flat USB-C plug (placeholder).
 
 The unit hangs on the plate like a keyhole mount: lift it 6 mm over the pegs, push it onto them, let it down. The pegs' heads sit in the case, behind the keyholes, above the tallest part of the board (0.4 mm to spare).
 
@@ -44,7 +44,7 @@ The wall is 2.4 mm (six lines at 0.4 mm). The tongues are 2.0 mm wide with about
 ## Assumptions to confirm
 
 - **USB-C plug room at the bottom** (`bottom_extra`, 8 mm): measure a real flat 90° USB-C cable and set it.
-- **Speaker** (`speaker`, `speaker_centre`): 3525 or 3020, 6 mm thick. The model does not know where the sound hole is. It assumes the sound goes into the case behind the PCB and out of the bottom slots; the speaker's wire to the `SPK` header is not routed.
+- **Speaker** (`speaker`, `speaker_centre`): 3525 or 3020, flat and rectangular, 6 mm thick, membrane on the top face. It sits on the bare PCB with the membrane toward the back cover, 3.0 mm of air above it; the sound goes through that gap to the slots in the bottom edge, centred on the speaker. The gap narrows to 2.7 mm over the USB-A socket on the way. The speaker's wire to the `SPK` header is not routed. If the speaker has an open back it needs a sealed volume behind it; check yours.
 - **Flush box** (`boxes`, `box_screw_pitch`): one box at the horizontal centre, screws 60 mm apart vertically, wall plugs 60 mm apart horizontally. A double box and the offset at the door are only a list entry and a plate size away.
 - **Cable window and plate opening** (`cable_window`, `plate_opening_d`): over the box centre; they need the real PSU position.
 - **Fit**: `clearance` 0.3 mm around the glass, `cover_clear` 0.2 mm, `lip_gap` 0.2 mm.

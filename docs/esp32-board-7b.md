@@ -113,10 +113,10 @@ First model in `hardware/wall-case-7b/` (parametric CadQuery, checked against th
 
 - Portrait, USB edge at the bottom (above). Cable, speaker slots and vents point down; the microphones end up on one side edge.
 - Three parts. A bezel with a thin lip over the glass, printed face down. A back cover that screws onto the board's four standoffs and snaps into the bezel with six printed tongues. A wall plate screwed to the flush box, with four pegs that the unit hangs on through keyholes in the back cover (slide down 6 mm). Bezel, board and back cover lift off the plate as one unit. Three parts because of the parts that stand out of the glass outline (touch tail, ON/OFF lever): a flush glass in a two-part shell would need visible gaps.
-- Clean and reduced: a thin rim, large edge radii, no visible screws, a 1 mm shadow gap to the wall. The glass sits 0.2 mm behind a 1 mm lip. The rim is 3.7 mm at the sides and top, and wider at the bottom for the USB-C plug (placeholder 8 mm more).
+- Clean and reduced: a thin rim, large edge radii, no visible screws, the unit's back edge stands 3.5 mm off the wall (plate 2.5 mm, gap 1.0 mm). The glass sits 0.2 mm behind a 1 mm lip. The rim is 3.7 mm at the sides and top, and wider at the bottom for the USB-C plug (placeholder 8 mm more).
 - Power: a 230 V to USB-C PD supply in the box (ZQ-P3020C, 30 W); it fits the boxes. It feeds the "USB TO UART" port. The native "USB" port stays free for flashing and logs. The mains side is connected by an electrician.
 - The cable leaves the board edge through a flat USB-C FPC extension with a 90° bend, folded behind the PCB, so the case does not grow by the length of a plug. Flat 90° USB-C cables with a 1.5 mm ribbon exist (USB 2.0, 5 V, 2 to 3 A); none of the listings gives the plug's length past the edge.
-- Speaker: the supplied one is 21 mm tall and does not fit. Till picked a 3525 (35 × 25 mm) or 3020 (30 × 20 mm) rectangular speaker, at most 6 mm thick; the model takes either (`--speaker`). Four corner clips in the back cover hold it on the bare PCB area. Sound leaves into the case behind the PCB and out through slots in the bottom edge, which also vent the case.
+- Speaker: the supplied one is 21 mm tall and does not fit. Till picked a 3525 (35 × 25 mm) or 3020 (30 × 20 mm) rectangular speaker, at most 6 mm thick; the model takes either (`--speaker`). Four corner clips in the back cover hold it on the bare PCB area. It is a flat rectangular speaker with the membrane on the top face, which faces the back cover: the sound goes through a 3.0 mm air gap above the membrane to slots in the bottom edge, centred on the speaker, which also vent the case.
 - Microphones: one pinhole each in the right edge. Still missing: a gasket on the microphone lid and a short sealed channel (about 3 mm) to the hole, kept apart from the speaker. MIC2 is about 12 mm from the speaker area, so that wall matters.
 - Wall: solid Poroton. Single box: two box screws plus two wall plugs for Poroton (drill without hammer). Double box (vertical): four box screws. The plate is parametric, so the panel can sit off-centre over the boxes; at the door, the panel's left edge lines up with the left edge of the box.
 - Print: PETG on the Anycubic Kobra S1; bezel face down on the textured sheet, back cover outer face down, plate wall side down. No supports.
@@ -125,7 +125,7 @@ First model in `hardware/wall-case-7b/` (parametric CadQuery, checked against th
 Open for the case:
 
 - The USB-C plug's length past the edge (the bottom rim). Measure a real flat 90° cable. The alternative, 5 V into the CAN header, is undocumented (see the electrical table) and needs a bench test first.
-- Where the sound hole of the speaker is (top face, side or bottom), and whether the open space behind the PCB is acceptable as the speaker's front volume.
+- Whether the 3 mm gap above the speaker, 2.7 mm over the USB-A socket, is a good enough way out for the sound (listen to it on the first print), and whether the speaker's back is sealed.
 - Microphone ducts and gaskets.
 - A lock against lifting the unit off the pegs, and access to the ON/OFF lever.
 - The real flush box positions for each location.
