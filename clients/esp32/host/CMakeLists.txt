@@ -74,6 +74,11 @@ if(FZ_UI)
   target_link_libraries(fz_shots PRIVATE fz_ui fz_lv ZLIB::ZLIB)
   target_compile_definitions(fz_shots PRIVATE FZ_REPO_ROOT="${FZ_REPO_ROOT}")
 
+  # The frames of a short film of the panel, for the README: fz_reel <out_dir>.
+  add_executable(fz_reel "${CMAKE_CURRENT_LIST_DIR}/ui/reel_main.cpp")
+  target_link_libraries(fz_reel PRIVATE fz_ui fz_lv ZLIB::ZLIB)
+  target_compile_definitions(fz_reel PRIVATE FZ_REPO_ROOT="${FZ_REPO_ROOT}")
+
   # Image tests: the panel rendered headless against pictures in ui/golden/.
   file(GLOB FZ_UI_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ui/tests/*.cpp")
   add_executable(fz_ui_tests ${FZ_UI_TESTS})
