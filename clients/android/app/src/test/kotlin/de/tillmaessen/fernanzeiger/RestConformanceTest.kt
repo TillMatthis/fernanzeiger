@@ -31,6 +31,7 @@ class RestConformanceTest {
     private fun name(event: Rest.Event): String = when (event) {
         Rest.Event.NONE -> "none"
         Rest.Event.DOZE -> "doze"
+        Rest.Event.NAP -> "nap"
         Rest.Event.SLEEP -> "sleep"
         Rest.Event.SLEEP_NOW -> "sleepNow"
         Rest.Event.WAKE -> "wake"
@@ -40,6 +41,7 @@ class RestConformanceTest {
     private fun name(state: Rest.State): String = when (state) {
         Rest.State.AWAKE -> "awake"
         Rest.State.DOZING -> "dozing"
+        Rest.State.DAY_SLEEP -> "daySleep"
         Rest.State.ASLEEP -> "asleep"
         Rest.State.AWAKE_AT_NIGHT -> "awakeAtNight"
     }
@@ -60,6 +62,8 @@ class RestConformanceTest {
         if (s != null) {
             settings = settings.copy(
                 dozeS = s.optInt("doze_s", settings.dozeS),
+                sleepS = s.optInt("sleep_s", settings.sleepS),
+                dayBrightness = s.optInt("sleep_brightness", settings.dayBrightness),
                 idleS = s.optInt("idle_s", settings.idleS),
                 quietFromMin = if (s.has("quiet_from")) minutes(s.getString("quiet_from")) else settings.quietFromMin,
                 quietToMin = if (s.has("quiet_to")) minutes(s.getString("quiet_to")) else settings.quietToMin,
@@ -89,7 +93,7 @@ class RestConformanceTest {
                     event = touch.event
                     swallow = touch.swallow
                 }
-                "activity" -> rest.activity(now)
+                "activity" -> event = rest.activity(now)
                 "mode" -> {
                     nightMode = mode(step.getString("night_mode"))
                     rest.configure(settings, nightMode)

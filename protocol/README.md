@@ -67,7 +67,7 @@ An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `ki
 | `layout_profile` | `config.profile`: the id of the profile in `protocol/profiles/` that the hub chose from `hello.screen`. For a screen that has no profile it is the default, `wall-1280x800`. |
 
 | `entity_units` | `unit` and `device_class` on `sensor` and `binary_sensor` entities of `snapshot` and `entity_delta`. |
-| `rest` | `template.idle.doze_s`, `template.night.quiet`, `template.night.brightness` and `template.night.wake_brightness`: see "Rest and night" below. Without the feature the hub leaves them out of the template. |
+| `rest` | `template.idle.doze_s`, `idle.sleep_s`, `idle.sleep_brightness`, `template.night.quiet`, `template.night.brightness` and `template.night.wake_brightness`: see "Rest and night" below. Without the feature the hub leaves them out of the template. |
 
 Features that come with their first client are listed in `docs/clients.md`.
 
@@ -118,16 +118,18 @@ An `assistant` or `habitat` widget may set `options.clock` to `auto`, `small`, `
 
 ### Rest and night
 
-A panel rests when nobody uses it. `idle.timeout_s` (60) sends the panel back to `idle.home_page`, as before. The rest settings say when the assistant dozes and when the panel sleeps; they are optional and sent only to a frame that listed `rest`:
+A panel rests when nobody uses it. `idle.timeout_s` (60) sends the panel back to `idle.home_page`, as before. The rest settings say when the assistant idles, falls asleep and the panel dims by day, and when the panel sleeps at night; they are optional and sent only to a frame that listed `rest`. A touch, a message and an `assistant` cue each start the count again:
 
 | Field | Meaning | Default |
 | --- | --- | --- |
-| `idle.doze_s` | Seconds without a touch, by day, after which the assistant dozes (`doest`). 0 means never. | 300 |
+| `idle.doze_s` | Seconds without a touch, cue or message, by day, after which the assistant idles (`doest`, the clock big again). 0 means never. | 120 |
+| `idle.sleep_s` | Seconds without a touch, cue or message, by day, after which the assistant falls asleep and the backlight dims. 0 means never. Above `doze_s` when both are set. | 300 |
+| `idle.sleep_brightness` | Backlight percent (1 to 100) while the assistant sleeps by day. | 30 |
 | `night.quiet` | `{ "from": "22:00", "to": "07:00" }`: local time, `HH:MM`, may cross midnight, `from` and `to` differ. In `config.night_mode` `auto` the panel sleeps in this window. | 22:00 to 07:00 |
 | `night.brightness` | Backlight percent (1 to 100) while the panel sleeps. | 10 |
 | `night.wake_brightness` | Backlight percent while the panel is awake after a touch in quiet hours. | 50 |
 
-`config.night_mode` decides first: `on` sleeps always, `off` never, `auto` follows `night.quiet`. `night.lux_on`, `lux_off` and `delay_s` stay for a panel with a light sensor. Asleep, the panel shows the night face: black, a large dim clock and the sleeping assistant. The first touch only wakes it (it is not a tap on what is under the finger); then the page the template calls home shows at `wake_brightness` until `idle.timeout_s`, and the panel falls asleep again. The behaviour is `design/widgets/assistant.md`.
+`config.night_mode` decides first: `on` sleeps always, `off` never, `auto` follows `night.quiet`. `night.lux_on`, `lux_off` and `delay_s` stay for a panel with a light sensor. Asleep at night, the panel shows the night face: black, with the sleeping assistant and its large dim clock in the assistant's own tile on the home page. By day the same sleep dims the backlight and leaves the page. The first touch on a sleeping panel only wakes it (it is not a tap on what is under the finger); then the page the template calls home shows at `wake_brightness` until `idle.timeout_s`, and the panel falls asleep again. The behaviour is `design/widgets/assistant.md`.
 
 `profile` names the screen profile the template is written for. A profile is the geometry of one screen class on an 8 px lattice, one file in [`profiles/`](profiles/) checked by [`schema/profile.schema.json`](schema/profile.schema.json): the rail, the margins, and the grid (`cols`, `rows`, `cell`, `gutter`). `wall-1280x800` is 6×4 cells of 176 px with a 112 px rail and is the default when `profile` is omitted, so every older template is valid. `wall-1024x600` is 5×3 cells of 168 px with an 88 px rail. `wall-600x1024` is the same panel in portrait: 3×5 cells of 168 px with an 88 px rail along the bottom. `rail.position` is `left`, `top`, `bottom`, or `none`; a left rail counts in the width, a top or bottom rail in the height. The hub never sends `profile` in `config`, because a frame rejects fields it does not know. It picks the profile of a frame from `hello.screen`: the profile with exactly that width and height, else `wall-1280x800`, which the frame letterboxes as before. A template is sent only when its profile is the frame's. Otherwise the hub logs the reason and sends `night_mode` `auto` and no template, and the frame keeps the one it cached.
 

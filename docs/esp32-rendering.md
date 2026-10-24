@@ -67,6 +67,16 @@ In `clients/esp32/components/fz_lv`, chosen with `Fernanzeiger > Renderer` in `i
 | The eyes at half resolution | 9.9 ms per frame, 44 fps |
 | Overview | 151 ms to show; 115 ms per page picture (fixed since, see above) |
 
+## The display freeze (October 2026)
+
+**What the board did.** After a tap on the assistant, or when `night_mode` changed, the screen stopped. Five seconds later the task watchdog restarted the chip, and the log said `UI task stopped; the last stage was: lvgl:render`, with both cores in their idle tasks. So the UI task was not looping: it was blocked inside LVGL's render, nine times in one session, with the same register dump each time. On the earlier firmware the same freeze was the "lock up" of the bench after about 35 s.
+
+**Why.** The adapter (`espressif/esp_lvgl_adapter`) rotates every part LVGL renders into the frame buffer with the PPA, the chip's pixel accelerator, and waits for the transaction. The firmware has exactly the combination its README names: ESP32-P4, `TRIPLE_PARTIAL` tear avoidance, rotation (270°). The PPA driver of ESP-IDF 5.5.5 (`esp_driver_ppa/src/ppa_srm.c`) has a workaround for a hardware bug ("DIG-734") that picks the macroblock order from the size of the region. For some region sizes the transaction never finishes, so the flush never returns. Which sizes appear depends on what moved: the eyes after a tap, the whole tile when the night face comes or goes. Espressif's fix is to take the workaround out and always set `bypass_mb_order`.
+
+**The fix.** `clients/esp32/patches/idf-v5.5.5-ppa-srm-hang.patch` is that fix for ESP-IDF 5.5.5 (Espressif's own patch is for 6.0 and does not apply). `patches/apply-idf-patches.sh` applies it, CI runs it before the build, and the project's `CMakeLists.txt` refuses to configure with an ESP-IDF that does not have it. The firmware also now records `lvgl:flush` and `lvgl:flush-wait` while LVGL hands a part to the display: if the freeze comes back with `lvgl:render` it is in drawing, with `lvgl:flush` it is in the adapter.
+
+**Not changed:** `CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2`. The adapter advises one draw unit when the PPA is used for blending; the BSP turns that off, so only rotation uses it.
+
 ## Budgets
 
 Every change to the renderer is measured on the board against these.

@@ -146,8 +146,12 @@ struct RailItem {
 struct IdleSpec {
   std::string home_page;
   int timeout_s = kDefaultIdleS;
-  // Seconds without a touch after which the assistant dozes, by day; 0 never. Omitted: 300.
+  // Seconds without a touch, cue or message after which the assistant idles (doest, the clock big
+  // again), by day; 0 never. Omitted: 120.
   std::optional<int> doze_s;
+  // The same, after which the assistant falls asleep by day and the backlight dims; 0 never. Omitted: 300.
+  std::optional<int> sleep_s;
+  std::optional<int> sleep_brightness;  // percent while it sleeps by day, omitted: 30
 };
 // Quiet hours in minutes after local midnight; from may be after to (across midnight).
 struct QuietSpec {

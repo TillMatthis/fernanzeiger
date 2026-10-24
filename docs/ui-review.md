@@ -10,7 +10,7 @@ Each gap has a proposed fix and a size (S: under an hour, M: a day, L: more). No
 
 | # | What | Why | Size |
 | --- | --- | --- | --- |
-| 1 | A2 below: a cue from the hub holds for ever | You asked for proper assistant states; today an agent that stops leaves the tile "thinking" until the next cue | M, **decide** |
+| 1 | A2 below: a cue from the hub held for ever | Done: the assistant's states return to neutral, idle, sleep and dim | done |
 | 2 | C1: `diag`, `diag_list`, `ev` and `solar` | Need no hub or protocol work; 10 of the 13 placeholder tiles in the real templates | M each |
 | 3 | W1 to W5: the visible layout defects | Seen in pictures of the real templates | S to M |
 | 4 | C1: `status`, `todo`, `ventilation` | Each needs the hub to forward more from Home Assistant first | L each |
@@ -91,7 +91,7 @@ Proposed: one spec file per kind first (as `sensor.md`), then both clients, in t
 
 **A1. The rest states** are built on both clients with shared cases (`design/rest/conformance/`). How they look is not verified: the night face (black, sleeping tile in slate, large dim clock), the doze, and the waking touch at half backlight. See section 6.
 
-**A2. A cue from the hub holds for ever.** `AssistantController::apply_cue` sets the preset and nothing returns it: `denkt_laedt`, `zuhoeren`, `spricht`, `wartet_auf_antwort` and `verlegen_fehler` stay until another cue arrives, so an agent that stops mid-thought leaves the tile thinking. Proposed: each state preset gets a hold time in `assistant-motion.json` (for instance thinking 60 s, speaking 20 s, error 8 s) after which it plays `wach_neutral`, and a cue may carry its own `hold_s`. **decide** where (the motion file is shared by both clients and has conformance cases; a hub-side timer would work for every client at once). M.
+**A2. A cue from the hub held for ever (done).** `AssistantController::apply_cue` set the preset and nothing returned it, and a cue did not count as activity, so a cue that arrived while the panel dozed stayed after the doze was over. Now each state preset has a `returnMs` in `assistant-motion.json` (shared by both clients, `design/motion/conformance/holds.json`), a cue is activity that wakes the assistant and starts the idle count again, and after the idle and sleep times the panel dims (`design/widgets/assistant.md`, "Rest and night").
 
 **A3. Companion glyphs other than `z`** (`cloud`, `listen`, `speak`, `dots`, `warn`, `badge`) are authored and ignored by both runtimes, so thinking, listening and speaking differ from each other by the eyes only. Proposed: draw them, or delete them from the file. **decide**; M.
 

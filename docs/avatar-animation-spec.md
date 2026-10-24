@@ -366,6 +366,7 @@ Other code addresses the avatar only by name. A new avatar is a drop-in replacem
 - Tap on the tile: sequence `bounce_happy`. Fifth tap within 10 s: preset `wuetend` for 4 s, then `wach_neutral`. Taps during the annoyed hold are ignored.
 - Message states (in the frame code): bubble plays sequence `message`; badge uses preset `hat_nachricht`, or `doest` when the message says `eyes: doest`; critical takeover uses preset `alarm` with clock `hidden`; clearing a message goes back to `wach_neutral`. Planned in `docs/system-api-plan.md`, not in the frame code: `wartet_auf_antwort` for an unanswered question, `freut_sich` for 600 ms after an action tap.
 - Voice states planned for the ESP32 client (`docs/esp32-client.md`): `zuhoeren`, `denkt_laedt`, `spricht`.
+- A preset or a looping sequence a cue from the hub sets may carry `returnMs`: after that long the assistant is neutral again (`wach_neutral`, or the badge's look while a message waits). Without it the state lasts until the next cue. A cue also counts as activity for the rest rules (`design/widgets/assistant.md`). Pinned by `design/motion/conformance/holds.json`.
 - A cue that arrives before the first frame is queued and applied on the first frame.
 - Long-press opens the bench.
 

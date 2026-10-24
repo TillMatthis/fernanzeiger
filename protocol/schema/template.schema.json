@@ -110,7 +110,9 @@
       "properties": {
         "home_page": { "$ref": "#/$defs/nonEmpty" },
         "timeout_s": { "type": "integer", "minimum": 1, "default": 60 },
-        "doze_s": { "type": "integer", "minimum": 0, "default": 300 }
+        "doze_s": { "type": "integer", "minimum": 0, "default": 120 },
+        "sleep_s": { "type": "integer", "minimum": 0, "default": 300 },
+        "sleep_brightness": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
       }
     },
     "night": {

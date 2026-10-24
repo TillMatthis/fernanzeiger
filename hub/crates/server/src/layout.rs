@@ -413,15 +413,22 @@ mod tests {
             r#""night": {"#,
             r#""night": {"quiet": {"from": "22:00", "to": "07:00"}, "brightness": 10, "wake_brightness": 50, "#,
         )
-        .replace(r#""idle": {"#, r#""idle": {"doze_s": 300, "#);
+        .replace(
+            r#""idle": {"#,
+            r#""idle": {"doze_s": 120, "sleep_s": 300, "sleep_brightness": 30, "#,
+        );
         let layouts = Layouts::single(parse_template(&with_rest).unwrap());
         let plain = layouts.config_for(&hello("wohnen", 1024, 600, &["layout_profile"]));
         let template = serde_json::to_value(plain.template.unwrap()).unwrap();
         assert!(template["idle"].get("doze_s").is_none());
+        assert!(template["idle"].get("sleep_s").is_none());
+        assert!(template["idle"].get("sleep_brightness").is_none());
         assert!(template["night"].get("quiet").is_none());
         let asked = layouts.config_for(&hello("wohnen", 1024, 600, &["rest"]));
         let template = serde_json::to_value(asked.template.unwrap()).unwrap();
-        assert_eq!(template["idle"]["doze_s"], 300);
+        assert_eq!(template["idle"]["doze_s"], 120);
+        assert_eq!(template["idle"]["sleep_s"], 300);
+        assert_eq!(template["idle"]["sleep_brightness"], 30);
         assert_eq!(template["night"]["quiet"]["to"], "07:00");
         assert_eq!(template["night"]["wake_brightness"], 50);
     }

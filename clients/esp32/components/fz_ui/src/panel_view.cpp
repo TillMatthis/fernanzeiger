@@ -130,6 +130,17 @@ std::optional<Rect> PanelView::assistant_box() const {
 }
 
 Rect PanelView::night_box() const {
+  // The assistant keeps its own space: the night face is its tile on the home page, where it is by day,
+  // with its clock where the habitat puts it. Nothing moves when the panel falls asleep.
+  if (const model::FrameTemplate* t = picture_.frame_template) {
+    if (const model::PageSpec* home = t->page(t->idle.home_page)) {
+      for (const model::WidgetSpec& w : home->widgets) {
+        if (panel::opens_assistant(w.kind)) return tile_box(w);
+      }
+    }
+  }
+  // A template with no assistant tile on its home page: as wide as the grid and as tall as the habitat
+  // is, in the middle.
   Rect grid = profile_->rect(0, 0, profile_->grid.cols, profile_->grid.rows);
   float height = grid.height();
   if (assistant_ != nullptr) {

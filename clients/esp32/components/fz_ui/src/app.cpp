@@ -370,12 +370,17 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
                std::holds_alternative<client::AckReceived>(event)) {
       changed = true;
     } else if (auto* cue = std::get_if<client::AssistantCue>(&event)) {
-      assistant_.apply_cue(client::Cue::from_proto(cue->cue), now);
+      // A cue is activity: it wakes a dozing or sleeping assistant and starts the count again. In the
+      // night face the assistant ignores agent states; only messages follow the night rules.
+      if (!rest_.night_face()) {
+        if (apply_rest(rest_.activity(now), now)) changed = true;
+        assistant_.apply_cue(client::Cue::from_proto(cue->cue), now);
+      }
     } else if (auto* shown = std::get_if<client::MessageShown>(&event)) {
+      apply_rest(rest_.activity(now), now);  // a sleeping assistant wakes first, by day
       if (std::optional<proto::MessageShow> takeover = assistant_.show_message(shown->message, now)) {
         view_.set_takeover(*takeover);
       }
-      rest_.activity(now);
       changed = true;
     } else if (auto* cleared = std::get_if<client::MessageCleared>(&event)) {
       assistant_.clear_message(cleared->clear.id, now);
@@ -423,6 +428,7 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   }
   bool busy = view_.animating(now) || eyes_moving;
   std::int64_t deadline = box ? assistant_.rig().next_deadline(now) : now + 1000;
+  if (std::int64_t own = assistant_.next_deadline_ms(); own >= 0) deadline = std::min(deadline, std::max(own, now + 1));
   deadline = std::min(deadline, (minute_ + 1) * 60000 - wall + now);
   if (std::int64_t idle = nav_.timeout_ms(); idle > 0) deadline = std::min(deadline, now + 1000);
   if (std::int64_t rest = rest_.next_deadline_ms(); rest >= 0) deadline = std::min(deadline, std::max(rest, now + 1));

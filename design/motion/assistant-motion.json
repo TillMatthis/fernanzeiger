@@ -276,7 +276,8 @@
     "rotation": 18,
     "offsetY": 3.4
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 10000
   },
   "aufwachen": {
    "left": {
@@ -385,7 +386,8 @@
     "w": 51.0,
     "h": 37.4
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 8000
   },
   "lacht": {
    "left": {
@@ -398,7 +400,8 @@
     "w": 52.7,
     "h": 37.4
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 6000
   },
   "traurig": {
    "left": {
@@ -409,7 +412,8 @@
     "fill": 0.82,
     "fillCut": -22
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 10000
   },
   "wuetend": {
    "left": {
@@ -420,7 +424,8 @@
     "fill": 0.82,
     "fillCut": 22
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 8000
   },
   "ueberrascht": {
    "left": {
@@ -431,7 +436,8 @@
     "w": 32.3,
     "h": 103.7
    },
-   "clockMode": "hidden"
+   "clockMode": "hidden",
+   "returnMs": 4000
   },
   "aufgeregt": {
    "left": {
@@ -446,7 +452,8 @@
     "rotation": 8,
     "offsetY": -5.1
    },
-   "clockMode": "hidden"
+   "clockMode": "hidden",
+   "returnMs": 8000
   },
   "misstrauisch": {
    "left": {
@@ -457,7 +464,8 @@
     "w": 57.8,
     "h": 17.0
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 8000
   },
   "denkt_laedt": {
    "left": {
@@ -474,7 +482,8 @@
     "rotation": -6
    },
    "companion": "cloud",
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 60000
   },
   "zwinkern": {
    "left": {
@@ -483,7 +492,8 @@
     "offsetY": 8.5
    },
    "right": {},
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 3000
   },
   "zuhoeren": {
    "left": {
@@ -497,7 +507,8 @@
     "h": 56.1
    },
    "companion": "listen",
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 30000
   },
   "spricht": {
    "left": {
@@ -509,7 +520,8 @@
     "squashY": 0.86
    },
    "companion": "speak",
-   "clockMode": "hidden"
+   "clockMode": "hidden",
+   "returnMs": 20000
   },
   "wartet_auf_antwort": {
    "left": {
@@ -523,7 +535,8 @@
     "outline": 7.5
    },
    "companion": "dots",
-   "clockMode": "hidden"
+   "clockMode": "hidden",
+   "returnMs": 90000
   },
   "besorgt_warnung": {
    "left": {
@@ -541,7 +554,8 @@
     "fillCut": -14
    },
    "companion": "warn",
-   "clockMode": "hidden"
+   "clockMode": "hidden",
+   "returnMs": 30000
   },
   "alarm": {
    "left": {
@@ -555,7 +569,8 @@
     "color": "#ffb249"
    },
    "tile": "critical",
-   "clockMode": "hidden"
+   "clockMode": "hidden",
+   "returnMs": 30000
   },
   "verlegen_fehler": {
    "left": {
@@ -572,7 +587,8 @@
     "rotation": 10,
     "offsetY": 5.1
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 8000
   },
   "blick_links": {
    "left": {
@@ -584,7 +600,8 @@
     "rotation": -8,
     "h": 89.2
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 5000
   },
   "blick_rechts": {
    "left": {
@@ -596,7 +613,8 @@
     "rotation": 8,
     "h": 89.2
    },
-   "clockMode": "small"
+   "clockMode": "small",
+   "returnMs": 5000
   },
   "hat_nachricht": {
    "left": {
@@ -1230,7 +1248,8 @@
    "principles": [
     "secondary action",
     "slow-in/out"
-   ]
+   ],
+   "returnMs": 60000
   },
   "alarm": {
    "loop": true,
@@ -1271,7 +1290,8 @@
     "exaggeration",
     "squash & stretch",
     "timing"
-   ]
+   ],
+   "returnMs": 30000
   },
   "peek_right": {
    "principles": [

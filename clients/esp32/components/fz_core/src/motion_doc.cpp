@@ -331,6 +331,7 @@ PresetSpec read_preset(const Value& obj) {
   out.tile = text_or_null(&obj, "tile");
   out.companion = text_or_null(&obj, "companion");
   out.clock_mode = text_or_null(&obj, "clockMode");
+  out.return_ms = at_least(long_num(&obj, "returnMs", 0), 0);
   return out;
 }
 
@@ -417,6 +418,7 @@ std::optional<SequenceSpec> read_sequence(const Value& value) {
   spec.max_ms = at_least(long_num(&value, "maxMs", 0), 0);
   spec.preset = text_or_null(&value, "preset");
   spec.clock_mode = text_or_null(&value, "clockMode");
+  spec.return_ms = at_least(long_num(&value, "returnMs", 0), 0);
   return spec;
 }
 

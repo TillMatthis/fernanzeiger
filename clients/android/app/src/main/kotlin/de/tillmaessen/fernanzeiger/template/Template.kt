@@ -103,8 +103,12 @@ data class RailItem(
 data class IdleSpec(
     val homePage: String,
     val timeoutS: Int,
-    /** Seconds without a touch after which the assistant dozes, by day; 0 never. Omitted: 300. */
+    /** Seconds without a touch, cue or message after which the assistant idles (`doest`), by day; 0 never. Omitted: 120. */
     val dozeS: Int? = null,
+    /** The same, after which the assistant falls asleep by day and the backlight dims; 0 never. Omitted: 300. */
+    val sleepS: Int? = null,
+    /** Backlight percent while it sleeps by day (1 to 100). Omitted: 30. */
+    val sleepBrightness: Int? = null,
 )
 
 /** Quiet hours in minutes after local midnight; [fromMin] may be after [toMin] (across midnight). */
@@ -220,7 +224,11 @@ object TemplateJson {
             JSONObject()
                 .put("home_page", template.idle.homePage)
                 .put("timeout_s", template.idle.timeoutS)
-                .also { obj -> template.idle.dozeS?.let { obj.put("doze_s", it) } },
+                .also { obj ->
+                    template.idle.dozeS?.let { obj.put("doze_s", it) }
+                    template.idle.sleepS?.let { obj.put("sleep_s", it) }
+                    template.idle.sleepBrightness?.let { obj.put("sleep_brightness", it) }
+                },
         )
         root.put(
             "night",
@@ -335,6 +343,15 @@ fun FrameTemplate.validate() {
     }
     if (idle.dozeS != null && idle.dozeS < 0) {
         fail("idle doze_s must not be negative")
+    }
+    if (idle.sleepS != null && idle.sleepS < 0) {
+        fail("idle sleep_s must not be negative")
+    }
+    if (idle.sleepBrightness != null && idle.sleepBrightness !in 1..100) {
+        fail("idle sleep_brightness must be 1 to 100")
+    }
+    if (idle.dozeS != null && idle.sleepS != null && idle.dozeS > 0 && idle.sleepS > 0 && idle.sleepS <= idle.dozeS) {
+        fail("idle sleep_s must be above doze_s")
     }
 }
 
@@ -500,11 +517,13 @@ private fun JSONArray.rail(): List<RailItem> {
 }
 
 private fun idle(obj: JSONObject): IdleSpec {
-    obj.require(setOf("home_page", "timeout_s", "doze_s"), setOf("home_page"))
+    obj.require(setOf("home_page", "timeout_s", "doze_s", "sleep_s", "sleep_brightness"), setOf("home_page"))
     return IdleSpec(
         homePage = obj.requireText("home_page"),
         timeoutS = if (obj.has("timeout_s")) obj.requireInt("timeout_s") else DEFAULT_IDLE_S,
         dozeS = if (obj.has("doze_s")) obj.requireInt("doze_s") else null,
+        sleepS = if (obj.has("sleep_s")) obj.requireInt("sleep_s") else null,
+        sleepBrightness = if (obj.has("sleep_brightness")) obj.requireInt("sleep_brightness") else null,
     )
 }
 

@@ -27,6 +27,7 @@ std::optional<std::int64_t> MessageLayout::show_ms(const std::string& priority, 
 
 Cue Cue::from_proto(const proto::Assistant& assistant) {
   Cue cue;
+  cue.from_hub = true;
   cue.preset = assistant.preset;
   cue.sequence = assistant.sequence;
   if (assistant.look) {
@@ -47,8 +48,39 @@ Cue Cue::from_proto(const proto::Assistant& assistant) {
 AssistantController::AssistantController(motion::AssistantMotion document, std::int64_t seed)
     : rig_(std::move(document), seed) {}
 
+std::int64_t AssistantController::hold_ms(const Cue& cue) const {
+  std::int64_t ms = 0;
+  if (cue.preset) {
+    auto it = rig_.doc().presets.find(*cue.preset);
+    if (it != rig_.doc().presets.end()) ms = std::max(ms, it->second.return_ms);
+  }
+  if (cue.sequence) {
+    auto it = rig_.doc().sequences.find(*cue.sequence);
+    if (it != rig_.doc().sequences.end()) ms = std::max(ms, it->second.return_ms);
+  }
+  return ms;
+}
+
+std::int64_t AssistantController::next_deadline_ms() const {
+  std::int64_t next = -1;
+  auto soon = [&](std::int64_t at) {
+    if (at >= 0 && (next < 0 || at < next)) next = at;
+  };
+  soon(hold_until_);
+  soon(reveal_at_);
+  if (asleep_) soon(doze_until_);
+  if (shown_ && shown_->surface == "bubble" && shown_->show_ms) soon(shown_->started_at + *shown_->show_ms);
+  return next;
+}
+
 void AssistantController::apply_cue(const Cue& cue, std::int64_t now) {
   if (!rig_.started()) rig_.start(now);
+  // Whatever sets the look now ends the state an earlier cue from the hub had; a cue from the hub may
+  // start a new one that ends by itself.
+  hold_until_ = -1;
+  if (cue.from_hub) {
+    if (std::int64_t ms = hold_ms(cue); ms > 0) hold_until_ = now + ms;
+  }
   if (cue.preset && rig_.doc().presets.count(*cue.preset)) rig_.apply_preset(*cue.preset, now);
   if (cue.sequence && rig_.doc().sequences.count(*cue.sequence)) rig_.play_sequence(*cue.sequence, now);
   if (cue.look_x && cue.look_y) rig_.look_at(*cue.look_x, *cue.look_y, now);
@@ -136,8 +168,24 @@ void AssistantController::on_rest(RestEvent event, std::int64_t now) {
       cue.preset = "doest";
       apply_cue(cue, now);
       break;
-    case RestEvent::Sleep: fall_asleep(now); break;
+    case RestEvent::Nap:
+      napping_ = true;
+      rig_.night = true;
+      doze_until_ = -1;
+      cue.sequence = "sleep_close";
+      apply_cue(cue, now);
+      break;
+    case RestEvent::Sleep:
+      if (napping_) {  // already asleep: the night rules start, the eyes do not close again
+        napping_ = false;
+        asleep_ = true;
+        doze_until_ = -1;
+      } else {
+        fall_asleep(now);
+      }
+      break;
     case RestEvent::SleepNow:
+      napping_ = false;
       asleep_ = true;
       rig_.night = true;
       doze_until_ = -1;
@@ -150,6 +198,7 @@ void AssistantController::on_rest(RestEvent event, std::int64_t now) {
       break;
     case RestEvent::Wake:
       asleep_ = false;
+      napping_ = false;
       rig_.night = false;
       doze_until_ = -1;
       cue.sequence = "wake";
@@ -206,6 +255,16 @@ void AssistantController::tick(std::int64_t now) {
     Cue cue;
     cue.preset = "schlaeft";
     apply_cue(cue, now);
+  }
+  if (hold_until_ >= 0 && now >= hold_until_) {
+    hold_until_ = -1;
+    // The state of a cue is over: neutral, or the badge's look while a message waits. A bubble or a
+    // takeover plays by its own timing and is left alone.
+    if (!asleep_ && !napping_ && (!shown_ || shown_->surface == "badge")) {
+      Cue cue;
+      cue.preset = shown_ ? "hat_nachricht" : "wach_neutral";
+      apply_cue(cue, now);
+    }
   }
   demote_bubble(now);
   std::set<std::string> presets;

@@ -8,6 +8,7 @@ The Android runner is `MotionConformanceTest.kt`. The ESP32 runtime runs the sam
 | --- | --- |
 | `primitives.json` | Easing curves, springs, tweens, the shape swap, the blink curve, the random source. |
 | `rig.json` | Scenarios on the whole rig, run against `../assistant-motion.json`. |
+| `holds.json` | How long the state of a cue from the hub lasts (`returnMs`), by preset and sequence. |
 
 A change to the feel of the assistant is a change to these files in the same pull request as the change to `assistant-motion.json` or to a runtime. Add a case when you fix a bug or add behaviour.
 

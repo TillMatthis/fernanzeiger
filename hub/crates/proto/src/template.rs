@@ -149,11 +149,20 @@ pub struct Idle {
     pub home_page: String,
     #[serde(default = "default_idle_timeout")]
     pub timeout_s: u32,
-    /// Seconds without a touch after which the assistant dozes (`doest`), by day.
-    /// Omitted means 300 on the frame; 0 means never. Sent only to a frame that
-    /// listed `rest`.
+    /// Seconds without a touch, cue or message after which the assistant idles
+    /// (`doest`, the clock big again), by day. Omitted means 120 on the frame; 0
+    /// means never. Sent only to a frame that listed `rest`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doze_s: Option<u32>,
+    /// Seconds without a touch, cue or message after which the assistant falls
+    /// asleep by day and the backlight dims to `sleep_brightness`. Omitted means
+    /// 300 on the frame; 0 means never. Sent only to a frame that listed `rest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_s: Option<u32>,
+    /// Backlight percent while the assistant sleeps by day (1 to 100); omitted
+    /// means 30. Sent only to a frame that listed `rest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_brightness: Option<u8>,
 }
 
 /// Quiet hours: the panel sleeps from `from` to `to` (local `HH:MM`, may cross midnight).
@@ -332,6 +341,14 @@ impl FrameTemplate {
                 return Err(format!("night {name} must be 1 to 100"));
             }
         }
+        if matches!(self.idle.sleep_brightness, Some(0) | Some(101..)) {
+            return Err("idle sleep_brightness must be 1 to 100".to_string());
+        }
+        if let (Some(doze), Some(sleep)) = (self.idle.doze_s, self.idle.sleep_s) {
+            if doze > 0 && sleep > 0 && sleep <= doze {
+                return Err("idle sleep_s must be above doze_s".to_string());
+            }
+        }
         Ok(())
     }
 
@@ -339,6 +356,8 @@ impl FrameTemplate {
     pub fn without_rest(&self) -> FrameTemplate {
         let mut template = self.clone();
         template.idle.doze_s = None;
+        template.idle.sleep_s = None;
+        template.idle.sleep_brightness = None;
         template.night.quiet = None;
         template.night.brightness = None;
         template.night.wake_brightness = None;
@@ -538,6 +557,8 @@ mod tests {
                 home_page: "home".to_string(),
                 timeout_s: 60,
                 doze_s: None,
+                sleep_s: None,
+                sleep_brightness: None,
             },
             night: Night {
                 lux_on: 3,
@@ -638,7 +659,9 @@ mod tests {
     #[test]
     fn rest_settings_are_checked_and_stripped_for_a_frame_that_did_not_ask() {
         let mut template = load("kueche-flur.json");
-        template.idle.doze_s = Some(120);
+        template.idle.doze_s = Some(90);
+        template.idle.sleep_s = Some(240);
+        template.idle.sleep_brightness = Some(25);
         template.night.quiet = Some(Box::new(Quiet {
             from: "22:30".to_string(),
             to: "06:45".to_string(),
@@ -649,11 +672,15 @@ mod tests {
             .validate_in(Profiles::builtin().default_profile())
             .unwrap();
         let json = serde_json::to_value(&template).unwrap();
-        assert_eq!(json["idle"]["doze_s"], 120);
+        assert_eq!(json["idle"]["doze_s"], 90);
+        assert_eq!(json["idle"]["sleep_s"], 240);
+        assert_eq!(json["idle"]["sleep_brightness"], 25);
         assert_eq!(json["night"]["quiet"]["from"], "22:30");
         assert_eq!(json["night"]["brightness"], 8);
         let plain = serde_json::to_value(template.without_rest()).unwrap();
-        assert!(plain["idle"].get("doze_s").is_none());
+        for key in ["doze_s", "sleep_s", "sleep_brightness"] {
+            assert!(plain["idle"].get(key).is_none(), "{key}");
+        }
         for key in ["quiet", "brightness", "wake_brightness"] {
             assert!(plain["night"].get(key).is_none(), "{key}");
         }
@@ -689,6 +716,31 @@ mod tests {
             .validate_in(default)
             .unwrap_err()
             .contains("wake_brightness"));
+        let mut bad = template.clone();
+        bad.idle.sleep_brightness = Some(0);
+        assert!(bad
+            .validate_in(default)
+            .unwrap_err()
+            .contains("sleep_brightness"));
+        bad.idle.sleep_brightness = Some(101);
+        assert!(bad
+            .validate_in(default)
+            .unwrap_err()
+            .contains("sleep_brightness"));
+        let mut bad = template.clone();
+        bad.idle.sleep_s = Some(90);
+        assert!(bad
+            .validate_in(default)
+            .unwrap_err()
+            .contains("above doze_s"));
+        // Either may be 0 (never), and sleeping may stand alone.
+        let mut fine = template.clone();
+        fine.idle.doze_s = Some(0);
+        fine.idle.sleep_s = Some(60);
+        fine.validate_in(default).unwrap();
+        fine.idle.doze_s = Some(60);
+        fine.idle.sleep_s = Some(0);
+        fine.validate_in(default).unwrap();
     }
 
     #[test]

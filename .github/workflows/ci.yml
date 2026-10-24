@@ -119,6 +119,8 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           command -v ccache >/dev/null || (apt-get update && apt-get install -y --no-install-recommends ccache)
           . "$IDF_PATH/export.sh"
+          # The PPA driver of ESP-IDF 5.5.5 hangs the display in rotation (docs/esp32-rendering.md)
+          patches/apply-idf-patches.sh
           idf.py set-target esp32p4
           idf.py build
           ccache --show-stats || true

@@ -106,8 +106,10 @@ void native_portrait(const std::string& repo, const std::string& dir) {
   save(s, dir, "7in-native-07-overview");
   rail_tap(0);
   // the panel at rest: dozing, the night face, and woken at night
-  s.settle(300000);
+  s.settle(130000);
   save(s, dir, "7in-native-08-dozing");
+  s.settle(200000);  // five minutes without a touch: asleep by day, the page stays (the backlight dims)
+  save(s, dir, "7in-native-08b-asleep-by-day");
   fz::proto::Config night;
   night.night_mode = fz::proto::NightMode::On;
   night.profile = "wall-600x1024";
@@ -198,5 +200,5 @@ int main(int argc, char** argv) {
   native_portrait(repo, dir);
   seven_inch_portrait(repo, dir);
   android_panel(repo, dir);
-  return written == 33 ? 0 : 1;
+  return written == 34 ? 0 : 1;
 }

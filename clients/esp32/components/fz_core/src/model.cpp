@@ -519,10 +519,12 @@ TemplateResult parse_template(const Value& root) {
     }
     if (const Value* idle = obj.object("idle")) {
       Obj i(*idle, err, "idle");
-      i.fields({"home_page", "timeout_s", "doze_s"}, {"home_page"});
+      i.fields({"home_page", "timeout_s", "doze_s", "sleep_s", "sleep_brightness"}, {"home_page"});
       t.idle.home_page = i.text("home_page");
       t.idle.timeout_s = i.has("timeout_s") ? i.integer("timeout_s") : kDefaultIdleS;
       if (i.has("doze_s")) t.idle.doze_s = i.integer("doze_s");
+      if (i.has("sleep_s")) t.idle.sleep_s = i.integer("sleep_s");
+      if (i.has("sleep_brightness")) t.idle.sleep_brightness = i.integer("sleep_brightness");
     }
     if (const Value* night = obj.object("night")) {
       Obj n(*night, err, "night");
@@ -679,6 +681,13 @@ std::string FrameTemplate::validate(const Profile& profile_) const {
     return "night wake_brightness must be 1 to 100";
   }
   if (idle.doze_s && *idle.doze_s < 0) return "idle doze_s must not be negative";
+  if (idle.sleep_s && *idle.sleep_s < 0) return "idle sleep_s must not be negative";
+  if (idle.sleep_brightness && (*idle.sleep_brightness < 1 || *idle.sleep_brightness > 100)) {
+    return "idle sleep_brightness must be 1 to 100";
+  }
+  if (idle.doze_s && idle.sleep_s && *idle.doze_s > 0 && *idle.sleep_s > 0 && *idle.sleep_s <= *idle.doze_s) {
+    return "idle sleep_s must be above doze_s";
+  }
   return {};
 }
 

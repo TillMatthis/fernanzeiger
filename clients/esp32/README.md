@@ -27,6 +27,7 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 ```bash
 cd clients/esp32
 . ~/esp/esp-idf/export.sh                  # once per terminal
+patches/apply-idf-patches.sh               # once per ESP-IDF checkout: the display freezes without it
 idf.py set-target esp32p4                  # once
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```

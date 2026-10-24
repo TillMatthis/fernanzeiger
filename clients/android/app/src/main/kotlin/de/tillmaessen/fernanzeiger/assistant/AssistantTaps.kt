@@ -15,6 +15,8 @@ object AssistantTapConfig {
 }
 
 data class AssistantCue(
+    /** A cue from the hub: its state ends by itself after the `returnMs` of its preset or sequence. */
+    val fromHub: Boolean = false,
     val preset: String? = null,
     val sequence: String? = null,
     val lookX: Float? = null,

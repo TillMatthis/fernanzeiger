@@ -319,10 +319,17 @@ class FrameActivity : Activity() {
             show()
         }
         socket.onAssistant = { cue ->
-            assistant?.applyAssistant(cue.preset, cue.sequence, cue.look?.x?.toFloat(), cue.look?.y?.toFloat(), cue.clock?.wire)
+            // A cue is activity: it wakes a dozing or sleeping assistant and starts the count again. In
+            // the night face the assistant ignores agent states; only messages follow the night rules.
+            if (!rest.nightFace) {
+                applyRest(rest.activity(SystemClock.uptimeMillis()))
+                updateBacklight()
+                assistant?.applyAssistant(cue.preset, cue.sequence, cue.look?.x?.toFloat(), cue.look?.y?.toFloat(), cue.clock?.wire)
+            }
         }
         socket.onMessageShow = { message ->
-            rest.activity(SystemClock.uptimeMillis())
+            applyRest(rest.activity(SystemClock.uptimeMillis())) // a sleeping assistant wakes first, by day
+            updateBacklight()
             assistant?.showMessage(message)
             if (message.surface == de.tillmaessen.fernanzeiger.proto.MessageSurface.Takeover) {
                 takeoverId = message.id
@@ -486,16 +493,8 @@ class FrameActivity : Activity() {
             }
             return
         }
-        val box = if (night) {
-            // the grid's width, as tall as the habitat is (so its clock keeps its proportions), in the middle
-            val width = PanelGrid.span(PanelGrid.COLS).toFloat()
-            val height = minOf(PanelGrid.SCREEN_H.toFloat(), width * eyes.habitatAspect())
-            val left = (PanelGrid.SCREEN_W - width) / 2f
-            val top = (PanelGrid.SCREEN_H - height) / 2f
-            Box(left, top, left + width, top + height)
-        } else {
-            PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
-        }
+        // The assistant keeps its own space: the night face is its tile on the home page, where it is by day.
+        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
         val space = PanelSpace.of(view.width, view.height)
         val width = (box.width * space.scale).toInt().coerceAtLeast(1)
         val height = (box.height * space.scale).toInt().coerceAtLeast(1)

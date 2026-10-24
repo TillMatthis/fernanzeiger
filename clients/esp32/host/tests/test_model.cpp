@@ -285,18 +285,22 @@ TEST_CASE("templates: the rest settings parse, default and are checked") {
   TemplateResult plain = parse_template(parse_json(template_text(w)), p);
   REQUIRE_MESSAGE(plain.value, plain.error);
   client::RestSettings defaults = client::RestSettings::from_template(*plain.value);
-  CHECK(defaults.doze_s == 300);
+  CHECK(defaults.doze_s == 120);
+  CHECK(defaults.sleep_s == 300);
+  CHECK(defaults.day_brightness == 30);
   CHECK(defaults.quiet_from_min == 22 * 60);
   CHECK(defaults.quiet_to_min == 7 * 60);
   CHECK(defaults.brightness == 10);
   CHECK(defaults.wake_brightness == 50);
-  std::string text = template_text(w, R"([])", R"({"home_page":"home","timeout_s":45,"doze_s":120})");
+  std::string text = template_text(w, R"([])", R"({"home_page":"home","timeout_s":45,"doze_s":90,"sleep_s":240,"sleep_brightness":25})");
   text.replace(text.find("\"delay_s\":30"), 12,
                R"("delay_s":30,"quiet":{"from":"23:15","to":"06:30"},"brightness":7,"wake_brightness":35)");
   TemplateResult set = parse_template(parse_json(text), p);
   REQUIRE_MESSAGE(set.value, set.error);
   client::RestSettings s = client::RestSettings::from_template(*set.value);
-  CHECK(s.doze_s == 120);
+  CHECK(s.doze_s == 90);
+  CHECK(s.sleep_s == 240);
+  CHECK(s.day_brightness == 25);
   CHECK(s.idle_s == 45);
   CHECK(s.quiet_from_min == 23 * 60 + 15);
   CHECK(s.quiet_to_min == 6 * 60 + 30);
@@ -311,6 +315,14 @@ TEST_CASE("templates: the rest settings parse, default and are checked") {
   CHECK(bad(R"(,"wake_brightness":101)").find("wake_brightness") != std::string::npos);
   CHECK(bad(R"(,"sparkle":1)").find("sparkle") != std::string::npos);
   CHECK(bad(R"(,"quiet":{"from":"22:00","to":"07:00"})").empty());
+  // the day-sleep settings of `idle`
+  auto idle_error = [&](const std::string& idle) { return template_error(template_text(w, R"([])", idle), p); };
+  CHECK(idle_error(R"({"home_page":"home","sleep_brightness":0})").find("sleep_brightness") != std::string::npos);
+  CHECK(idle_error(R"({"home_page":"home","sleep_brightness":101})").find("sleep_brightness") != std::string::npos);
+  CHECK(idle_error(R"({"home_page":"home","sleep_s":-1})").find("sleep_s") != std::string::npos);
+  CHECK(idle_error(R"({"home_page":"home","doze_s":90,"sleep_s":90})").find("above doze_s") != std::string::npos);
+  CHECK(idle_error(R"({"home_page":"home","doze_s":0,"sleep_s":60})").empty());
+  CHECK(idle_error(R"({"home_page":"home","doze_s":60,"sleep_s":0})").empty());
 }
 
 TEST_CASE("templates: unknown fields and nulls are rejected, unknown widget kinds are not") {

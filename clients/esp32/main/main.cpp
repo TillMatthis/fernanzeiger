@@ -128,6 +128,13 @@ void on_render_start(lv_event_t*) {
   panel.render_from = esp_timer_get_time();
 }
 
+// Inside a render LVGL hands each part to the display (the adapter rotates it with the PPA and copies
+// it to a frame buffer). A stall there reads `lvgl:flush`, or `lvgl:flush-wait` while LVGL waits for the
+// display; a stall in drawing reads `lvgl:render`.
+void on_flush_start(lv_event_t*) { fz::ui::breadcrumb("lvgl:flush"); }
+void on_flush_wait_start(lv_event_t*) { fz::ui::breadcrumb("lvgl:flush-wait"); }
+void on_back_to_render(lv_event_t*) { fz::ui::breadcrumb("lvgl:render"); }
+
 void on_render_ready(lv_event_t*) {
   fz::ui::breadcrumb("lvgl:rendered");
   auto us = static_cast<std::uint32_t>(esp_timer_get_time() - panel.render_from);
@@ -279,6 +286,10 @@ extern "C" void app_main(void) {
   lv_display_add_event_cb(display, on_frame, LV_EVENT_REFR_READY, nullptr);
   lv_display_add_event_cb(display, on_render_start, LV_EVENT_RENDER_START, nullptr);
   lv_display_add_event_cb(display, on_render_ready, LV_EVENT_RENDER_READY, nullptr);
+  lv_display_add_event_cb(display, on_flush_start, LV_EVENT_FLUSH_START, nullptr);
+  lv_display_add_event_cb(display, on_back_to_render, LV_EVENT_FLUSH_FINISH, nullptr);
+  lv_display_add_event_cb(display, on_flush_wait_start, LV_EVENT_FLUSH_WAIT_START, nullptr);
+  lv_display_add_event_cb(display, on_back_to_render, LV_EVENT_FLUSH_WAIT_FINISH, nullptr);
   lv_obj_add_event_cb(app->object(), on_touch_log, LV_EVENT_PRESSED, nullptr);
   lv_obj_add_event_cb(app->object(), on_touch_log, LV_EVENT_RELEASED, nullptr);
 #ifdef CONFIG_FZ_BENCH

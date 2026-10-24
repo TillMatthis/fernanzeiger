@@ -80,7 +80,7 @@ void rail_tap(host::Stage& s, std::size_t i) {
 
 }  // namespace
 
-TEST_CASE("rest: the night face is black with the assistant asleep in the middle, the same in both renderers") {
+TEST_CASE("rest: the night face is black with the assistant asleep in its own space, the same in both renderers") {
   Both b;
   b.each([](host::Stage& s) { s.settle(500); });
   b.each([](host::Stage& s) { night_mode(s, fz::proto::NightMode::On); });
@@ -91,13 +91,23 @@ TEST_CASE("rest: the night face is black with the assistant asleep in the middle
     CHECK(s->app().assistant().asleep());
     CHECK(sleeping_look(*s));
     pngio::Image image = s->shoot();
+    // the tile is where the assistant is on the home page by day: nothing moves when the panel sleeps
+    const fz::model::PageSpec* home = s->app().nav().frame_template()->page("home");
+    const fz::model::WidgetSpec* tile = nullptr;
+    for (const auto& w : home->widgets) {
+      if (w.kind == "assistant") tile = &w;
+    }
+    REQUIRE(tile != nullptr);
+    Rect own = s->rect(tile->col, tile->row, tile->w, tile->h);
     Rect box = s->app().view().night_box();
-    CHECK(box.width() == doctest::Approx(536.0));
-    CHECK(box.height() < 300.0f);  // as tall as the habitat is, not the whole grid
-    CHECK(image.pixel(2, 2) == night.bg);                    // the corners are black
-    CHECK(image.pixel(300, 20) == night.bg);                 // so is the top: no page, no rail
-    CHECK(image.pixel(300, 1010) == night.bg);               // and the bottom: no rail
-    CHECK(image.pixel(40, static_cast<int>(box.top) + 10) != night.bg);  // the tile
+    CHECK(box.left == doctest::Approx(own.left));
+    CHECK(box.top == doctest::Approx(own.top));
+    CHECK(box.width() == doctest::Approx(own.width()));
+    CHECK(box.height() == doctest::Approx(own.height()));
+    CHECK(image.pixel(2, 2) == night.bg);                                        // the corners are black
+    CHECK(image.pixel(300, static_cast<int>(box.bottom) + 40) == night.bg);      // so is what lay under the tile
+    CHECK(image.pixel(300, 1010) == night.bg);                                   // and the bottom: no rail
+    CHECK(image.pixel(40, static_cast<int>(box.top) + 10) != night.bg);          // the tile
   }
   CHECK(b.drawn_light.back() == 10);
   CHECK(b.native_light.back() == 10);
@@ -188,10 +198,16 @@ TEST_CASE("rest: a waking touch whose release never comes does not leave the pan
   CHECK(s.app().nav().page_id() == "licht");
 }
 
-TEST_CASE("rest: by day the assistant dozes after five minutes and a touch rouses it and counts") {
+fz::proto::Assistant cue_preset(const char* preset_name) {
+  fz::proto::Assistant cue;
+  cue.preset = preset_name;
+  return cue;
+}
+
+TEST_CASE("rest: by day the assistant idles after two minutes and a touch rouses it and counts") {
   Both b;
   b.each([](host::Stage& s) { s.settle(500); });
-  b.each([](host::Stage& s) { s.settle(301000); });
+  b.each([](host::Stage& s) { s.settle(121000); });
   for (host::Stage* s : {&b.drawn, &b.native}) {
     CHECK(s->app().rest().state() == fz::client::RestState::Dozing);
     CHECK(preset(*s) == "doest");
@@ -206,6 +222,117 @@ TEST_CASE("rest: by day the assistant dozes after five minutes and a touch rouse
   b.each([](host::Stage& s) { s.settle(1000); });
   for (host::Stage* s : {&b.drawn, &b.native}) CHECK(preset(*s) == "wach_neutral");
   CHECK(b.drawn_light.empty());  // the backlight is 100 all day: reported once at the start
+}
+
+TEST_CASE("rest: after five minutes it falls asleep by day, the page stays and dims, the first touch only wakes it") {
+  Both b;
+  b.each([](host::Stage& s) { s.settle(500); });
+  b.each([](host::Stage& s) { s.settle(305000); });  // and the eyes close: sleep_close takes 3.6 s
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(s->app().rest().state() == fz::client::RestState::DaySleep);
+    CHECK(sleeping_look(*s));
+    CHECK_FALSE(s->app().rest().night_face());  // not the night face: the page is still there
+    CHECK_FALSE(s->app().assistant().asleep());  // the night rules for messages are for the night
+    CHECK(s->app().assistant().napping());
+  }
+  CHECK(b.drawn_light.back() == 30);
+  CHECK(b.native_light.back() == 30);
+  b.compare("napping");
+  // a touch on the rail: only wakes, the page does not change
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    s->session().take_actions();
+    rail_tap(*s, 1);
+    CHECK(s->app().nav().page_id() == "home");
+    CHECK(s->app().rest().state() == fz::client::RestState::Awake);
+    CHECK_FALSE(s->app().assistant().napping());
+    CHECK(s->session().take_actions().empty());
+  }
+  CHECK(b.drawn_light.back() == 100);
+  CHECK(b.native_light.back() == 100);
+  b.each([](host::Stage& s) { s.settle(1500); });
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(preset(*s) == "wach_neutral");
+    CHECK_FALSE(sleeping_look(*s));
+    rail_tap(*s, 1);  // the next touch counts
+    CHECK(s->app().nav().page_id() == "licht");
+  }
+  b.compare("awake again");
+}
+
+TEST_CASE("rest: a cue from the hub wakes a dozing or napping assistant and starts the count again") {
+  Both b;
+  b.each([](host::Stage& s) { s.settle(500); });
+  b.each([](host::Stage& s) { s.settle(121000); });  // idle
+  b.each([](host::Stage& s) {
+    s.session().on_text(s.hub().text(cue_preset("zuhoeren")));
+    s.settle(100);
+  });
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(s->app().rest().state() == fz::client::RestState::Awake);
+    CHECK(preset(*s) == "zuhoeren");
+  }
+  // 100 s later it would still be before the doze that the cue pushed back; 130 s later it is idle again
+  b.each([](host::Stage& s) { s.settle(100000); });
+  for (host::Stage* s : {&b.drawn, &b.native}) CHECK(s->app().rest().state() == fz::client::RestState::Awake);
+  b.each([](host::Stage& s) { s.settle(30000); });
+  for (host::Stage* s : {&b.drawn, &b.native}) CHECK(s->app().rest().state() == fz::client::RestState::Dozing);
+  b.each([](host::Stage& s) { s.settle(200000); });  // asleep by day
+  for (host::Stage* s : {&b.drawn, &b.native}) CHECK(s->app().rest().state() == fz::client::RestState::DaySleep);
+  b.each([](host::Stage& s) {
+    s.session().on_text(s.hub().text(cue_preset("freut_sich")));
+    s.settle(300);
+  });
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(s->app().rest().state() == fz::client::RestState::Awake);
+    CHECK_FALSE(sleeping_look(*s));
+    CHECK(preset(*s) == "freut_sich");
+  }
+  CHECK(b.drawn_light.back() == 100);
+  CHECK(b.native_light.back() == 100);
+}
+
+TEST_CASE("rest: a message wakes a napping assistant by day and plays as the sender asked") {
+  Both b;
+  b.each([](host::Stage& s) { s.settle(500); });
+  b.each([](host::Stage& s) { s.settle(301000); });
+  for (host::Stage* s : {&b.drawn, &b.native}) CHECK(s->app().rest().state() == fz::client::RestState::DaySleep);
+  b.each([](host::Stage& s) {
+    s.session().on_text(s.hub().text(message("m1", fz::proto::MessageSurface::Bubble, fz::proto::MessagePriority::Normal)));
+    s.settle(2000);
+  });
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(s->app().rest().state() == fz::client::RestState::Awake);
+    REQUIRE(s->app().assistant().shown().has_value());
+    CHECK(s->app().assistant().shown()->surface == "bubble");  // by day it is not turned into a badge
+    CHECK_FALSE(sleeping_look(*s));
+  }
+  CHECK(b.drawn_light.back() == 100);
+}
+
+TEST_CASE("rest: in the night face the assistant ignores agent states") {
+  Both b;
+  b.each([](host::Stage& s) { night_mode(s, fz::proto::NightMode::On); });
+  b.each([](host::Stage& s) { s.settle(5000); });
+  b.each([](host::Stage& s) {
+    s.session().on_text(s.hub().text(cue_preset("spricht")));
+    s.settle(500);
+  });
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(s->app().rest().night_face());
+    CHECK(sleeping_look(*s));
+    CHECK(preset(*s) != "spricht");
+  }
+  CHECK(b.drawn_light.back() == 10);
+  // a touched night panel is awake, and then a cue is shown
+  b.each([](host::Stage& s) { s.tap(300, 500); });
+  b.each([](host::Stage& s) {
+    s.session().on_text(s.hub().text(cue_preset("spricht")));
+    s.settle(300);
+  });
+  for (host::Stage* s : {&b.drawn, &b.native}) {
+    CHECK(s->app().rest().state() == fz::client::RestState::AwakeAtNight);
+    CHECK(preset(*s) == "spricht");
+  }
 }
 
 TEST_CASE("rest: at night a message waits as a badge, and the waking touch shows it as a bubble") {

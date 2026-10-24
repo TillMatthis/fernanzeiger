@@ -82,6 +82,8 @@ data class PresetSpec(
     val companion: String? = null,
     /** Layout name from `habitat.layouts`: small, large, or hidden. */
     val clockMode: String? = null,
+    /** How long a state a cue from the hub set lasts before the assistant is neutral again; 0 until the next cue. */
+    val returnMs: Long = 0L,
 )
 
 data class Keyframe(
@@ -102,6 +104,8 @@ data class SequenceSpec(
     val maxMs: Long = 0L,
     val preset: String? = null,
     val clockMode: String? = null,
+    /** As for a preset: a looping sequence a cue started ends after this. */
+    val returnMs: Long = 0L,
 )
 
 data class BlinkSpec(

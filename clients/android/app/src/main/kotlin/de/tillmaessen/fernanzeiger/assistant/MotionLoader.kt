@@ -150,6 +150,7 @@ object MotionLoader {
             tile = textOrNull(obj, "tile"),
             companion = textOrNull(obj, "companion"),
             clockMode = textOrNull(obj, "clockMode"),
+            returnMs = longNum(obj, "returnMs", 0L).coerceAtLeast(0L),
         )
     }
 
@@ -282,6 +283,7 @@ object MotionLoader {
                 maxMs = longNum(value, "maxMs", 0L).coerceAtLeast(0L),
                 preset = textOrNull(value, "preset"),
                 clockMode = textOrNull(value, "clockMode"),
+                returnMs = longNum(value, "returnMs", 0L).coerceAtLeast(0L),
             )
             else -> null
         }

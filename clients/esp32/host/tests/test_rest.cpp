@@ -25,6 +25,7 @@ const char* name_of(RestState s) {
   switch (s) {
     case RestState::Awake: return "awake";
     case RestState::Dozing: return "dozing";
+    case RestState::DaySleep: return "daySleep";
     case RestState::Asleep: return "asleep";
     case RestState::AwakeAtNight: return "awakeAtNight";
   }
@@ -35,6 +36,7 @@ const char* name_of(RestEvent e) {
   switch (e) {
     case RestEvent::None: return "none";
     case RestEvent::Doze: return "doze";
+    case RestEvent::Nap: return "nap";
     case RestEvent::Sleep: return "sleep";
     case RestEvent::SleepNow: return "sleepNow";
     case RestEvent::Wake: return "wake";
@@ -62,6 +64,8 @@ TEST_CASE("rest conformance: every scenario of design/rest/conformance/rest.json
     RestSettings settings;
     if (const Value* s = scenario.find("settings")) {
       if (const Value* v = s->find("doze_s")) settings.doze_s = static_cast<int>(v->as_double());
+      if (const Value* v = s->find("sleep_s")) settings.sleep_s = static_cast<int>(v->as_double());
+      if (const Value* v = s->find("sleep_brightness")) settings.day_brightness = static_cast<int>(v->as_double());
       if (const Value* v = s->find("idle_s")) settings.idle_s = static_cast<int>(v->as_double());
       if (const Value* v = s->find("quiet_from")) settings.quiet_from_min = minutes(v->as_string());
       if (const Value* v = s->find("quiet_to")) settings.quiet_to_min = minutes(v->as_string());
@@ -90,7 +94,7 @@ TEST_CASE("rest conformance: every scenario of design/rest/conformance/rest.json
         event = t.event;
         swallow = t.swallow;
       } else if (op == "activity") {
-        rest.activity(now);
+        event = rest.activity(now);
       } else if (op == "mode") {
         mode = mode_of(step.find("night_mode")->as_string());
         rest.configure(settings, mode);

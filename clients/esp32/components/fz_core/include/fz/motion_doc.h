@@ -64,6 +64,9 @@ struct PresetSpec {
   std::optional<std::string> tile, companion;
   // Layout name from `habitat.layouts`: small, large, or hidden.
   std::optional<std::string> clock_mode;
+  // How long a state a cue from the hub set lasts before the assistant is neutral again; 0 until the
+  // next cue.
+  std::int64_t return_ms = 0;
 };
 
 struct Keyframe {
@@ -80,6 +83,7 @@ struct SequenceSpec {
   bool loop = false;
   std::int64_t period_ms = 0, max_ms = 0;
   std::optional<std::string> preset, clock_mode;
+  std::int64_t return_ms = 0;  // as for a preset: a looping sequence a cue started ends after this
 };
 
 struct BlinkSpec {

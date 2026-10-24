@@ -4,7 +4,8 @@
   {
    "name": "by day the assistant dozes after doze_s and a touch wakes it without being swallowed",
    "settings": {
-    "doze_s": 300
+    "doze_s": 300,
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -73,7 +74,8 @@
   {
    "name": "doze_s 0 never dozes",
    "settings": {
-    "doze_s": 0
+    "doze_s": 0,
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -100,7 +102,8 @@
   {
    "name": "a touch restarts the doze time and a message counts as activity",
    "settings": {
-    "doze_s": 100
+    "doze_s": 100,
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -224,7 +227,10 @@
       "nightFace": false
      }
     }
-   ]
+   ],
+   "settings": {
+    "sleep_s": 0
+   }
   },
   {
    "name": "winter time: quiet hours follow the local clock",
@@ -248,13 +254,17 @@
       "state": "asleep"
      }
     }
-   ]
+   ],
+   "settings": {
+    "sleep_s": 0
+   }
   },
   {
    "name": "a window that does not cross midnight",
    "settings": {
     "quiet_from": "13:00",
-    "quiet_to": "15:00"
+    "quiet_to": "15:00",
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -318,14 +328,18 @@
       "state": "asleep"
      }
     }
-   ]
+   ],
+   "settings": {
+    "sleep_s": 0
+   }
   },
   {
    "name": "the first touch at night only wakes, the page shows dimmed, and the panel sleeps again after idle_s",
    "settings": {
     "idle_s": 60,
     "brightness": 8,
-    "wake_brightness": 40
+    "wake_brightness": 40,
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -408,14 +422,18 @@
       "backlight": 100
      }
     }
-   ]
+   ],
+   "settings": {
+    "sleep_s": 0
+   }
   },
   {
    "name": "dozing when quiet hours start: asleep",
    "settings": {
     "quiet_from": "10:00",
     "quiet_to": "11:00",
-    "doze_s": 60
+    "doze_s": 60,
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -515,13 +533,17 @@
       "state": "asleep"
      }
     }
-   ]
+   ],
+   "settings": {
+    "sleep_s": 0
+   }
   },
   {
    "name": "night_mode on keeps a touched panel awake only until idle_s too",
    "night_mode": "on",
    "settings": {
-    "idle_s": 30
+    "idle_s": 30,
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -559,7 +581,8 @@
    "zone": "central_europe",
    "settings": {
     "quiet_from": "02:30",
-    "quiet_to": "04:00"
+    "quiet_to": "04:00",
+    "sleep_s": 0
    },
    "steps": [
     {
@@ -614,6 +637,405 @@
      "expect": {
       "event": "wake",
       "state": "awake"
+     }
+    }
+   ]
+  },
+  {
+   "name": "by day the assistant idles after doze_s, falls asleep after sleep_s and the backlight dims",
+   "settings": {
+    "doze_s": 120,
+    "sleep_s": 300,
+    "sleep_brightness": 30
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T10:00:00Z",
+     "expect": {
+      "event": "none",
+      "state": "awake",
+      "backlight": 100,
+      "deadline_ms": 120000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 119999,
+     "wall": "2026-10-23T10:01:59Z",
+     "expect": {
+      "event": "none",
+      "state": "awake"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 120000,
+     "wall": "2026-10-23T10:02:00Z",
+     "expect": {
+      "event": "doze",
+      "state": "dozing",
+      "backlight": 100,
+      "nightFace": false,
+      "deadline_ms": 300000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 299999,
+     "wall": "2026-10-23T10:04:59Z",
+     "expect": {
+      "event": "none",
+      "state": "dozing"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 300000,
+     "wall": "2026-10-23T10:05:00Z",
+     "expect": {
+      "event": "nap",
+      "state": "daySleep",
+      "backlight": 30,
+      "nightFace": false,
+      "deadline_ms": -1
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 900000,
+     "wall": "2026-10-23T10:15:00Z",
+     "expect": {
+      "event": "none",
+      "state": "daySleep",
+      "backlight": 30
+     }
+    }
+   ]
+  },
+  {
+   "name": "the first touch on a napping panel only wakes it, the backlight comes back and the count starts again",
+   "settings": {
+    "doze_s": 120,
+    "sleep_s": 300,
+    "sleep_brightness": 30
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T10:00:00Z",
+     "expect": {
+      "event": "none"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 300000,
+     "wall": "2026-10-23T10:05:00Z",
+     "expect": {
+      "event": "nap",
+      "state": "daySleep",
+      "backlight": 30
+     }
+    },
+    {
+     "op": "touch",
+     "now_ms": 400000,
+     "wall": "2026-10-23T10:06:40Z",
+     "expect": {
+      "event": "wake",
+      "swallow": true,
+      "state": "awake",
+      "backlight": 100,
+      "deadline_ms": 520000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 519999,
+     "wall": "2026-10-23T10:08:39Z",
+     "expect": {
+      "event": "none",
+      "state": "awake"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 520000,
+     "wall": "2026-10-23T10:08:40Z",
+     "expect": {
+      "event": "doze",
+      "state": "dozing"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a cue or a message wakes a dozing or napping assistant by day, without a touch",
+   "settings": {
+    "doze_s": 100,
+    "sleep_s": 200,
+    "sleep_brightness": 20
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T10:00:00Z",
+     "expect": {
+      "event": "none"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 100000,
+     "wall": "2026-10-23T10:01:40Z",
+     "expect": {
+      "event": "doze",
+      "state": "dozing"
+     }
+    },
+    {
+     "op": "activity",
+     "now_ms": 150000,
+     "wall": "2026-10-23T10:02:30Z",
+     "expect": {
+      "event": "rouse",
+      "state": "awake",
+      "backlight": 100,
+      "deadline_ms": 250000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 250000,
+     "wall": "2026-10-23T10:04:10Z",
+     "expect": {
+      "event": "doze",
+      "state": "dozing"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 350000,
+     "wall": "2026-10-23T10:05:50Z",
+     "expect": {
+      "event": "nap",
+      "state": "daySleep",
+      "backlight": 20
+     }
+    },
+    {
+     "op": "activity",
+     "now_ms": 360000,
+     "wall": "2026-10-23T10:06:00Z",
+     "expect": {
+      "event": "wake",
+      "state": "awake",
+      "backlight": 100,
+      "nightFace": false,
+      "deadline_ms": 460000
+     }
+    },
+    {
+     "op": "activity",
+     "now_ms": 400000,
+     "wall": "2026-10-23T10:06:40Z",
+     "expect": {
+      "event": "none",
+      "state": "awake",
+      "deadline_ms": 500000
+     }
+    }
+   ]
+  },
+  {
+   "name": "without doze_s the assistant sleeps straight from awake, and a sleep_s that is not above doze_s wins",
+   "settings": {
+    "doze_s": 0,
+    "sleep_s": 60,
+    "sleep_brightness": 40
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T10:00:00Z",
+     "expect": {
+      "event": "none",
+      "deadline_ms": 60000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 60000,
+     "wall": "2026-10-23T10:01:00Z",
+     "expect": {
+      "event": "nap",
+      "state": "daySleep",
+      "backlight": 40
+     }
+    }
+   ]
+  },
+  {
+   "name": "sleep_s equal to doze_s skips the doze",
+   "settings": {
+    "doze_s": 100,
+    "sleep_s": 100
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T10:00:00Z",
+     "expect": {
+      "event": "none",
+      "deadline_ms": 100000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 100000,
+     "wall": "2026-10-23T10:01:40Z",
+     "expect": {
+      "event": "nap",
+      "state": "daySleep"
+     }
+    }
+   ]
+  },
+  {
+   "name": "quiet hours that begin while the panel naps put it to night sleep without closing the eyes again",
+   "settings": {
+    "doze_s": 0,
+    "sleep_s": 60,
+    "sleep_brightness": 30,
+    "brightness": 8,
+    "quiet_from": "22:00",
+    "quiet_to": "07:00"
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T21:58:00Z",
+     "expect": {
+      "event": "none",
+      "state": "awake"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 60000,
+     "wall": "2026-10-23T21:59:00Z",
+     "expect": {
+      "event": "nap",
+      "state": "daySleep",
+      "backlight": 30
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 120000,
+     "wall": "2026-10-23T22:00:00Z",
+     "expect": {
+      "event": "sleep",
+      "state": "asleep",
+      "backlight": 8,
+      "nightFace": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "asleep at night, a cue changes nothing and the panel stays asleep",
+   "settings": {
+    "doze_s": 0,
+    "sleep_s": 0,
+    "brightness": 8
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T23:00:00Z",
+     "expect": {
+      "event": "sleepNow",
+      "state": "asleep",
+      "nightFace": true
+     }
+    },
+    {
+     "op": "activity",
+     "now_ms": 5000,
+     "wall": "2026-10-23T23:00:05Z",
+     "expect": {
+      "event": "none",
+      "state": "asleep",
+      "backlight": 8,
+      "nightFace": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a touched night panel stays awake while cues arrive",
+   "settings": {
+    "doze_s": 0,
+    "sleep_s": 0,
+    "idle_s": 60,
+    "wake_brightness": 50
+   },
+   "steps": [
+    {
+     "op": "tick",
+     "now_ms": 0,
+     "wall": "2026-10-23T23:00:00Z",
+     "expect": {
+      "event": "sleepNow",
+      "state": "asleep"
+     }
+    },
+    {
+     "op": "touch",
+     "now_ms": 10000,
+     "wall": "2026-10-23T23:00:10Z",
+     "expect": {
+      "event": "wake",
+      "swallow": true,
+      "state": "awakeAtNight",
+      "backlight": 50
+     }
+    },
+    {
+     "op": "activity",
+     "now_ms": 50000,
+     "wall": "2026-10-23T23:00:50Z",
+     "expect": {
+      "event": "none",
+      "state": "awakeAtNight",
+      "deadline_ms": 110000
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 109999,
+     "wall": "2026-10-23T23:01:49Z",
+     "expect": {
+      "event": "none",
+      "state": "awakeAtNight"
+     }
+    },
+    {
+     "op": "tick",
+     "now_ms": 110000,
+     "wall": "2026-10-23T23:01:50Z",
+     "expect": {
+      "event": "sleep",
+      "state": "asleep"
      }
     }
    ]

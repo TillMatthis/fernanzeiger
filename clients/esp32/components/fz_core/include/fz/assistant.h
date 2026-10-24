@@ -39,6 +39,8 @@ struct MessageLayout {
 
 // One thing the hub (or the tile itself) asks the eyes to do.
 struct Cue {
+  // A cue from the hub: its state ends by itself after the preset's or sequence's `returnMs`.
+  bool from_hub = false;
   std::optional<std::string> preset;
   std::optional<std::string> sequence;
   std::optional<float> look_x, look_y;
@@ -69,6 +71,12 @@ class AssistantController {
 
   // Apply a cue now. Unknown presets and sequences are ignored.
   void apply_cue(const Cue& cue, std::int64_t now);
+  // How long the state of `cue` lasts: its preset's or sequence's `returnMs`, the longer of the two;
+  // 0 when it lasts until the next cue. Only a cue from the hub is ended this way.
+  std::int64_t hold_ms(const Cue& cue) const;
+  // The next time tick() does something by itself (a state ending, a badge revealed, a bubble
+  // turning into a badge), or -1.
+  std::int64_t next_deadline_ms() const;
   // The template's `options.clock` of the tile.
   void set_template_clock(const std::optional<std::string>& raw, std::int64_t now);
 
@@ -76,12 +84,14 @@ class AssistantController {
   std::optional<proto::MessageShow> show_message(const proto::MessageShow& message, std::int64_t now);
   void clear_message(const std::string& id, std::int64_t now);
 
-  // The panel rests (protocol/README.md, "Rest and night"): the assistant dozes, goes to sleep
-  // (night on, `sleep_close`, the sleeping pose) or wakes (night off, `wake`).
+  // The panel rests (protocol/README.md, "Rest and night"): the assistant idles (`doest`), naps by
+  // day or sleeps at night (night look on, `sleep_close`, the sleeping pose), or wakes (night look
+  // off, `wake`). A nap differs from night sleep in one thing: messages still wake it.
   void on_rest(RestEvent event, std::int64_t now);
   // While asleep a message changes the eyes only if it is important (`doest` for kNightEyesMs, then
   // asleep again): no bubble, no other pose.
   bool asleep() const { return asleep_; }
+  bool napping() const { return napping_; }
   // The first touch after sleep, once on_rest(Wake) has run: a badge that came in meanwhile plays
   // again as a bubble. False when there is none, or while still asleep.
   bool reveal(std::int64_t now);
@@ -99,7 +109,9 @@ class AssistantController {
   void fall_asleep(std::int64_t now);
 
   motion::RigRuntime rig_;
-  bool asleep_ = false;
+  bool asleep_ = false;    // night sleep: the night rules for messages
+  bool napping_ = false;   // day sleep: the eyes are shut, messages wake it
+  std::int64_t hold_until_ = -1;  // a state a cue from the hub set ends then
   std::int64_t reveal_at_ = -1;   // after waking: reveal a waiting badge at this time
   std::int64_t doze_until_ = -1;  // an important message at night: asleep again at this time
   motion::AssistantTaps taps_;

@@ -86,7 +86,9 @@ class TemplateValidationTest {
     fun theRestSettingsDefaultParseAndAreChecked() {
         val plain = TemplateJson.parse(page(""))
         val defaults = Rest.Settings.from(plain)
-        assertEquals(300, defaults.dozeS)
+        assertEquals(120, defaults.dozeS)
+        assertEquals(300, defaults.sleepS)
+        assertEquals(30, defaults.dayBrightness)
         assertEquals(22 * 60, defaults.quietFromMin)
         assertEquals(7 * 60, defaults.quietToMin)
         assertEquals(10, defaults.brightness)
@@ -98,13 +100,15 @@ class TemplateValidationTest {
               "frame_id": "demo",
               "pages": [{"id":"home","title":"Home","type":"grid","widgets":[]}],
               "rail": [],
-              "idle": {"home_page": "home", "timeout_s": 45, "doze_s": 120},
+              "idle": {"home_page": "home", "timeout_s": 45, "doze_s": 90, "sleep_s": 240, "sleep_brightness": 25},
               "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30,
                         "quiet": {"from": "23:15", "to": "06:30"}, "brightness": 7, "wake_brightness": 35}
             }
         """.trimIndent()
         val settings = Rest.Settings.from(TemplateJson.parse(raw))
-        assertEquals(120, settings.dozeS)
+        assertEquals(90, settings.dozeS)
+        assertEquals(240, settings.sleepS)
+        assertEquals(25, settings.dayBrightness)
         assertEquals(45, settings.idleS)
         assertEquals(23 * 60 + 15, settings.quietFromMin)
         assertEquals(6 * 60 + 30, settings.quietToMin)
@@ -122,6 +126,14 @@ class TemplateValidationTest {
         assertFails("wake_brightness", night(",\"wake_brightness\":101"))
         assertFails("sparkle", night(",\"sparkle\":1"))
         TemplateJson.parse(night(",\"quiet\":{\"from\":\"22:00\",\"to\":\"07:00\"}"))
+
+        fun idle(settings: String) = page("").replace("\"timeout_s\":60", "\"timeout_s\":60, $settings")
+        assertFails("sleep_brightness", idle("\"sleep_brightness\": 0"))
+        assertFails("sleep_brightness", idle("\"sleep_brightness\": 101"))
+        assertFails("sleep_s", idle("\"sleep_s\": -1"))
+        assertFails("above doze_s", idle("\"doze_s\": 90, \"sleep_s\": 90"))
+        TemplateJson.parse(idle("\"doze_s\": 0, \"sleep_s\": 60"))
+        TemplateJson.parse(idle("\"doze_s\": 60, \"sleep_s\": 0"))
     }
 
     private fun assertFails(needle: String, raw: String) {

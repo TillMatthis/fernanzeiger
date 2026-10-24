@@ -56,7 +56,9 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
     private var shown: ShownMessage? = null
     private var pendingMessage: Message.MessageShow? = null
     private var pendingRest: Rest.Event? = null
-    private var asleep = false
+    private var holdUntil = -1L // a state a cue from the hub set ends then
+    private var asleep = false // night sleep: the night rules for messages
+    private var napping = false // day sleep: the eyes are shut, messages wake it
     private var dozeUntil = -1L
     private var revealAt = -1L
     private val frameCallback = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
@@ -326,6 +328,15 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             dozeUntil = -1L
             applyCue(AssistantCue(preset = "schlaeft"), allowPending = false)
         }
+        if (holdUntil in 0..now) {
+            holdUntil = -1L
+            // The state of a cue is over: neutral, or the badge's look while a message waits. A bubble or
+            // a takeover plays by its own timing and is left alone.
+            val current = shown
+            if (!asleep && !napping && (current == null || current.surface == "badge")) {
+                applyCue(AssistantCue(preset = if (current != null) "hat_nachricht" else "wach_neutral"), allowPending = false)
+            }
+        }
         demoteBubble(now)
         val calm = taps.calmPreset(now, runtime.doc.presets.keys)
         if (calm != null) {
@@ -531,13 +542,26 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             Rest.Event.NONE -> Unit
             Rest.Event.DOZE -> applyCue(AssistantCue(preset = "doest"), allowPending = false)
             Rest.Event.ROUSE -> applyCue(AssistantCue(preset = "wach_neutral"), allowPending = false)
-            Rest.Event.SLEEP -> {
-                asleep = true
+            Rest.Event.NAP -> {
+                napping = true
                 runtime.night = true
                 dozeUntil = -1L
                 applyCue(AssistantCue(sequence = "sleep_close"), allowPending = false)
             }
+            Rest.Event.SLEEP -> {
+                if (napping) { // already asleep: the night rules start, the eyes do not close again
+                    napping = false
+                    asleep = true
+                    dozeUntil = -1L
+                } else {
+                    asleep = true
+                    runtime.night = true
+                    dozeUntil = -1L
+                    applyCue(AssistantCue(sequence = "sleep_close"), allowPending = false)
+                }
+            }
             Rest.Event.SLEEP_NOW -> {
+                napping = false
                 asleep = true
                 runtime.night = true
                 dozeUntil = -1L
@@ -545,6 +569,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             }
             Rest.Event.WAKE -> {
                 asleep = false
+                napping = false
                 runtime.night = false
                 dozeUntil = -1L
                 applyCue(AssistantCue(sequence = "wake"), allowPending = false)
@@ -564,9 +589,6 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         shown = current.copy(surface = "bubble", startedAt = now, showMs = MessageLayout.showMs(current.priority, "bubble"))
         applyCue(AssistantCue(sequence = "message"), allowPending = false)
     }
-
-    /** Height over width of the habitat: the night face keeps the clock's proportions. */
-    fun habitatAspect(): Float = runtime.doc.habitat.refH / runtime.doc.habitat.refW
 
     private fun demoteBubble(now: Long) {
         val current = shown ?: return
@@ -593,7 +615,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
 
     fun applyAssistant(preset: String?, sequence: String?, lookX: Float?, lookY: Float?, clock: String?) {
         applyCue(
-            AssistantCue(preset = preset, sequence = sequence, lookX = lookX, lookY = lookY, clock = clock),
+            AssistantCue(fromHub = true, preset = preset, sequence = sequence, lookX = lookX, lookY = lookY, clock = clock),
             allowPending = true,
         )
     }
@@ -607,6 +629,15 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         }
         val now = frameNow
         var changed = false
+        // Whatever sets the look now ends the state an earlier cue from the hub had; a cue from the hub
+        // may start a new one that ends by itself.
+        holdUntil = -1L
+        if (cue.fromHub) {
+            val hold = CueHold.holdMs(runtime.doc, cue.preset, cue.sequence)
+            if (hold > 0L) {
+                holdUntil = now + hold
+            }
+        }
         if (cue.preset != null && runtime.doc.presets.containsKey(cue.preset)) {
             runtime.applyPreset(cue.preset, now)
             changed = true
@@ -654,7 +685,7 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         if (calm > now) {
             deadline = minOf(deadline, calm)
         }
-        for (at in longArrayOf(dozeUntil, revealAt)) {
+        for (at in longArrayOf(dozeUntil, revealAt, holdUntil)) {
             if (at > now) {
                 deadline = minOf(deadline, at)
             }
