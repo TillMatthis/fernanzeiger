@@ -82,9 +82,16 @@ TEST_CASE("fixtures: the values the shared fixtures promise") {
 
   auto snap = proto::parse(support::read(support::repo("protocol/fixtures/snapshot.json")));
   const auto& s = std::get<proto::Snapshot>(snap.envelope->message);
-  REQUIRE(s.entities.size() == 2);
+  REQUIRE(s.entities.size() == 4);
   CHECK(s.entities[1].kind == proto::EntityKind::Cover);
   CHECK(s.entities[1].position == 70);
+  CHECK(s.entities[2].kind == proto::EntityKind::Sensor);
+  CHECK(s.entities[2].state == "21.5");
+  CHECK(s.entities[2].unit == "°C");
+  CHECK(s.entities[2].device_class == "temperature");
+  CHECK(s.entities[3].kind == proto::EntityKind::BinarySensor);
+  CHECK(!s.entities[3].unit.has_value());
+  CHECK(s.entities[3].device_class == "door");
   CHECK(s.layout_id == "default");
 
   auto config = proto::parse(support::read(support::repo("protocol/fixtures/config.json")));

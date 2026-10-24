@@ -201,3 +201,125 @@ async fn snapshot_and_command_follow_home_assistant() {
     assert_eq!(delta["body"]["entities"][0]["id"], "light.kitchen");
     assert_eq!(delta["body"]["entities"][0]["state"], "off");
 }
+
+/// A Home Assistant that sends one state event with sensor attributes, then keeps the socket open.
+async fn mock_sensors(listener: TcpListener) {
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut socket: HaSocket = accept_async(stream).await.unwrap();
+    socket
+        .send(Message::Text(
+            r#"{"type":"auth_required","ha_version":"2024.1.0"}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    let _ = next_text(&mut socket).await;
+    socket
+        .send(Message::Text(
+            r#"{"type":"auth_ok","ha_version":"2024.1.0"}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    let _ = next_text(&mut socket).await;
+    socket
+        .send(Message::Text(
+            r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    socket
+        .send(Message::Text(
+            r#"{"id":1,"type":"event","event":{"a":{"sensor.hall":{"s":"21.5","a":{"friendly_name":"Hall","unit_of_measurement":"°C","device_class":"temperature"}},"binary_sensor.door":{"s":"on","a":{"friendly_name":"Door","device_class":"door"}},"sensor.bare":{"s":"7","a":{"friendly_name":"Bare","unit_of_measurement":""}},"light.kitchen":{"s":"on","a":{"friendly_name":"Kitchen","unit_of_measurement":"x","device_class":"y"}}}}}"#
+                .to_string(),
+        ))
+        .await
+        .unwrap();
+    while timeout(Duration::from_secs(10), socket.next())
+        .await
+        .is_ok()
+    {}
+}
+
+async fn frame_snapshot(addr: SocketAddr, features: Value) -> Vec<Value> {
+    let (socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    let mut socket: FrameSocket = socket;
+    socket
+        .send(Message::Text(
+            json!({
+                "t": "hello",
+                "v": 1,
+                "seq": 1,
+                "body": {
+                    "frame_id": "panel",
+                    "app_version": "0.1.0",
+                    "protocol_version": 1,
+                    "screen": { "width": 1280, "height": 800 },
+                    "features": features
+                }
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    let snapshot = next_text(&mut socket).await;
+    assert_eq!(snapshot["t"], "snapshot");
+    snapshot["body"]["entities"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn unit_and_device_class_go_only_to_a_frame_that_listed_entity_units() {
+    let ha_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ha_addr = ha_listener.local_addr().unwrap();
+    tokio::spawn(mock_sensors(ha_listener));
+    let config = HaConfig::from_parts(&format!("ws://{ha_addr}/api/websocket"), "test-token")
+        .expect("config");
+    let state = AppState::with_home_assistant(config);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        serve_with(listener, state).await.unwrap();
+    });
+    timeout(WAIT, async {
+        loop {
+            if health(addr).await["entities"] == 4 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("entities did not arrive");
+
+    // A frame that listed nothing gets what it always got.
+    let plain = frame_snapshot(addr, json!([])).await;
+    let find = |entities: &[Value], id: &str| -> Value {
+        entities
+            .iter()
+            .find(|entity| entity["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is missing"))
+            .clone()
+    };
+    for id in [
+        "sensor.hall",
+        "binary_sensor.door",
+        "sensor.bare",
+        "light.kitchen",
+    ] {
+        let entity = find(&plain, id);
+        assert!(entity.get("unit").is_none(), "{id}: {entity}");
+        assert!(entity.get("device_class").is_none(), "{id}: {entity}");
+    }
+
+    // A frame that listed the feature gets them for sensors and binary sensors only.
+    let asked = frame_snapshot(addr, json!(["entity_units"])).await;
+    let hall = find(&asked, "sensor.hall");
+    assert_eq!(hall["unit"], "°C");
+    assert_eq!(hall["device_class"], "temperature");
+    assert_eq!(hall["state"], "21.5");
+    let door = find(&asked, "binary_sensor.door");
+    assert_eq!(door["device_class"], "door");
+    assert!(door.get("unit").is_none());
+    let bare = find(&asked, "sensor.bare");
+    assert!(bare.get("unit").is_none(), "an empty unit is left out");
+    let light = find(&asked, "light.kitchen");
+    assert!(light.get("unit").is_none() && light.get("device_class").is_none());
+}

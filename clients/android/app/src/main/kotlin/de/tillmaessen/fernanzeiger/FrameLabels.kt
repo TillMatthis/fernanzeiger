@@ -28,6 +28,7 @@ object FrameLabels {
     const val ENTITY = "Entität"
     const val KIND = "Art"
     const val STATE = "Zustand"
+    const val CLASS = "Klasse"
     const val MODE = "Modus"
     const val TARGET = "Soll"
     const val CURRENT = "Ist"
@@ -70,7 +71,7 @@ object FrameLabels {
             "cover", "cover_group" -> "Rollo"
             "todo" -> "Liste"
             "climate" -> "Klima"
-            "sensor" -> "Sensor"
+            "sensor", "binary_sensor" -> "Sensor"
             "clock" -> "Uhr"
             "light" -> LIGHT
             "switch" -> SWITCH

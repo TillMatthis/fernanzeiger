@@ -55,9 +55,9 @@ build/esp32-host/fz_sim --hub 192.168.1.20:8787                  # your hub, as 
 build/esp32-host/fz_sim --hub fernanzeiger.local:8787 --frame kueche-flur --profile wall-1280x800
 ```
 
-The mouse is the finger; a long press is holding the button. `--zoom 2` doubles the window. Against a hub, the simulator says `hello` like the board will (`layout_profile`), gets the template the hub has for its `frame_id`, and shows up in `/api/v1/frames`; agents can drive it through the API.
+The mouse is the finger; a long press is holding the button. `--zoom 2` doubles the window. Against a hub, the simulator says `hello` like the board will (`layout_profile`, `rest`, `entity_units`), gets the template the hub has for its `frame_id`, and shows up in `/api/v1/frames`; agents can drive it through the API.
 
-`fz_shots <dir>` writes a picture of every scene (each page, the sheets, a message, an alarm, the 10 inch template) without a window. CI uploads them as the `esp32-screens` artifact.
+`fz_shots <dir>` writes a picture of every scene (each page, the sheets, a message, an alarm, the 10 inch template) without a window. CI uploads them as the `esp32-screens` artifact. `fz_shots <dir> --pages <template.json> <frame_id> <profile> <prefix> [native]` shoots every page of one template (the rail pages and the overview), for looking at a real template on a profile.
 
 ## Image tests
 

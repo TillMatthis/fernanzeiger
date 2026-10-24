@@ -286,6 +286,11 @@ std::vector<Intent> PanelView::down(float x, float y, std::int64_t now) {
       press_toward(key, kPressDim, now);
       return out;
     }
+    // A tile with no tap, a sensor, still takes the long press that opens its details.
+    if (w.kind == "sensor" || w.kind == "binary_sensor") {
+      tap_key_ = key;
+      return out;
+    }
   }
   return out;
 }

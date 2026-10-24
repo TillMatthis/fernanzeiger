@@ -61,6 +61,9 @@ data class WidgetSpec(
         return (node as? JsonTree.Bool)?.value ?: default
     }
 
+    /** A whole number option, or null when it is missing or not a number. */
+    fun optionInt(key: String): Int? = (options[key] as? JsonTree.Num)?.value?.toInt()
+
     fun optionInts(key: String): List<Int>? {
         val array = options[key] as? JsonTree.Arr ?: return null
         return array.items.map { node ->

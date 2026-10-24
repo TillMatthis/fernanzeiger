@@ -169,6 +169,9 @@ void PanelView::draw_page(Painter& p, const model::PageSpec& page, const Picture
       draw_scene(p, w, box, flash, alpha);
     } else if (k == "scene_bar") {
       draw_scene_bar(p, w, box, feed, alpha);
+    } else if (k == "sensor" || k == "binary_sensor") {
+      const client::SensorFace* face = w.entity.single() != nullptr ? feed.sensor(*w.entity.single()) : nullptr;
+      draw_sensor(p, w, box, face, alpha);
     } else if (k == "cover" || k == "cover_group") {
       std::vector<const client::CoverFace*> members;
       for (const std::string& id : w.entity.ids) {
@@ -303,8 +306,10 @@ void PanelView::draw_details(Painter& p, const std::string& key, float reveal) {
   draw_close(p, panel);
   p.text(upper_de(page->title), panel.left + 32.0f, panel.top + 48.0f,
          style(Face::Bold, type_->label, Align::Left, type_->track_label, theme_.day.muted, 1));
-  p.text(w->option_text("label").value_or(w->label()), panel.left + 32.0f, panel.top + 100.0f,
-         style(Face::Display, type_->title, Align::Left, 0, theme_.day.text, 1));
+  const client::SensorFace* reported =
+      (w->kind == "sensor" || w->kind == "binary_sensor") && w->entity.single() != nullptr ? picture_.feed.sensor(*w->entity.single()) : nullptr;
+  p.text(w->option_text("label").value_or(reported != nullptr && !reported->name.empty() ? reported->name : w->label()),
+         panel.left + 32.0f, panel.top + 100.0f, style(Face::Display, type_->title, Align::Left, 0, theme_.day.text, 1));
   std::vector<std::string> lines;
   lines.push_back(std::string(labels::kKind) + ": " + w->kind);
   if (!w->entity.ids.empty()) {
@@ -319,6 +324,10 @@ void PanelView::draw_details(Painter& p, const std::string& key, float reveal) {
       lines.push_back(std::string(labels::kBrightness) + ": " + std::to_string(client::TileBoard::percent(face->brightness)) +
                       " %");
     }
+  }
+  if (w->kind == "sensor" || w->kind == "binary_sensor") {
+    client::SensorReading reading = client::sensor::reading(reported, w->option_text("unit"), w->option_int("decimals"));
+    for (const std::string& line : client::sensor::detail_lines(reported, reading)) lines.push_back(line);
   }
   if (w->kind == "climate") {
     const client::ClimateFace* c = nullptr;
@@ -419,12 +428,13 @@ void PanelView::draw_takeover(Painter& p) {
 // ---- tiles ----
 
 void PanelView::draw_header(Painter& p, const Rect& box, const model::WidgetSpec& w, const std::string& label,
-                            const theme::Ink& ink, Color icon_color, float alpha) {
+                            const theme::Ink& ink, Color icon_color, float alpha, const icons::Icon* shape) {
   const float pad = static_cast<float>(theme_.shape.tile_pad), icon = 28.0f;
   TextStyle st = style(Face::Bold, type_->label_size(w.w, w.h), Align::Left, type_->label_tracking(w.w, w.h), ink.sub, alpha);
   std::string fitted = p.tracked(upper_de(label), box.width() - pad * 2.0f - icon - 8.0f, st);
   p.text(fitted, box.left + pad, box.top + pad + type_->label_size(w.w, w.h), st);
-  p.icon(icon_set().for_kind(w.kind, w.option_text("icon")), box.right - pad - icon, box.top + pad, icon, icon_color, alpha);
+  if (shape == nullptr) shape = icon_set().for_kind(w.kind, w.option_text("icon"));
+  p.icon(shape, box.right - pad - icon, box.top + pad, icon, icon_color, alpha);
   if (w.placeholder()) draw_chip(p, labels::kTodo, box.right - pad, box.top + 52.0f, alpha);
 }
 
@@ -519,6 +529,28 @@ void PanelView::draw_placeholder(Painter& p, const model::WidgetSpec& w, const R
   const float pad = static_cast<float>(theme_.shape.tile_pad);
   p.text(labels::kUnavailable, box.left + pad, box.bottom - pad,
          style(Face::Semi, type_->value, Align::Left, type_->track_value, ink.fg, alpha));
+}
+
+void PanelView::draw_sensor(Painter& p, const model::WidgetSpec& w, const Rect& box, const client::SensorFace* face,
+                            float alpha) {
+  client::SensorReading reading = client::sensor::reading(face, w.option_text("unit"), w.option_int("decimals"));
+  theme::Ink ink = reading.active ? theme_.on_light() : theme_.tint(w.option_text("tint"));
+  float fade = alpha * (reading.unavailable ? 0.5f : 1.0f);
+  const float pad = static_cast<float>(theme_.shape.tile_pad);
+  p.round(box, static_cast<float>(theme_.shape.radius), ink.bg, fade);
+  std::string label = w.option_text("label").value_or(face != nullptr && !face->name.empty() ? face->name : labels::kind_title(w.kind));
+  const icons::Icon* shape = icon_set().get(w.option_text("icon").value_or(client::sensor::icon(face)));
+  if (shape == nullptr) shape = icon_set().get("gauge");
+  draw_header(p, box, w, label, ink, reading.active ? ink.fg : ink.sub, fade, shape);
+  bool large = w.w >= 2 && w.h >= 2;
+  float baseline = large ? box.top + 150.0f : box.bottom - pad;
+  TextStyle value = style(Face::Semi, large ? type_->value_l : type_->value, Align::Left, type_->track_value, ink.fg, fade);
+  TextStyle unit = style(Face::Semi, large ? 28.0f : type_->unit, Align::Left, 0, ink.sub, fade);
+  float gap = reading.unit.empty() ? 0.0f : client::sensor::unit_gap(reading.unit);
+  float unit_width = reading.unit.empty() ? 0.0f : gap + p.measure(reading.unit, unit);
+  std::string shown = p.fit(reading.value, box.width() - pad * 2.0f - unit_width, value);
+  p.text(shown, box.left + pad, baseline, value);
+  if (!reading.unit.empty()) p.text(reading.unit, box.left + pad + p.measure(shown, value) + gap, baseline, unit);
 }
 
 void PanelView::draw_scene(Painter& p, const model::WidgetSpec& w, const Rect& box, bool flash, float alpha) {

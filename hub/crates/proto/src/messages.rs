@@ -88,6 +88,14 @@ pub struct EntityState {
     /// Climate `hvac_action` (`heating`, `idle`, …). Omitted when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hvac_action: Option<String>,
+    /// A sensor's `unit_of_measurement` (`°C`, `%`, `W`). Sent only to a frame that listed
+    /// `entity_units`; omitted when the sensor has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// A sensor's `device_class` (`temperature`, `door`, …). Sent only to a frame that listed
+    /// `entity_units`; omitted when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_class: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -113,6 +121,9 @@ pub struct Hello {
 
 /// The client reads `config.profile`, the id of the screen profile the hub chose for it.
 pub const FEATURE_LAYOUT_PROFILE: &str = "layout_profile";
+
+/// The client reads `unit` and `device_class` of sensor and binary sensor entities.
+pub const FEATURE_ENTITY_UNITS: &str = "entity_units";
 
 /// The client reads `template.night.quiet`, `.brightness`, `.wake_brightness` and
 /// `template.idle.doze_s`, and rests the panel (doze, sleep, night face) by them.

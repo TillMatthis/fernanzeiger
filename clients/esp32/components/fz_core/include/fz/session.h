@@ -18,6 +18,7 @@
 #include "fz/controls.h"
 #include "fz/model.h"
 #include "fz/proto.h"
+#include "fz/sensor.h"
 
 namespace fz::client {
 
@@ -27,7 +28,8 @@ struct SessionConfig {
   std::string frame_id;
   std::string app_version;
   proto::Screen screen;
-  std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest};
+  std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest,
+                                       proto::kFeatureEntityUnits};
 };
 
 // What the transport has to do.
@@ -123,6 +125,8 @@ class Session {
   const SceneBoard& scenes() const { return scenes_; }
   CoverBoard& covers() { return covers_; }
   const CoverBoard& covers() const { return covers_; }
+  SensorBoard& sensors() { return sensors_; }
+  const SensorBoard& sensors() const { return sensors_; }
   ClimateBoard& climate() { return climate_; }
   const ClimateBoard& climate() const { return climate_; }
   // The last forecast and calendar the hub sent. Each message replaces the one before.
@@ -179,6 +183,7 @@ class Session {
   TileBoard tiles_;
   SceneBoard scenes_;
   CoverBoard covers_;
+  SensorBoard sensors_;
   ClimateBoard climate_;
   proto::Forecast forecast_;
   proto::Calendar calendar_;

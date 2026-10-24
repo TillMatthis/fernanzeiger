@@ -2,6 +2,9 @@
 // with real touches against the demo hub and writes one PNG per scene.
 //
 //   fz_shots <out_dir>
+//   fz_shots <out_dir> --pages <template.json> <frame_id> <profile> <prefix> [native]
+//
+// The second form shoots every page the rail shows of one template, and the overview.
 #include <cstdio>
 #include <string>
 
@@ -162,9 +165,30 @@ void android_panel(const std::string& repo, const std::string& dir) {
 
 }  // namespace
 
+// Every page of one template, as the rail lists them, and the overview.
+int every_page(const std::string& dir, const std::string& template_path, const std::string& frame_id, const std::string& profile,
+               const std::string& prefix, bool native) {
+  host::Stage s(FZ_REPO_ROOT, template_path, frame_id, profile, native);
+  auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
+  for (std::size_t i = 0; i < rail.size(); ++i) {
+    const auto& box = rail[i].box;
+    s.tap((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    s.settle(200);
+    save(s, dir, prefix + "-" + (rail[i].overview ? std::string("alles") : rail[i].page));
+  }
+  return written > 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
+  if (argc == 7 || argc == 8) {
+    if (std::string(argv[2]) != "--pages") {
+      std::fprintf(stderr, "usage: fz_shots <out_dir> --pages <template.json> <frame_id> <profile> <prefix> [native]\n");
+      return 2;
+    }
+    return every_page(argv[1], argv[3], argv[4], argv[5], argv[6], argc == 8 && std::string(argv[7]) == "native");
+  }
   if (argc != 2) {
-    std::fprintf(stderr, "usage: fz_shots <out_dir>\n");
+    std::fprintf(stderr, "usage: fz_shots <out_dir> [--pages <template.json> <frame_id> <profile> <prefix> [native]]\n");
     return 2;
   }
   std::string repo = FZ_REPO_ROOT, dir = argv[1];

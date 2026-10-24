@@ -426,3 +426,62 @@ TEST_CASE("drawing a page in slices, as LVGL does on the board, gives the same p
     CHECK_MESSAGE(bad <= 16, "page " << page << ": " << bad << " pixels differ between the whole and the sliced drawing");
   }
 }
+
+// ---- sensors ----
+
+namespace {
+
+host::Stage sensor_page() {
+  return host::Stage(repo(), repo() + "/clients/esp32/host/ui/demo-sensoren.json", "wand-7zoll-demo", "wall-1024x600");
+}
+
+}  // namespace
+
+TEST_CASE("pictures: sensors and binary sensors in each state") {
+  host::Stage s = sensor_page();
+  pngio::Image page = s.shoot();
+  golden(crop(page, s.rect(0, 0, 1, 1)), "7in-sensor-1x1-temperature");
+  golden(crop(page, s.rect(1, 0, 1, 1)), "7in-sensor-1x1-humidity");
+  golden(crop(page, s.rect(2, 0, 2, 1)), "7in-sensor-2x1-power");
+  golden(crop(page, s.rect(4, 0, 1, 1)), "7in-sensor-1x1-door-open");
+  golden(crop(page, s.rect(0, 1, 2, 2)), "7in-sensor-2x2-energy");
+  golden(crop(page, s.rect(2, 1, 1, 1)), "7in-sensor-1x1-motion-off");
+  golden(crop(page, s.rect(3, 1, 1, 1)), "7in-sensor-1x1-text");
+  golden(crop(page, s.rect(4, 1, 1, 1)), "7in-sensor-1x1-unavailable");
+  golden(crop(page, s.rect(2, 2, 2, 1)), "7in-sensor-2x1-tint");
+  golden(crop(page, s.rect(4, 2, 1, 1)), "7in-sensor-1x1-todo");
+}
+
+TEST_CASE("sensors: the tile follows the hub, a tap does nothing, a long press opens the details") {
+  host::Stage s = sensor_page();
+  const Rect door = s.rect(4, 0, 1, 1);
+  const Rect hall = s.rect(0, 0, 1, 1);
+  pngio::Image before = s.shoot();
+  CHECK(at(before, door.left + 8, door.bottom - 4) == colours().accent);  // the door is open: amber
+  CHECK(at(before, hall.left + 8, hall.bottom - 4) == colours().surface);
+  CHECK(at(before, s.rect(0, 1, 2, 2).left + 8, s.rect(0, 1, 2, 2).bottom - 4) == colours().lime);  // options.tint
+
+  // The door closes: the entity_delta turns the tile into the off tile.
+  fz::proto::EntityDelta delta;
+  fz::proto::EntityState closed = demo::entity("binary_sensor.haustuer", fz::proto::EntityKind::BinarySensor, "Haustür", "off");
+  closed.device_class = "door";
+  delta.entities = {closed};
+  s.session().on_text(s.hub().text(delta));
+  s.settle(100);
+  pngio::Image after = s.shoot();
+  CHECK(at(after, door.left + 8, door.bottom - 4) == colours().surface);
+
+  // A tap neither sends a command nor opens anything.
+  s.session().take_actions();
+  s.tap((hall.left + hall.right) / 2, (hall.top + hall.bottom) / 2);
+  CHECK(sent_kinds(s).empty());
+  CHECK_FALSE(s.app().nav().overlay_key().has_value());
+  CHECK_FALSE(s.app().nav().details_key().has_value());
+
+  s.long_press((hall.left + hall.right) / 2, (hall.top + hall.bottom) / 2);
+  CHECK(s.app().nav().details_key() == std::string("sensoren/flur"));
+  fz::client::panel::Sheets sheets = fz::client::panel::sheets(s.app().view().profile());
+  golden(crop(s.shoot(), sheets.details), "7in-sheet-sensor-details");
+  s.tap(10, 10);
+  CHECK_FALSE(s.app().nav().details_key().has_value());
+}

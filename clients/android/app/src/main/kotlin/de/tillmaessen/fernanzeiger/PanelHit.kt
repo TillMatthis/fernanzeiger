@@ -113,7 +113,7 @@ object PanelHit {
     }
 
     fun opensDetails(kind: String): Boolean {
-        return kind == "light" || kind == "switch" || kind == "climate"
+        return kind == "light" || kind == "switch" || kind == "climate" || kind == "sensor" || kind == "binary_sensor"
     }
 
     /** Habitat tile. The template kind is still open; both names are accepted. */

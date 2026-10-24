@@ -60,6 +60,7 @@ A client says what it can do in `hello.features`. The hub sends a message type o
 | --- | --- | --- |
 | `layout_profile` | `config.profile` | ESP32 7 inch, then Android |
 | `rest` | `template.idle.doze_s`, `template.night.quiet`, `.brightness`, `.wake_brightness` | ESP32 7 inch and Android |
+| `entity_units` | `unit` and `device_class` on `sensor` and `binary_sensor` entities | ESP32 7 inch and Android |
 | `assistant` | `assistant` cues (today sent to every frame) | all with a habitat tile |
 | `messages` | `message_show`, `message_clear` | all with a screen |
 | `audio_out` | announcements and sounds on `/audio` | ESP32 |

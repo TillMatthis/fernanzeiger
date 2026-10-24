@@ -12,6 +12,7 @@ Screen positions (rail, overview, sheets) come from the profile. Inside a tile, 
 | `climate` and the heating sheet | [climate.md](climate.md) |
 | `weather` | [weather.md](weather.md) |
 | `calendar` | [calendar.md](calendar.md) |
+| `sensor`, `binary_sensor` | [sensor.md](sensor.md) |
 | `clock`, `title` | [clock.md](clock.md) |
 | `assistant` (also `habitat`) | [assistant.md](assistant.md) |
 | anything else | [placeholder.md](placeholder.md) |

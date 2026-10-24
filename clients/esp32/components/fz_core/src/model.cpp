@@ -345,6 +345,12 @@ std::optional<std::vector<int>> WidgetSpec::option_ints(std::string_view key) co
   return out;
 }
 
+std::optional<int> WidgetSpec::option_int(std::string_view key) const {
+  const Value* v = options.find(key);
+  if (v == nullptr || !v->is_number()) return std::nullopt;
+  return static_cast<int>(v->as_double());
+}
+
 std::string WidgetSpec::label() const {
   if (auto text = option_text("label")) return *text;
   if (auto text = option_text("text")) return *text;

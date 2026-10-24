@@ -293,6 +293,8 @@ TEST_CASE("panel: dimmer presets and the slider") {
   CHECK(panel::brightness_at(100, 500, 0) == 255);
   CHECK(panel::brightness_at(100, 500, 900) == 0);
   CHECK(panel::opens_details("climate"));
+  CHECK(panel::opens_details("sensor"));
+  CHECK(panel::opens_details("binary_sensor"));
   CHECK_FALSE(panel::opens_details("scene"));
   CHECK(panel::opens_assistant("habitat"));
   CHECK(panel::opens_assistant("assistant"));

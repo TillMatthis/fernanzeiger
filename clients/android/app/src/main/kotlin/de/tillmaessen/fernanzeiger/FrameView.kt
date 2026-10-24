@@ -16,6 +16,7 @@ data class PanelFeed(
     val events: List<de.tillmaessen.fernanzeiger.proto.CalendarEvent> = emptyList(),
     val climates: Map<String, ClimateFace> = emptyMap(),
     val covers: Map<String, CoverFace> = emptyMap(),
+    val sensors: Map<String, SensorFace> = emptyMap(),
     /** Scene names the hub reported, and the scenes that lit up after a tap. */
     val sceneNames: Map<String, String> = emptyMap(),
     val flashing: Set<String> = emptySet(),
@@ -180,6 +181,7 @@ class FrameView(context: Context) : View(context) {
                 detailsKey,
                 picture.faces,
                 picture.feed.climates,
+                picture.feed.sensors,
                 motion(now, detailsStart, detailsFrom, detailsTo, Motion.OVERLAY_IN_MS),
             )
         }
@@ -372,6 +374,11 @@ class FrameView(context: Context) : View(context) {
                 tapKey = key
                 tapAction = action
                 pressToward(key, 0.7f)
+                return
+            }
+            // A tile with no tap, a sensor, still takes the long press that opens its details.
+            if (widget.kind == "sensor" || widget.kind == "binary_sensor") {
+                tapKey = key
                 return
             }
         }

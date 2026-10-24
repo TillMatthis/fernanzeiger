@@ -379,6 +379,8 @@ private fun JSONArray.entities(): List<EntityState> {
                 "current_temperature",
                 "target_temperature",
                 "hvac_action",
+                "unit",
+                "device_class",
             ),
             setOf("id", "kind", "name", "state"),
         )
@@ -387,6 +389,8 @@ private fun JSONArray.entities(): List<EntityState> {
         entity.denyNull("current_temperature")
         entity.denyNull("target_temperature")
         entity.denyNull("hvac_action")
+        entity.denyNull("unit")
+        entity.denyNull("device_class")
         EntityState(
             id = entity.requireText("id"),
             kind = kind,
@@ -397,6 +401,8 @@ private fun JSONArray.entities(): List<EntityState> {
             targetTemperature = entity.optionalDeci("target_temperature"),
             hvacAction = if (entity.has("hvac_action")) entity.requireText("hvac_action") else null,
             position = entity.optionalPosition(),
+            unit = if (entity.has("unit")) entity.requireText("unit") else null,
+            deviceClass = if (entity.has("device_class")) entity.requireText("device_class") else null,
         )
     }
 }
@@ -564,6 +570,8 @@ private fun List<EntityState>.toJsonArray(): JSONArray {
                     entity.currentTemperature?.let { obj.put("current_temperature", deciJson(it)) }
                     entity.targetTemperature?.let { obj.put("target_temperature", deciJson(it)) }
                     entity.hvacAction?.let { obj.put("hvac_action", it) }
+                    entity.unit?.let { obj.put("unit", it) }
+                    entity.deviceClass?.let { obj.put("device_class", it) }
                 },
         )
     }

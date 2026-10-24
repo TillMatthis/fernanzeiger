@@ -540,3 +540,48 @@ TEST_CASE("native: the bench's walk through every page, three times, with the ey
   frames(5);
   CHECK(s.native()->shown_page() == "home");
 }
+
+TEST_CASE("native: sensor tiles look like the drawn ones, and follow the hub") {
+  const std::string path = repo() + "/clients/esp32/host/ui/demo-sensoren.json";
+  host::Stage drawn(repo(), path, "wand-7zoll-demo", "wall-1024x600");
+  host::Stage native(repo(), path, "wand-7zoll-demo", "wall-1024x600", true);
+  rest(drawn);
+  rest(native);
+  int bad = differing(drawn.shoot(), native.shoot(), 40);
+  CHECK_MESSAGE(bad <= 200, bad << " pixels differ (allowed 200)");
+
+  // The same entity_delta on both: the door closes and the power goes up past 1000.
+  for (host::Stage* s : {&drawn, &native}) {
+    fz::proto::EntityDelta delta;
+    fz::proto::EntityState door = demo::entity("binary_sensor.haustuer", fz::proto::EntityKind::BinarySensor, "Haustür", "off");
+    door.device_class = "door";
+    fz::proto::EntityState power = demo::entity("sensor.leistung", fz::proto::EntityKind::Sensor, "Leistung", "999.96");
+    power.unit = "W";
+    power.device_class = "power";
+    delta.entities = {door, power};
+    s->session().on_text(s->hub().text(delta));
+    s->settle(200);
+  }
+  pngio::Image after = native.shoot();
+  bad = differing(drawn.shoot(), after, 40);
+  CHECK_MESSAGE(bad <= 200, bad << " pixels differ after the delta (allowed 200)");
+  Rect door = native.rect(4, 0, 1, 1);
+  CHECK(after.pixel(static_cast<int>(door.left) + 8, static_cast<int>(door.bottom) - 4) == fz::theme::builtin().day.surface);
+
+  // A tap on a sensor redraws nothing: no pressed tile, no area drawn.
+  Rect hall = native.rect(0, 0, 1, 1);
+  native.take_flushed();
+  native.tap((hall.left + hall.right) / 2, (hall.top + hall.bottom) / 2);
+  for (int i = 0; i < 5; ++i) native.frame();
+  CHECK(native.take_flushed().empty());
+
+  // Long press: the details sheet opens natively too.
+  native.long_press((hall.left + hall.right) / 2, (hall.top + hall.bottom) / 2);
+  CHECK(native.app().nav().details_key() == std::string("sensoren/flur"));
+  rest(native);
+  rest(drawn);
+  drawn.long_press((hall.left + hall.right) / 2, (hall.top + hall.bottom) / 2);
+  rest(drawn);
+  bad = differing(drawn.shoot(), native.shoot(), 40);
+  CHECK_MESSAGE(bad <= 200, bad << " pixels differ with the details sheet (allowed 200)");
+}

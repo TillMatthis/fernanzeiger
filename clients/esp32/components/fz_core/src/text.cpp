@@ -317,7 +317,7 @@ std::string kind_title(std::string_view kind) {
   if (kind == "cover" || kind == "cover_group") return "Rollo";
   if (kind == "todo") return "Liste";
   if (kind == "climate") return "Klima";
-  if (kind == "sensor") return "Sensor";
+  if (kind == "sensor" || kind == "binary_sensor") return "Sensor";
   if (kind == "clock") return "Uhr";
   if (kind == "light") return "Licht";
   if (kind == "switch") return "Schalter";

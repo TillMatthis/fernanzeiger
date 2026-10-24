@@ -8,6 +8,7 @@ const val PROTOCOL_VERSION = 1
 
 /** hello.features: the frame reads `template.idle.doze_s` and `template.night.*` and rests the panel by them. */
 const val FEATURE_REST = "rest"
+const val FEATURE_ENTITY_UNITS = "entity_units"
 const val CALL_SERVICE = "call_service"
 
 enum class EntityKind(val wire: String) {
@@ -131,6 +132,10 @@ data class EntityState(
     val hvacAction: String? = null,
     /** Cover `current_position`, 0 (closed) to 100 (open). */
     val position: Int? = null,
+    /** Sensor `unit_of_measurement`: `°C`, `%`, `W`. */
+    val unit: String? = null,
+    /** Sensor or binary sensor kind: `temperature`, `door`. */
+    val deviceClass: String? = null,
 )
 
 data class ForecastSlot(

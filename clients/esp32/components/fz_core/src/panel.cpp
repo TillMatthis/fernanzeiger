@@ -12,7 +12,9 @@ constexpr float kLabelBlock = 40.0f;
 bool starts_with_todo(const std::string& id) { return id.rfind("TODO", 0) == 0; }
 }  // namespace
 
-bool opens_details(const std::string& kind) { return kind == "light" || kind == "switch" || kind == "climate"; }
+bool opens_details(const std::string& kind) {
+  return kind == "light" || kind == "switch" || kind == "climate" || kind == "sensor" || kind == "binary_sensor";
+}
 bool opens_assistant(const std::string& kind) { return kind == "assistant" || kind == "habitat"; }
 
 std::vector<int> large_presets(const model::WidgetSpec& widget) {

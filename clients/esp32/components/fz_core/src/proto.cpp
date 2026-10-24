@@ -346,10 +346,10 @@ std::vector<EntityState> parse_entities(Obj& body, Err& err) {
     EntityKind kind;
     if (!from_name(kEntityKinds, kind_value->as_string(), kind)) continue;
     entity.fields({"id", "kind", "name", "state", "brightness", "position", "current_temperature",
-                   "target_temperature", "hvac_action"},
+                   "target_temperature", "hvac_action", "unit", "device_class"},
                   {"id", "kind", "name", "state"});
-    for (const char* key :
-         {"brightness", "position", "current_temperature", "target_temperature", "hvac_action"}) {
+    for (const char* key : {"brightness", "position", "current_temperature", "target_temperature",
+                            "hvac_action", "unit", "device_class"}) {
       entity.deny_null(key);
     }
     EntityState state;
@@ -370,6 +370,8 @@ std::vector<EntityState> parse_entities(Obj& body, Err& err) {
     if (entity.has("current_temperature")) state.current_temperature = entity.deci("current_temperature");
     if (entity.has("target_temperature")) state.target_temperature = entity.deci("target_temperature");
     if (entity.has("hvac_action")) state.hvac_action = entity.text("hvac_action");
+    if (entity.has("unit")) state.unit = entity.text("unit");
+    if (entity.has("device_class")) state.device_class = entity.text("device_class");
     out.push_back(std::move(state));
   }
   return out;
@@ -713,6 +715,8 @@ json::Value entities_value(const std::vector<EntityState>& entities) {
     if (e.current_temperature) obj.set("current_temperature", deci_value(*e.current_temperature));
     if (e.target_temperature) obj.set("target_temperature", deci_value(*e.target_temperature));
     if (e.hvac_action) obj.set("hvac_action", text_value(*e.hvac_action));
+    if (e.unit) obj.set("unit", text_value(*e.unit));
+    if (e.device_class) obj.set("device_class", text_value(*e.device_class));
     list.push(std::move(obj));
   }
   return list;

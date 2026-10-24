@@ -89,7 +89,7 @@ TEST_CASE("icons: paths parse as Android parses them") {
 
 TEST_CASE("icons: every icon of icons.json reads and stays in the view box") {
   const icons::IconSet& set = icons::IconSet::builtin();
-  CHECK(set.names().size() == 17);
+  CHECK(set.names().size() == 21);
   CHECK(set.view_box() == 24.0f);
   CHECK(set.stroke() == 2.0f);
   for (const std::string& name : set.names()) {
@@ -106,6 +106,8 @@ TEST_CASE("icons: every icon of icons.json reads and stays in the view box") {
   CHECK(set.for_kind("light", std::string("sofa")) == set.get("sofa"));
   CHECK(set.for_kind("light", std::string("no-such-icon")) == set.get("lightbulb"));
   CHECK(set.for_kind("cover_group", std::nullopt) == set.get("blinds"));
+  CHECK(set.for_kind("sensor", std::nullopt) == set.get("gauge"));
+  CHECK(set.for_kind("binary_sensor", std::nullopt) == set.get("gauge"));
   CHECK(set.for_kind("clock", std::nullopt) == nullptr);
 }
 

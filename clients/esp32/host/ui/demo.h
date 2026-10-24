@@ -58,6 +58,23 @@ inline std::vector<proto::EntityState> entities() {
   cover("cover.kuche", "open", 70);
   cover("cover.esstisch", "closed", 0);
   cover("cover.wohnen_links", "closing", 40);
+  auto sensor = [&](const std::string& id, const std::string& name, const std::string& state, const char* unit,
+                    const char* device_class) {
+    proto::EntityState e = entity(id, K::Sensor, name, state);
+    if (unit != nullptr) e.unit = unit;
+    if (device_class != nullptr) e.device_class = device_class;
+    out.push_back(e);
+  };
+  sensor("sensor.flur_temperatur", "Flur Temperatur", "21.54", "\xC2\xB0" "C", "temperature");
+  sensor("sensor.luftfeuchte", "Luftfeuchte", "48", "%", "humidity");
+  sensor("sensor.leistung", "Leistung", "1523.4", "W", "power");
+  sensor("sensor.verbrauch", "Verbrauch", "12.345", "kWh", "energy");
+  sensor("sensor.heizmodus", "Heizmodus", "Heizen", nullptr, nullptr);
+  sensor("sensor.ausgefallen", "Au\xC3\x9F" "ensensor", "unavailable", "\xC2\xB0" "C", "temperature");
+  out.push_back(entity("binary_sensor.haustuer", K::BinarySensor, "Haust\xC3\xBC" "r", "on"));
+  out.back().device_class = "door";
+  out.push_back(entity("binary_sensor.bewegung", K::BinarySensor, "Flur Bewegung", "off"));
+  out.back().device_class = "motion";
   for (auto [id, name] : std::vector<std::pair<std::string, std::string>>{
            {"scene.morgen", "Guten Morgen"}, {"scene.essen", "Essen"}, {"scene.film", "Film"},
            {"scene.alles_aus", "Alles aus"}, {"scene.nacht", "Nacht"}}) {

@@ -120,6 +120,7 @@ void Session::handle(const proto::Envelope& envelope) {
       s.tiles_.apply_snapshot(m.entities);
       s.scenes_.apply_snapshot(m.entities);
       s.covers_.apply_snapshot(m.entities);
+      s.sensors_.apply_snapshot(m.entities);
       s.climate_.apply_snapshot(m.entities);
       s.publish(Link::Connected);
       s.events_.push_back(EntitiesChanged{});
@@ -137,6 +138,7 @@ void Session::handle(const proto::Envelope& envelope) {
       s.tiles_.apply_delta(m.entities);
       s.scenes_.apply_delta(m.entities);
       s.covers_.apply_delta(m.entities);
+      s.sensors_.apply_delta(m.entities);
       s.climate_.apply_delta(m.entities);
       s.publish(Link::Connected);
       s.events_.push_back(EntitiesChanged{});

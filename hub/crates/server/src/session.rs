@@ -10,8 +10,8 @@ use std::borrow::Cow;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
-    accept_inbound, Accept, Ack, Command, Decoded, Envelope, ErrorBody, ErrorCode, Hello,
-    Message as Proto, SeqGate, PROTOCOL_VERSION, SEQ_GAP_TEXT,
+    accept_inbound, Accept, Ack, Command, Decoded, EntityState, Envelope, ErrorBody, ErrorCode,
+    Hello, Message as Proto, SeqGate, FEATURE_ENTITY_UNITS, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
@@ -60,6 +60,8 @@ struct Session {
     frame_id: Option<String>,
     generation: Option<u64>,
     ready: bool,
+    /// The frame listed `entity_units`: its entities carry `unit` and `device_class`.
+    units: bool,
     seen: u64,
     feed_seen: u64,
 }
@@ -210,6 +212,7 @@ impl Session {
     }
 
     fn register(&mut self, hello: &Hello) {
+        self.units = hello.has_feature(FEATURE_ENTITY_UNITS);
         if let Some(generation) = self.generation.take() {
             if let Some(id) = self.frame_id.take() {
                 self.directory.unregister(&id, generation);
@@ -246,7 +249,16 @@ impl Session {
         Action::Stop
     }
 
-    fn send_message(&mut self, message: Proto) -> Step {
+    fn send_message(&mut self, mut message: Proto) -> Step {
+        // A frame parser rejects fields it does not know: unit and device class go only to a frame
+        // that listed `entity_units`.
+        if !self.units {
+            match &mut message {
+                Proto::Snapshot(snapshot) => snapshot.entities.iter_mut().for_each(strip_units),
+                Proto::EntityDelta(delta) => delta.entities.iter_mut().for_each(strip_units),
+                _ => {}
+            }
+        }
         let envelope = Decoded {
             v: PROTOCOL_VERSION,
             seq: self.outbound.issue(),
@@ -355,6 +367,7 @@ pub(crate) async fn run(
         frame_id: None,
         generation: None,
         ready: false,
+        units: false,
         seen: 0,
         feed_seen: 0,
     };
@@ -410,4 +423,9 @@ pub(crate) async fn run(
     session.unregister();
     drop(session);
     let _ = writer.await;
+}
+
+fn strip_units(entity: &mut EntityState) {
+    entity.unit = None;
+    entity.device_class = None;
 }

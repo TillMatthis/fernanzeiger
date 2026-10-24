@@ -120,6 +120,8 @@ struct WidgetSpec {
   std::optional<std::string> option_text(std::string_view key) const;
   bool option_bool(std::string_view key, bool fallback = false) const;
   std::optional<std::vector<int>> option_ints(std::string_view key) const;
+  // A whole number option, or nullopt when it is missing or not a number.
+  std::optional<int> option_int(std::string_view key) const;
   // `label`, else `text`, else the kind.
   std::string label() const;
   // `options.placeholder`, or an entity id that starts with TODO.

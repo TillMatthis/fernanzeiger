@@ -77,7 +77,9 @@
         "position": { "type": "integer", "minimum": 0, "maximum": 100 },
         "current_temperature": { "type": "number" },
         "target_temperature": { "type": "number" },
-        "hvac_action": { "$ref": "#/$defs/nonEmpty" }
+        "hvac_action": { "$ref": "#/$defs/nonEmpty" },
+        "unit": { "$ref": "#/$defs/nonEmpty" },
+        "device_class": { "$ref": "#/$defs/nonEmpty" }
       }
     },
     "templateFile": {

@@ -3,7 +3,7 @@
   "note": "Lucide icons (ISC, see LICENSE), 24x24 viewBox, stroke 2, round caps and joins. Each part is an SVG path `d`, a rect [x, y, w, h, rx] or a circle [cx, cy, r]. Every client draws these; Android pins Icons.kt against this file (IconsContractTest).",
   "view_box": 24,
   "stroke": 2,
-  "kind_default": {"light": "lightbulb", "switch": "lightbulb", "cover": "blinds", "cover_group": "blinds", "weather": "cloud", "calendar": "calendar", "scene": "sun", "scene_bar": "sun"},
+  "kind_default": {"light": "lightbulb", "switch": "lightbulb", "cover": "blinds", "cover_group": "blinds", "weather": "cloud", "calendar": "calendar", "scene": "sun", "scene_bar": "sun", "sensor": "gauge", "binary_sensor": "gauge"},
   "icons": {
     "house": ["M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8", "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
     "lightbulb": ["M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5", "M9 18h6", "M10 22h4"],
@@ -21,6 +21,10 @@
     "triangle-alert": ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"],
     "blinds": ["M3 3h18", "M20 7H8", "M20 11H8", "M10 19h10", "M8 15h12", "M4 3v14", {"circle": [4, 19, 2]}],
     "x": ["M18 6 6 18", "m6 6 12 12"],
-    "eye-off": ["M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49", "M14.084 14.158a3 3 0 0 1-4.242-4.242", "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143", "m2 2 20 20"]
+    "eye-off": ["M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49", "M14.084 14.158a3 3 0 0 1-4.242-4.242", "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143", "m2 2 20 20"],
+    "thermometer": ["M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"],
+    "gauge": ["m12 14 4-4", "M3.34 19a10 10 0 1 1 17.32 0"],
+    "door-open": ["M13 4h3a2 2 0 0 1 2 2v14", "M2 20h3", "M13 20h9", "M10 12v.01", "M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"],
+    "activity": ["M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"]
   }
 }

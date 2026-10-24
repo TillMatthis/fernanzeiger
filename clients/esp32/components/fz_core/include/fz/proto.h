@@ -21,6 +21,7 @@ constexpr const char* kCallService = "call_service";
 // hello.features
 constexpr const char* kFeatureLayoutProfile = "layout_profile";
 constexpr const char* kFeatureRest = "rest";
+constexpr const char* kFeatureEntityUnits = "entity_units";
 
 enum class EntityKind { Light, Switch, Sensor, BinarySensor, Climate, Scene, Cover, Fan, Todo };
 enum class AlertLevel { Info, Nudge, Urgent };
@@ -84,6 +85,8 @@ struct EntityState {
   std::optional<int> target_temperature;
   std::optional<std::string> hvac_action;
   std::optional<int> position;  // cover, 0 closed .. 100 open
+  std::optional<std::string> unit;          // sensor: "°C", "%", "W"
+  std::optional<std::string> device_class;  // sensor, binary_sensor: "temperature", "door"
 };
 
 struct Snapshot {

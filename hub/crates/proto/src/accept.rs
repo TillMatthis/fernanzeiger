@@ -166,6 +166,8 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         deny_nested_null(&body, "entities", "current_temperature")?;
         deny_nested_null(&body, "entities", "target_temperature")?;
         deny_nested_null(&body, "entities", "hvac_action")?;
+        deny_nested_null(&body, "entities", "unit")?;
+        deny_nested_null(&body, "entities", "device_class")?;
     }
     let message = match envelope.t.as_str() {
         "hello" => Message::Hello(parse(body)?),

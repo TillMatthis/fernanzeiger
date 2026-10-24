@@ -114,6 +114,7 @@ constexpr const char* kSwitch = "Schalter";
 constexpr const char* kEntity = "Entit\xC3\xA4t";
 constexpr const char* kKind = "Art";
 constexpr const char* kState = "Zustand";
+constexpr const char* kClass = "Klasse";
 constexpr const char* kMode = "Modus";
 constexpr const char* kTarget = "Soll";
 constexpr const char* kCurrent = "Ist";

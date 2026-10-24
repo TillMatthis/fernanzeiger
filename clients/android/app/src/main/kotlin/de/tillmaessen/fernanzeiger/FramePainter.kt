@@ -105,6 +105,7 @@ internal class FramePainter(view: View) {
                 "scene" -> drawScene(canvas, widget, box, widget.entity.single() in feed.flashing, alpha)
                 "scene_bar" -> drawSceneBar(canvas, widget, box, feed, alpha)
                 "cover", "cover_group" -> drawCover(canvas, widget, box, coverFace(widget, feed), alpha)
+                "sensor", "binary_sensor" -> drawSensor(canvas, widget, box, widget.entity.single()?.let { feed.sensors[it] }, alpha)
                 else -> drawPlaceholder(canvas, widget, box, alpha)
             }
         }
@@ -272,6 +273,7 @@ internal class FramePainter(view: View) {
         key: String,
         faces: Map<String, ControlFace>,
         climates: Map<String, ClimateFace>,
+        sensors: Map<String, SensorFace>,
         reveal: Float,
     ) {
         if (reveal <= 0.01f) {
@@ -279,6 +281,7 @@ internal class FramePainter(view: View) {
         }
         val (page, widget) = template.widget(key) ?: return
         val face = faces[key]
+        val sensor = if (widget.kind == "sensor" || widget.kind == "binary_sensor") widget.entity.single()?.let { sensors[it] } else null
         fill.color = PanelTheme.bg
         fill.alpha = (0.82f * reveal * 255f).toInt()
         canvas.drawRect(0f, 0f, PanelGrid.SCREEN_W.toFloat(), PanelGrid.SCREEN_H.toFloat(), fill)
@@ -293,7 +296,12 @@ internal class FramePainter(view: View) {
         style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
         canvas.drawText(FrameLabels.upper(page.title), panel.left + 32f, panel.top + 48f, text)
         style(PanelTheme.title, display, Paint.Align.LEFT, 0f, PanelTheme.text, 1f)
-        canvas.drawText(widget.optionText("label") ?: widget.label, panel.left + 32f, panel.top + 100f, text)
+        canvas.drawText(
+            widget.optionText("label") ?: sensor?.name?.takeIf { it.isNotEmpty() } ?: widget.label,
+            panel.left + 32f,
+            panel.top + 100f,
+            text,
+        )
         val lines = ArrayList<String>()
         lines.add("${FrameLabels.KIND}: ${widget.kind}")
         val entities = widget.entity.all()
@@ -310,6 +318,10 @@ internal class FramePainter(view: View) {
             if (face.dimmer) {
                 lines.add("${FrameLabels.BRIGHTNESS}: ${TileBoard.percent(face.brightness)} %")
             }
+        }
+        if (widget.kind == "sensor" || widget.kind == "binary_sensor") {
+            val reading = Sensors.reading(sensor, widget.optionText("unit"), widget.optionInt("decimals"))
+            lines.addAll(Sensors.detailLines(sensor, reading))
         }
         if (widget.kind == "climate") {
             val climate = widget.entity.single()?.let { climates[it] }
@@ -391,6 +403,54 @@ internal class FramePainter(view: View) {
             presets.forEachIndexed { index, value ->
                 drawPill(canvas, boxes[index], presetLabel(value), presetActive(face, value), onAmber = on, alpha = fade)
             }
+        }
+    }
+
+    /**
+     * A sensor or binary sensor: the off tile with its value at the bottom, amber while a binary
+     * sensor is on. No tap; `design/widgets/sensor.md`.
+     */
+    private fun drawSensor(canvas: Canvas, widget: WidgetSpec, box: Box, face: SensorFace?, alpha: Float) {
+        val reading = Sensors.reading(face, widget.optionText("unit"), widget.optionInt("decimals"))
+        val ink = if (reading.active) PanelTheme.onLight() else PanelTheme.tint(widget.optionText("tint"))
+        val fade = alpha * if (reading.unavailable) 0.5f else 1f
+        round(canvas, box, PanelGrid.RADIUS, ink.bg, fade)
+        val pad = PanelGrid.TILE_PAD.toFloat()
+        val name = widget.optionText("label") ?: face?.name?.takeIf { it.isNotEmpty() } ?: FrameLabels.kindTitle(widget.kind)
+        val labelSize = PanelTheme.labelSize(widget.w, widget.h)
+        val labelTrack = PanelTheme.labelTracking(widget.w, widget.h)
+        style(labelSize, bold, Paint.Align.LEFT, labelTrack, ink.sub, fade)
+        val labelMax = box.width - pad * 2f - PanelGrid.ICON - 8f
+        canvas.drawText(tracked(FrameLabels.upper(name), labelMax, labelTrack), box.left + pad, box.top + pad + labelSize, text)
+        drawIcon(
+            canvas,
+            Icons.get(widget.optionText("icon") ?: Sensors.icon(face)) ?: Icons.gauge,
+            box.right - pad - PanelGrid.ICON,
+            box.top + pad,
+            PanelGrid.ICON.toFloat(),
+            if (reading.active) ink.fg else ink.sub,
+            fade,
+        )
+        if (widget.placeholder) {
+            drawChip(canvas, FrameLabels.TODO, box.right - pad, box.top + 52f, alignRight = true, alpha = fade)
+        }
+        val large = widget.w >= 2 && widget.h >= 2
+        val baseline = if (large) box.top + 150f else box.bottom - pad
+        val unitSize = if (large) 28f else PanelTheme.unit
+        var unitWidth = 0f
+        var gap = 0f
+        if (reading.unit.isNotEmpty()) {
+            style(unitSize, semi, Paint.Align.LEFT, 0f, ink.sub, fade)
+            gap = Sensors.unitGap(reading.unit)
+            unitWidth = gap + text.measureText(reading.unit)
+        }
+        style(if (large) PanelTheme.valueL else PanelTheme.value, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
+        val shown = fit(reading.value, box.width - pad * 2f - unitWidth)
+        canvas.drawText(shown, box.left + pad, baseline, text)
+        if (reading.unit.isNotEmpty()) {
+            val valueWidth = text.measureText(shown)
+            style(unitSize, semi, Paint.Align.LEFT, 0f, ink.sub, fade)
+            canvas.drawText(reading.unit, box.left + pad + valueWidth + gap, baseline, text)
         }
     }
 

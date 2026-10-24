@@ -36,6 +36,11 @@ struct Feed {
   std::vector<proto::CalendarEvent> events;
   std::map<std::string, client::ClimateFace> climates;
   std::map<std::string, client::CoverFace> covers;
+  std::map<std::string, client::SensorFace> sensors;
+  const client::SensorFace* sensor(const std::string& entity_id) const {
+    auto it = sensors.find(entity_id);
+    return it == sensors.end() ? nullptr : &it->second;
+  }
   std::map<std::string, std::string> scene_names;
   std::set<std::string> flashing;
   std::map<std::string, std::string> week_filters;  // page id -> filter id
@@ -168,6 +173,7 @@ class PanelView {
   void draw_clock(Painter& p, const model::WidgetSpec& w, const Rect& box, std::int64_t wall, float alpha);
   void draw_title(Painter& p, const model::WidgetSpec& w, const Rect& box, float alpha);
   void draw_placeholder(Painter& p, const model::WidgetSpec& w, const Rect& box, float alpha);
+  void draw_sensor(Painter& p, const model::WidgetSpec& w, const Rect& box, const client::SensorFace* face, float alpha);
   void draw_scene(Painter& p, const model::WidgetSpec& w, const Rect& box, bool flash, float alpha);
   void draw_scene_bar(Painter& p, const model::WidgetSpec& w, const Rect& box, const Feed& feed, float alpha);
   void draw_cover(Painter& p, const model::WidgetSpec& w, const Rect& box, const std::optional<client::CoverFace>& face,
@@ -193,7 +199,7 @@ class PanelView {
   void draw_bar(Painter& p, float left, float right, float bottom, float fraction, const theme::Ink& ink, float alpha);
   void draw_close(Painter& p, const Rect& panel);
   void draw_header(Painter& p, const Rect& box, const model::WidgetSpec& w, const std::string& label,
-                   const theme::Ink& ink, Color icon_color, float alpha);
+                   const theme::Ink& ink, Color icon_color, float alpha, const icons::Icon* icon = nullptr);
   void draw_eyes(Painter& p, const Rect& box, std::int64_t now);
 
   // touch

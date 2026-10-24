@@ -203,6 +203,7 @@ void App::refresh(std::int64_t now) {
   feed.events = session_.calendar().events;
   feed.climates = session_.climate().faces();
   feed.covers = session_.covers().faces();
+  feed.sensors = session_.sensors().faces();
   feed.scene_names = session_.scenes().names();
   flashing_ = session_.scenes().flashing(now);
   feed.flashing = flashing_;

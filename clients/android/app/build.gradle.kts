@@ -83,6 +83,10 @@ tasks.withType<Test>().configureEach {
         designDir.resolve("rest/conformance").absolutePath,
     )
     systemProperty(
+        "fernanzeiger.widgets",
+        designDir.resolve("widgets/conformance").absolutePath,
+    )
+    systemProperty(
         "fernanzeiger.tokens",
         designDir.resolve("tokens.json").absolutePath,
     )

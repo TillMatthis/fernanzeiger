@@ -16,6 +16,21 @@
         "name": "Rollo Küche",
         "state": "open",
         "position": 70
+      },
+      {
+        "id": "sensor.hall_temperature",
+        "kind": "sensor",
+        "name": "Flur Temperatur",
+        "state": "21.5",
+        "unit": "°C",
+        "device_class": "temperature"
+      },
+      {
+        "id": "binary_sensor.haustuer",
+        "kind": "binary_sensor",
+        "name": "Haustür",
+        "state": "on",
+        "device_class": "door"
       }
     ],
     "layout": {

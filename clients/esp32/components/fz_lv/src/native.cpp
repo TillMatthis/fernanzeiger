@@ -1068,8 +1068,10 @@ void Native::sync_details(ui::PanelView& view) {
   put_icon(d.close_icon, icons_, layer, icon_set().get("x"), close.left + 16.0f, close.top + 16.0f, 32.0f, th.day.text);
   text.put(d.label(0), layer, upper_de(page->title), panel.left + 32.0f, panel.top + 48.0f,
            style(Face::Bold, type.label, Align::Left, type.track_label, th.day.muted));
-  text.put(d.label(1), layer, w->option_text("label").value_or(w->label()), panel.left + 32.0f, panel.top + 100.0f,
-           style(Face::Display, type.title, Align::Left, 0, th.day.text));
+  const client::SensorFace* reported =
+      (w->kind == "sensor" || w->kind == "binary_sensor") && w->entity.single() != nullptr ? pic.feed.sensor(*w->entity.single()) : nullptr;
+  text.put(d.label(1), layer, w->option_text("label").value_or(reported != nullptr && !reported->name.empty() ? reported->name : w->label()),
+           panel.left + 32.0f, panel.top + 100.0f, style(Face::Display, type.title, Align::Left, 0, th.day.text));
   auto found = pic.faces.find(*pic.details_key);
   const client::ControlFace* face = found == pic.faces.end() ? nullptr : &found->second;
   std::vector<std::string> lines;
@@ -1085,6 +1087,10 @@ void Native::sync_details(ui::PanelView& view) {
     if (face->dimmer) {
       lines.push_back(std::string(labels::kBrightness) + ": " + std::to_string(client::TileBoard::percent(face->brightness)) + " %");
     }
+  }
+  if (w->kind == "sensor" || w->kind == "binary_sensor") {
+    client::SensorReading reading = client::sensor::reading(reported, w->option_text("unit"), w->option_int("decimals"));
+    for (const std::string& line : client::sensor::detail_lines(reported, reading)) lines.push_back(line);
   }
   if (w->kind == "climate") {
     const client::ClimateFace* c = nullptr;
@@ -1456,13 +1462,14 @@ void Native::sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::st
     put_box(t.root, t.parent, t.box, radius, c, alpha);
   };
   // The header: the label at the top left in the tile's secondary ink, the icon at the top right.
-  auto header = [&](const std::string& label, const theme::Ink& ink, Color icon_color, float alpha) {
+  auto header = [&](const std::string& label, const theme::Ink& ink, Color icon_color, float alpha,
+                    const icons::Icon* shape = nullptr) {
     const float icon = 28.0f;
     TextStyle st = style(Face::Bold, type.label_size(w.w, w.h), Align::Left, type.label_tracking(w.w, w.h), ink.sub, alpha);
     std::string fitted = text.tracked(upper_de(label), W - pad * 2.0f - icon - 8.0f, st);
     text.put(t.header, t.root.obj, fitted, pad, pad + type.label_size(w.w, w.h), st);
-    put_icon(t.icon, icons_, t.root.obj, icon_set().for_kind(w.kind, w.option_text("icon")), W - pad - icon, pad, icon, icon_color,
-             alpha);
+    if (shape == nullptr) shape = icon_set().for_kind(w.kind, w.option_text("icon"));
+    put_icon(t.icon, icons_, t.root.obj, shape, W - pad - icon, pad, icon, icon_color, alpha);
     if (w.placeholder()) put_chip(text, th, type, t.todo, t.todo_label, t.root.obj, labels::kTodo, W - pad, 52.0f, alpha);
   };
   auto pill = [&](std::size_t i, const Rect& r, const std::string& label, bool active, bool on_amber, float alpha) {
@@ -1672,6 +1679,32 @@ void Native::sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::st
       } else {
         show(slots[i]->obj, false);
       }
+    }
+    return;
+  }
+
+  if (k == "sensor" || k == "binary_sensor") {
+    const client::SensorFace* face = w.entity.single() != nullptr ? pic.feed.sensor(*w.entity.single()) : nullptr;
+    client::SensorReading reading = client::sensor::reading(face, w.option_text("unit"), w.option_int("decimals"));
+    theme::Ink ink = reading.active ? th.on_light() : th.tint(w.option_text("tint"));
+    float fade = reading.unavailable ? 0.5f : 1.0f;
+    tile_bg(ink.bg, static_cast<float>(th.shape.radius), fade);
+    std::string label = w.option_text("label").value_or(face != nullptr && !face->name.empty() ? face->name : labels::kind_title(w.kind));
+    const icons::Icon* shape = icon_set().get(w.option_text("icon").value_or(client::sensor::icon(face)));
+    if (shape == nullptr) shape = icon_set().get("gauge");
+    header(label, ink, reading.active ? ink.fg : ink.sub, fade, shape);
+    bool large = w.w >= 2 && w.h >= 2;
+    float baseline = large ? 150.0f : H - pad;
+    TextStyle value = style(Face::Semi, large ? type.value_l : type.value, Align::Left, type.track_value, ink.fg, fade);
+    TextStyle unit = style(Face::Semi, large ? 28.0f : type.unit, Align::Left, 0, ink.sub, fade);
+    float gap = reading.unit.empty() ? 0.0f : client::sensor::unit_gap(reading.unit);
+    float unit_width = reading.unit.empty() ? 0.0f : gap + text.measure(reading.unit, unit);
+    std::string shown = text.fit(reading.value, W - pad * 2.0f - unit_width, value);
+    text.put(t.value, t.root.obj, shown, pad, baseline, value);
+    if (reading.unit.empty()) {
+      show(t.unit.obj, false);
+    } else {
+      text.put(t.unit, t.root.obj, reading.unit, pad + text.measure(shown, value) + gap, baseline, unit);
     }
     return;
   }

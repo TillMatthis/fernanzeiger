@@ -94,6 +94,10 @@ pub struct Entity {
     pub current_temperature: Option<i32>,
     pub target_temperature: Option<i32>,
     pub hvac_action: Option<String>,
+    /// A sensor's `unit_of_measurement`.
+    pub unit: Option<String>,
+    /// A sensor's `device_class`.
+    pub device_class: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -150,6 +154,8 @@ mod tests {
             current_temperature: None,
             target_temperature: None,
             hvac_action: None,
+            unit: None,
+            device_class: None,
         }
     }
 

@@ -172,6 +172,8 @@ fn to_core(entity: HaEntity) -> Option<Entity> {
         current_temperature: entity.current_temperature,
         target_temperature: entity.target_temperature,
         hvac_action: entity.hvac_action,
+        unit: entity.unit,
+        device_class: entity.device_class,
     })
 }
 
@@ -196,6 +198,8 @@ fn to_wire(entity: &Entity) -> EntityState {
         current_temperature: entity.current_temperature.map(Deci::from_x10),
         target_temperature: entity.target_temperature.map(Deci::from_x10),
         hvac_action: entity.hvac_action.clone(),
+        unit: entity.unit.clone(),
+        device_class: entity.device_class.clone(),
     }
 }
 
@@ -214,6 +218,8 @@ mod tests {
             current_temperature: None,
             target_temperature: None,
             hvac_action: None,
+            unit: None,
+            device_class: None,
         }
     }
 
@@ -234,6 +240,8 @@ mod tests {
                 current_temperature: None,
                 target_temperature: None,
                 hvac_action: None,
+                unit: None,
+                device_class: None,
             },
         ]));
         assert!(matches!(

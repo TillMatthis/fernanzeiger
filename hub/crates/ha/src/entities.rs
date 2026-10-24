@@ -24,6 +24,10 @@ pub struct HaEntity {
     pub target_temperature: Option<i32>,
     /// `hvac_action`, for example `heating` or `idle`.
     pub hvac_action: Option<String>,
+    /// `unit_of_measurement` of a sensor, for example `°C`.
+    pub unit: Option<String>,
+    /// `device_class` of a sensor or binary sensor, for example `temperature` or `door`.
+    pub device_class: Option<String>,
 }
 
 /// Current weather reading kept beside the panel domains.
@@ -186,7 +190,26 @@ fn project(id: &str, entity: &Compressed) -> Option<HaEntity> {
             .and_then(Value::as_str)
             .filter(|text| !text.is_empty())
             .map(str::to_string),
+        unit: sensor_text(domain, &entity.attributes, "unit_of_measurement"),
+        device_class: sensor_text(domain, &entity.attributes, "device_class"),
     })
+}
+
+/// A text attribute that only sensors and binary sensors carry to the panel: the frames read no
+/// unit or class from other domains, and a light's payload stays as small as it was.
+fn sensor_text(
+    domain: &str,
+    attributes: &serde_json::Map<String, Value>,
+    name: &str,
+) -> Option<String> {
+    if !matches!(domain, "sensor" | "binary_sensor") {
+        return None;
+    }
+    attributes
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
 }
 
 fn weather_of(id: &str, entity: &Compressed) -> Option<WeatherNow> {

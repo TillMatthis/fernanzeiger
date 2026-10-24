@@ -116,12 +116,19 @@ class ProtocolFixtureTest {
             "snapshot.json" -> {
                 val snapshot = envelope.message as Message.Snapshot
                 assertEquals("default", snapshot.layout.id)
-                assertEquals(2, snapshot.entities.size)
+                assertEquals(4, snapshot.entities.size)
                 assertEquals("off", snapshot.entities[0].state)
                 assertEquals(EntityKind.Light, snapshot.entities[0].kind)
                 assertEquals(EntityKind.Cover, snapshot.entities[1].kind)
                 assertEquals("open", snapshot.entities[1].state)
                 assertEquals(70, snapshot.entities[1].position)
+                assertEquals(EntityKind.Sensor, snapshot.entities[2].kind)
+                assertEquals("21.5", snapshot.entities[2].state)
+                assertEquals("°C", snapshot.entities[2].unit)
+                assertEquals("temperature", snapshot.entities[2].deviceClass)
+                assertEquals(EntityKind.BinarySensor, snapshot.entities[3].kind)
+                assertEquals(null, snapshot.entities[3].unit)
+                assertEquals("door", snapshot.entities[3].deviceClass)
             }
             "entity_delta.json" -> {
                 val delta = envelope.message as Message.EntityDelta

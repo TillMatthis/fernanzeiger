@@ -103,6 +103,24 @@ object Icons {
         path("m2 2 20 20"),
     )
 
+    val thermometer = icon(
+        path("M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"),
+    )
+    val gauge = icon(
+        path("m12 14 4-4"),
+        path("M3.34 19a10 10 0 1 1 17.32 0"),
+    )
+    val doorOpen = icon(
+        path("M13 4h3a2 2 0 0 1 2 2v14"),
+        path("M2 20h3"),
+        path("M13 20h9"),
+        path("M10 12v.01"),
+        path("M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"),
+    )
+    val activity = icon(
+        path("M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"),
+    )
+
     val byName: Map<String, Icon> = mapOf(
         "house" to house,
         "lightbulb" to lightbulb,
@@ -121,6 +139,10 @@ object Icons {
         "blinds" to blinds,
         "x" to x,
         "eye-off" to eyeOff,
+        "thermometer" to thermometer,
+        "gauge" to gauge,
+        "door-open" to doorOpen,
+        "activity" to activity,
     )
 
     fun get(name: String?): Icon? = name?.let { byName[it] }
@@ -133,6 +155,7 @@ object Icons {
             "weather" -> cloud
             "calendar" -> calendar
             "scene", "scene_bar" -> sun
+            "sensor", "binary_sensor" -> gauge
             else -> null
         }
     }

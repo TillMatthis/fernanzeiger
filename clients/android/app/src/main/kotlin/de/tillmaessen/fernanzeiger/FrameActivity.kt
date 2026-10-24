@@ -29,6 +29,7 @@ class FrameActivity : Activity() {
     private val climate = ClimateBoard()
     private val scenes = SceneBoard()
     private val covers = CoverBoard()
+    private val sensors = SensorBoard()
     private val filters = CalendarFilters()
     private val nav = PanelNav()
     private var weather = emptyList<de.tillmaessen.fernanzeiger.proto.ForecastReport>()
@@ -306,6 +307,7 @@ class FrameActivity : Activity() {
             climate.applySnapshot(entities)
             scenes.applySnapshot(entities)
             covers.applySnapshot(entities)
+            sensors.applySnapshot(entities)
             show()
         }
         socket.onDelta = { entities ->
@@ -313,6 +315,7 @@ class FrameActivity : Activity() {
             climate.applyDelta(entities)
             scenes.applyDelta(entities)
             covers.applyDelta(entities)
+            sensors.applyDelta(entities)
             show()
         }
         socket.onAssistant = { cue ->
@@ -454,6 +457,7 @@ class FrameActivity : Activity() {
                 events = events,
                 climates = climate.faces(),
                 covers = covers.faces(),
+                sensors = sensors.faces(),
                 sceneNames = scenes.names(),
                 flashing = scenes.flashing(android.os.SystemClock.uptimeMillis()),
                 weekFilters = filtersNow,
