@@ -1,0 +1,47 @@
+Fernanzeiger
+
+Required Notice: Copyright (c) 2026 Till Maessen (https://github.com/TillMatthis/fernanzeiger)
+
+
+Licences in this repository
+
+Code: PolyForm Noncommercial License 1.0.0 (LICENSE).
+  Everything that is not listed below: hub/, clients/, protocol/, deploy/,
+  design/tokens.json and design/motion/, the documentation in docs/, and the
+  scripts, including docs/media/build.py.
+
+Pictures and hardware: Creative Commons Attribution-NonCommercial-ShareAlike
+  4.0 International (LICENSE-CC-BY-NC-SA-4.0.txt).
+  The pictures, the animation and the video in docs/media/ (*.png, *.gif,
+  *.mp4) and everything in hardware/ (the model of the wall case and its STL
+  files).
+
+How to give credit
+  "Fernanzeiger by Till Maessen, https://github.com/TillMatthis/fernanzeiger,
+  licensed under PolyForm Noncommercial 1.0.0 (code) or CC BY-NC-SA 4.0
+  (pictures and case)." Keep the Required Notice line above with any copy of
+  the code. Say so if you changed something.
+
+Commercial use
+  Neither licence allows it. To ask for a separate licence, open an issue on
+  the repository or write to the author through https://github.com/TillMatthis.
+
+Earlier versions
+  Versions of this repository published before the commit that replaced the
+  MIT License in LICENSE were under the MIT License. Whoever received them
+  keeps the rights MIT gave them for those versions. The licences above apply
+  from that commit on.
+
+
+Third-party parts, under their own licences
+
+  Fonts: Gravitas One, Libre Franklin and Source Code Pro, SIL Open Font
+    License 1.1 (design/fonts/*/OFL.txt, design/fonts/source-code-pro/LICENSE.md).
+  Icons: Lucide, ISC License (design/icons/lucide/LICENSE).
+  doctest: MIT License (clients/esp32/host/third_party/doctest/).
+  LVGL: MIT License. Fetched at build time, not stored in this repository.
+  Gradle wrapper (clients/android/gradlew, gradlew.bat, gradle/wrapper/):
+    Apache License 2.0.
+  Libraries that Cargo, Gradle and the ESP-IDF component manager download
+    (for example axum, tokio, OkHttp and the Waveshare board support package)
+    are not part of this repository and keep their own licences.

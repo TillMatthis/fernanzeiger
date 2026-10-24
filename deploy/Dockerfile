@@ -18,5 +18,5 @@ USER nobody
 ENV FERNANZEIGER_BIND=0.0.0.0:8787
 EXPOSE 8787
 LABEL org.opencontainers.image.title="fernanzeiger-hub" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="LicenseRef-PolyForm-Noncommercial-1.0.0"
 CMD ["fernanzeiger-hub"]

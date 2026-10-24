@@ -4,7 +4,7 @@ How to talk about Fernanzeiger on GitHub and on X. The pictures are built by `bu
 
 ## One line
 
-A wall panel with eyes, for Home Assistant. Local, open source, and your agents can talk to it.
+A wall panel with eyes, for Home Assistant. Local, free for non-commercial use, and your agents can talk to it.
 
 ## Who it is for
 
@@ -43,7 +43,7 @@ One card per angle, 1600 × 900, built to read at timeline size. The first post 
 
 Plain, one idea per post. Edit the voice to yours.
 
-1. **Launch** (`reel.mp4`): A wall panel with eyes for Home Assistant. It looks around, blinks, winks, and when my agent has something to say it shows up on the wall. Local, open source, runs on a 7 inch ESP32-P4 board or an Android tablet. github.com/TillMatthis/fernanzeiger
+1. **Launch** (`reel.mp4`): A wall panel with eyes for Home Assistant. It looks around, blinks, winks, and when my agent has something to say it shows up on the wall. Local, source-available and free for non-commercial use, runs on a 7 inch ESP32-P4 board or an Android tablet. github.com/TillMatthis/fernanzeiger
 2. **Agents** (`teaser-agent.png`): The hub is an MCP server. One `claude mcp add` and an agent can put a message on the wall, change the mood of the eyes, or wait for a tap. Claude, Grok, curl: same API.
 3. **Rest** (`teaser-sleep.png`): At 22:00 the panel falls asleep. Black face, dim backlight, a tiny z. The first touch only wakes it, so a wake-up tap never flips a light.
 4. **Design** (`teaser-design.png`): The same colours, type and motion on Android and ESP32, because both are tested against one set of files. The eyes are a JSON file, not code.
@@ -63,8 +63,16 @@ Things that would weaken the story as it stands:
 - **The wall case is not printed.** Do not show it as done. Post the first print as its own moment.
 - **The name.** Fernanzeiger is hard to spell for an English audience. The banner and the one-liner carry the meaning, so lead with "the wall panel with eyes" and let the name follow.
 
+## Licence and how to say it
+
+Code is PolyForm Noncommercial 1.0.0, pictures and the case are CC BY-NC-SA 4.0 (`NOTICE`). Commercial use is possible on request.
+
+- Do not write "open source". The OSI definition forbids limits on commercial use, and the people who care about that word will say so. Write "source-available" or "free for non-commercial use".
+- Say it in the launch post, in one clause. It costs a few replies from licence purists and saves the larger argument later.
+- Some Home Assistant and maker projects only want fully open code. Expect that, and do not argue it in the thread.
+
 ## GitHub settings to change by hand
 
 - Social preview: upload `docs/media/banner.png` (Settings, General, Social preview).
-- Description: "A wall panel with eyes for Home Assistant. Local, open source, MCP-ready."
+- Description: "A wall panel with eyes for Home Assistant. Local, source-available (non-commercial), MCP-ready."
 - Topics: `home-assistant`, `esp32`, `esp32-p4`, `lvgl`, `rust`, `mcp`, `smart-home`, `wall-panel`, `android`, `self-hosted`.

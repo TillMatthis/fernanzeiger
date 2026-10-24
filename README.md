@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/media/banner.png" alt="Fernanzeiger: the wall panel with eyes" width="100%"></p>
 
-**Fernanzeiger** is an open-source wall panel for Home Assistant. A small hub on your network feeds one or more panels: a 7 inch ESP32-P4 board, or an Android tablet down to Android 6. The panel has a face, needs no login and no cloud account, and your agents can talk to it.
+**Fernanzeiger** is a source-available wall panel for Home Assistant, free for non-commercial use. A small hub on your network feeds one or more panels: a 7 inch ESP32-P4 board, or an Android tablet down to Android 6. The panel has a face, needs no login and no cloud account, and your agents can talk to it.
 
 <p align="center"><img src="docs/media/hero.gif" alt="The assistant looks around, smiles, winks and thinks, then shows a message from Claude" width="280"></p>
 <p align="center"><sub>The assistant, rendered by the panel's own code. The demo screens are in German.</sub></p>
@@ -91,4 +91,12 @@ Every setting of the hub, the API, MCP and mDNS is in [`docs/hub.md`](docs/hub.m
 
 ## License
 
-MIT. Copyright (c) 2026 Till Maessen. The fonts (Gravitas One, Libre Franklin, Source Code Pro) are OFL and the icons (Lucide) ISC; their licences are in `design/`.
+Free for non-commercial use, with attribution. Commercial use needs a separate licence from the author.
+
+- **Code** (hub, clients, protocol, design tokens and motion, deploy, docs): [PolyForm Noncommercial 1.0.0](LICENSE). Personal, hobby, research, education and charity use is allowed. Read the licence for the exact terms.
+- **Pictures and the wall case** (`docs/media/`, `hardware/`): [CC BY-NC-SA 4.0](LICENSE-CC-BY-NC-SA-4.0.txt). Credit the author, stay non-commercial, and share changes under the same licence.
+- **Fonts, icons and other third-party parts** keep their own licences. They are listed in [NOTICE](NOTICE).
+
+Required Notice: Copyright (c) 2026 Till Maessen (https://github.com/TillMatthis/fernanzeiger)
+
+Want to use it commercially? Open an issue or write to the author through https://github.com/TillMatthis. Versions published before this change were under the MIT License. Whoever received them keeps the rights MIT gave them for those versions.

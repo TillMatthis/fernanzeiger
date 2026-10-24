@@ -86,6 +86,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- The licence. The code is now under the PolyForm Noncommercial License 1.0.0 (`LICENSE`), and the pictures and the wall case under CC BY-NC-SA 4.0 (`LICENSE-CC-BY-NC-SA-4.0.txt`). `NOTICE` has the required notice, which files fall under which licence, and the third-party parts with their own licences. Commercial use is possible on request. Versions published before this change were under the MIT License, and whoever received them keeps those rights. The README, the banner and `docs/media/story.md` say "source-available" instead of "open source".
 - The Android app moved from `frame-app/` to `clients/android/`. Nothing in it changed except the paths to `protocol/` and `design/`. CI, the README and the docs follow; the CI job is still called `frame-app`, so a required check keeps its name.
 - The Android app no longer keeps the motion file and the fonts in `src/main/assets`. The `syncDesignAssets` Gradle task packs them from `design/` under the same asset paths, except that Gravitas One and Source Code Pro now sit in their own folders (`fonts/gravitas-one/`, `fonts/source-code-pro/`). `frame-app/third_party/` is gone; the licences moved next to the fonts.
 - The hub image build copies `protocol/` next to `hub/`, because the hub embeds the profile files when it compiles. `protocol` is no longer in `.dockerignore`.

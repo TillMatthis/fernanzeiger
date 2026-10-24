@@ -148,7 +148,7 @@ def banner(shots):
     img, d = canvas(1280, 640)
     for i, name in enumerate(("7in-hoch-01-home", "7in-hoch-02-licht")):
         paste(img, rounded(scaled(Image.open(shots / (name + ".png")), 360), 20), (680 + i * 384, 208))
-    label(d, (72, 74), "OPEN SOURCE  ·  MIT", font("bold", 20), AMBER, 3)
+    label(d, (72, 74), "SOURCE AVAILABLE  ·  NON-COMMERCIAL", font("bold", 20), AMBER, 3)
     d.text((72, 112), "Fernanzeiger", font=font("display", 72), fill=CREAM)
     d.text((72, 222), "The wall panel with eyes.", font=font("semi", 40), fill=CREAM)
     paragraph(d, (72, 292), "Wall panels for Home Assistant, driven by a small hub on your own network. "
