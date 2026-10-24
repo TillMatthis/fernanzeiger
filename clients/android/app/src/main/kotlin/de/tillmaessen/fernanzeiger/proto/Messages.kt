@@ -5,6 +5,9 @@ import de.tillmaessen.fernanzeiger.template.FrameTemplate
 class ProtocolException(message: String) : IllegalArgumentException(message)
 
 const val PROTOCOL_VERSION = 1
+
+/** hello.features: the frame reads `template.idle.doze_s` and `template.night.*` and rests the panel by them. */
+const val FEATURE_REST = "rest"
 const val CALL_SERVICE = "call_service"
 
 enum class EntityKind(val wire: String) {

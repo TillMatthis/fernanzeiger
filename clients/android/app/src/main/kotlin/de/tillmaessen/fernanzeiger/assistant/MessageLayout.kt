@@ -13,7 +13,11 @@ object MessageLayout {
     const val NORMAL_SHOW_MS = 12_000L
     const val IMPORTANT_SHOW_MS = 30_000L
     const val IMPORTANT_WAIT_MS = 4_000L
+    /** An important message stirs the sleeper this long. */
     const val NIGHT_EYES_MS = 3_000L
+
+    /** The `wake` sequence; a waiting badge is revealed after it. */
+    const val WAKE_MS = 1_000L
 
     /** 0 until the bubble starts, then 0.30..1. */
     fun bubbleFraction(elapsedMs: Long): Float {

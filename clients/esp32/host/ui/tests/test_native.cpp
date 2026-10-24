@@ -489,3 +489,54 @@ TEST_CASE("native: a slow drag of the dimmer slider goes on after LVGL reports a
   CHECK(s.app().nav().overlay_key().has_value());  // the release is no tap: the sheet stays
   CHECK(s.shoot().pixel(static_cast<int>(slider.left + 20), static_cast<int>(slider.bottom - 260)) == fz::theme::builtin().day.accent);
 }
+
+TEST_CASE("native: the bench's walk through every page, three times, with the eyes on another core") {
+  LaterWorker worker;
+  host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  s.native()->set_worker(&worker);
+  s.native()->set_eyes_half(true);
+  std::uint32_t seed = 12345;
+  auto random = [&] {
+    seed = seed * 1664525u + 1013904223u;
+    return seed >> 16;
+  };
+  auto frames = [&](int n) {
+    for (int i = 0; i < n; ++i) {
+      s.frame();
+      if (random() % 3 == 0) worker.run();  // the other core finishes after a few ticks
+    }
+  };
+  auto touch = [&](float x, float y) {
+    s.app().touch_down(x, y, s.now());
+    frames(3);
+    s.app().touch_up(x, y, false, s.now());
+  };
+  auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
+  const fz::model::PageSpec* home = s.app().nav().frame_template()->page("home");
+  const fz::model::WidgetSpec* light = nullptr;
+  for (const auto& w : home->widgets) {
+    if (w.kind == "light" && light == nullptr) light = &w;
+  }
+  REQUIRE(light != nullptr);
+  frames(120);
+  for (int cycle = 0; cycle < 3; ++cycle) {
+    for (std::size_t i = 0; i < rail.size(); ++i) {
+      touch((rail[i].box.left + rail[i].box.right) / 2, (rail[i].box.top + rail[i].box.bottom) / 2);
+      frames(75);
+      CHECK(s.native()->shown_page() == (rail[i].overview ? std::string("overview") : rail[i].page));
+      if (!rail[i].overview && rail[i].page == home->id) {
+        Rect r = s.rect(light->col, light->row, light->w, light->h);
+        for (int twice = 0; twice < 2; ++twice) {
+          touch(r.left + r.width() / 2, r.top + 24);
+          frames(24);
+        }
+      }
+    }
+  }
+  // back on the home page for good: its eyes are the current ones
+  touch((rail[0].box.left + rail[0].box.right) / 2, (rail[0].box.top + rail[0].box.bottom) / 2);
+  frames(200);
+  worker.run();
+  frames(5);
+  CHECK(s.native()->shown_page() == "home");
+}

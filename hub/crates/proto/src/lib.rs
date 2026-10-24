@@ -17,7 +17,7 @@ pub use messages::{
     Command, Config, Deci, EntityDelta, EntityKind, EntityState, ErrorBody, ErrorCode, Forecast,
     ForecastReport, ForecastSlot, Hello, Layout, Look, Message, MessageAck, MessageClear,
     MessagePriority, MessageShow, MessageSurface, NightMode, PanelEvent, Screen, Snapshot, Theme,
-    CALL_SERVICE, FEATURE_LAYOUT_PROFILE,
+    CALL_SERVICE, FEATURE_LAYOUT_PROFILE, FEATURE_REST,
 };
 pub use profile::{
     Grid, Margin, Profile, Profiles, Rail, RailPosition, TypeScale, DEFAULT_PROFILE, UNIT,

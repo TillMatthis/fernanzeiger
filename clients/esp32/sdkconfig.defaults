@@ -34,3 +34,7 @@ CONFIG_LV_USE_TINY_TTF=y
 # the overview's page pictures (fz_lv)
 CONFIG_LV_USE_SNAPSHOT=y
 # CONFIG_LV_TINY_TTF_FILE_SUPPORT is not set
+
+# A UI task that stops ticking (main/main.cpp subscribes it) restarts the chip and prints its last stage.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=5

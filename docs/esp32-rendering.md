@@ -81,4 +81,4 @@ Every change to the renderer is measured on the board against these.
 
 ## Measuring
 
-The firmware logs every second: frames, LVGL render time, eye time, the time per kind of draw call (canvas), the overview's page pictures (native), and free memory. The bench build (`FZ_BENCH` in `idf.py menuconfig`, under Fernanzeiger) taps through every page by itself and prints one summary to compare with the budgets.
+The firmware logs every second: frames, LVGL render time, eye time, the time per kind of draw call (canvas), the overview's page pictures (native), and free memory. The bench build (`FZ_BENCH` in `idf.py menuconfig`, under Fernanzeiger; off by default) taps through every page by itself and prints one summary to compare with the budgets.

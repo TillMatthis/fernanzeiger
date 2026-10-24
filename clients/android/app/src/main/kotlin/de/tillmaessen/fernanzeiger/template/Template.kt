@@ -100,12 +100,26 @@ data class RailItem(
 data class IdleSpec(
     val homePage: String,
     val timeoutS: Int,
+    /** Seconds without a touch after which the assistant dozes, by day; 0 never. Omitted: 300. */
+    val dozeS: Int? = null,
+)
+
+/** Quiet hours in minutes after local midnight; [fromMin] may be after [toMin] (across midnight). */
+data class QuietSpec(
+    val fromMin: Int,
+    val toMin: Int,
 )
 
 data class NightSpec(
     val luxOn: Int,
     val luxOff: Int,
     val delayS: Int,
+    /** Omitted: 22:00 to 07:00. */
+    val quiet: QuietSpec? = null,
+    /** Backlight percent while the panel sleeps (1 to 100); omitted: 10. */
+    val brightness: Int? = null,
+    /** Backlight percent while touched awake in quiet hours (1 to 100); omitted: 50. */
+    val wakeBrightness: Int? = null,
 )
 
 data class FrameTemplate(
@@ -202,14 +216,22 @@ object TemplateJson {
             "idle",
             JSONObject()
                 .put("home_page", template.idle.homePage)
-                .put("timeout_s", template.idle.timeoutS),
+                .put("timeout_s", template.idle.timeoutS)
+                .also { obj -> template.idle.dozeS?.let { obj.put("doze_s", it) } },
         )
         root.put(
             "night",
             JSONObject()
                 .put("lux_on", template.night.luxOn)
                 .put("lux_off", template.night.luxOff)
-                .put("delay_s", template.night.delayS),
+                .put("delay_s", template.night.delayS)
+                .also { obj ->
+                    template.night.quiet?.let { quiet ->
+                        obj.put("quiet", JSONObject().put("from", clockText(quiet.fromMin)).put("to", clockText(quiet.toMin)))
+                    }
+                    template.night.brightness?.let { obj.put("brightness", it) }
+                    template.night.wakeBrightness?.let { obj.put("wake_brightness", it) }
+                },
         )
         return root
     }
@@ -297,6 +319,19 @@ fun FrameTemplate.validate() {
     }
     if (night.luxOn >= night.luxOff) {
         fail("night lux_on must be below lux_off")
+    }
+    night.quiet?.let { quiet ->
+        if (quiet.fromMin == quiet.toMin) {
+            fail("night quiet from and to must differ")
+        }
+    }
+    for ((name, value) in listOf("brightness" to night.brightness, "wake_brightness" to night.wakeBrightness)) {
+        if (value != null && value !in 1..100) {
+            fail("night $name must be 1 to 100")
+        }
+    }
+    if (idle.dozeS != null && idle.dozeS < 0) {
+        fail("idle doze_s must not be negative")
     }
 }
 
@@ -462,21 +497,57 @@ private fun JSONArray.rail(): List<RailItem> {
 }
 
 private fun idle(obj: JSONObject): IdleSpec {
-    obj.require(setOf("home_page", "timeout_s"), setOf("home_page"))
+    obj.require(setOf("home_page", "timeout_s", "doze_s"), setOf("home_page"))
     return IdleSpec(
         homePage = obj.requireText("home_page"),
         timeoutS = if (obj.has("timeout_s")) obj.requireInt("timeout_s") else DEFAULT_IDLE_S,
+        dozeS = if (obj.has("doze_s")) obj.requireInt("doze_s") else null,
     )
 }
 
 private fun night(obj: JSONObject): NightSpec {
-    obj.require(setOf("lux_on", "lux_off", "delay_s"), setOf("lux_on", "lux_off", "delay_s"))
+    obj.require(
+        setOf("lux_on", "lux_off", "delay_s", "quiet", "brightness", "wake_brightness"),
+        setOf("lux_on", "lux_off", "delay_s"),
+    )
+    val quiet = if (obj.has("quiet")) {
+        val q = obj.get("quiet") as? JSONObject ?: fail("quiet must be an object")
+        q.require(setOf("from", "to"), setOf("from", "to"))
+        val from = clockMinutes(q.requireText("from")) ?: fail("night quiet from and to must be HH:MM")
+        val to = clockMinutes(q.requireText("to")) ?: fail("night quiet from and to must be HH:MM")
+        QuietSpec(from, to)
+    } else {
+        null
+    }
     return NightSpec(
         luxOn = obj.requireInt("lux_on"),
         luxOff = obj.requireInt("lux_off"),
         delayS = obj.requireInt("delay_s"),
+        quiet = quiet,
+        brightness = if (obj.has("brightness")) obj.requireInt("brightness") else null,
+        wakeBrightness = if (obj.has("wake_brightness")) obj.requireInt("wake_brightness") else null,
     )
 }
+
+/** "HH:MM" as minutes after midnight, nothing else (two digits each). */
+internal fun clockMinutes(text: String): Int? {
+    if (text.length != 5 || text[2] != ':') {
+        return null
+    }
+    for (i in intArrayOf(0, 1, 3, 4)) {
+        if (text[i] !in '0'..'9') {
+            return null
+        }
+    }
+    val hours = (text[0] - '0') * 10 + (text[1] - '0')
+    val minutes = (text[3] - '0') * 10 + (text[4] - '0')
+    if (hours > 23 || minutes > 59) {
+        return null
+    }
+    return hours * 60 + minutes
+}
+
+private fun clockText(minutes: Int): String = "%02d:%02d".format(minutes / 60, minutes % 60)
 
 private fun parseEntity(value: Any?): EntityRef {
     return when (value) {

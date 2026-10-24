@@ -144,9 +144,18 @@ struct RailItem {
 struct IdleSpec {
   std::string home_page;
   int timeout_s = kDefaultIdleS;
+  // Seconds without a touch after which the assistant dozes, by day; 0 never. Omitted: 300.
+  std::optional<int> doze_s;
+};
+// Quiet hours in minutes after local midnight; from may be after to (across midnight).
+struct QuietSpec {
+  int from_min = 0, to_min = 0;
 };
 struct NightSpec {
   int lux_on = 0, lux_off = 0, delay_s = 0;
+  std::optional<QuietSpec> quiet;     // omitted: 22:00 to 07:00
+  std::optional<int> brightness;      // percent while the panel sleeps, omitted: 10
+  std::optional<int> wake_brightness; // percent while touched awake at night, omitted: 50
 };
 
 struct FrameTemplate {

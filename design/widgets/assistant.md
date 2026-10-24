@@ -17,3 +17,20 @@ The tile is the habitat of `../motion/assistant-motion.json`: its background, th
 **Tap.** With a badge or bubble up, a tap acknowledges the message (`message_ack`). Otherwise the tile reacts (`bounce_happy`; five taps in ten seconds: `wuetend`) and an `event` `tap` goes to the hub. A long press opens the assistant bench where a client has one.
 
 **Wander.** `options.wander` (default true) lets the eyes drift.
+
+## Rest and night
+
+The panel rests when nobody uses it (`protocol/README.md`, "Rest and night", has the settings; `design/rest/conformance/` the rules both clients run).
+
+| State | When | What shows |
+| --- | --- | --- |
+| Awake | A touch or a message in the last `doze_s` | The page, as usual. Backlight 100 %. |
+| Dozing | By day, no touch for `idle.doze_s` (300 s; 0 never) | The page; the assistant plays `doest`. A touch rouses it (`wach_neutral`) and counts as a tap. |
+| Asleep | Quiet hours (`night.quiet`, 22:00 to 07:00) with `night_mode` `auto`, or `night_mode` `on` | The night face. Backlight `night.brightness` (10 %). |
+| Awake at night | The first touch of a sleeping panel | The home page, backlight `night.wake_brightness` (50 %), until `idle.timeout_s` without a touch; then asleep again. |
+
+**Night face.** A black screen. In the middle, the assistant's tile as wide as the grid and as tall as the habitat is (so its clock keeps its proportions), in the sleeping colours (`sleep`, night): the eyes shut as slits, breathing, the three `z`, and the large clock. No rail, no page, nothing open. Falling asleep plays `sleep_close`; waking plays `wake`.
+
+**The waking touch** only wakes: no tap on what is under the finger, and its drag and release do not reach the page either. It also sends the panel to its home page. Waiting messages then show: a badge that came in during the night plays again as a bubble (the `message` sequence) once `wake` is done. A takeover is answered by any touch and does not wake the panel.
+
+**Messages while asleep.** `info` and `normal`: a badge on the tile, the eyes stay shut. `important`: a badge, and the eyes play `doest` for 3 s, then sleep again. `critical`: the takeover over the night face at full brightness, `alarm`; after the tap the panel sleeps on.

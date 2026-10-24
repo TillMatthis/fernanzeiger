@@ -13,6 +13,17 @@ extern "C" const unsigned fz_builtin_profile_count;
 
 namespace {
 
+// "HH:MM" as minutes after midnight, nothing else (two digits each).
+std::optional<int> clock_minutes(const std::string& text) {
+  if (text.size() != 5 || text[2] != ':') return std::nullopt;
+  for (std::size_t i : {0u, 1u, 3u, 4u}) {
+    if (text[i] < '0' || text[i] > '9') return std::nullopt;
+  }
+  int hours = (text[0] - '0') * 10 + (text[1] - '0'), minutes = (text[3] - '0') * 10 + (text[4] - '0');
+  if (hours > 23 || minutes > 59) return std::nullopt;
+  return hours * 60 + minutes;
+}
+
 using json::Value;
 
 struct Err {
@@ -502,16 +513,26 @@ TemplateResult parse_template(const Value& root) {
     }
     if (const Value* idle = obj.object("idle")) {
       Obj i(*idle, err, "idle");
-      i.fields({"home_page", "timeout_s"}, {"home_page"});
+      i.fields({"home_page", "timeout_s", "doze_s"}, {"home_page"});
       t.idle.home_page = i.text("home_page");
       t.idle.timeout_s = i.has("timeout_s") ? i.integer("timeout_s") : kDefaultIdleS;
+      if (i.has("doze_s")) t.idle.doze_s = i.integer("doze_s");
     }
     if (const Value* night = obj.object("night")) {
       Obj n(*night, err, "night");
-      n.fields({"lux_on", "lux_off", "delay_s"}, {"lux_on", "lux_off", "delay_s"});
+      n.fields({"lux_on", "lux_off", "delay_s", "quiet", "brightness", "wake_brightness"}, {"lux_on", "lux_off", "delay_s"});
       t.night.lux_on = n.integer("lux_on");
       t.night.lux_off = n.integer("lux_off");
       t.night.delay_s = n.integer("delay_s");
+      if (n.has("brightness")) t.night.brightness = n.integer("brightness");
+      if (n.has("wake_brightness")) t.night.wake_brightness = n.integer("wake_brightness");
+      if (const Value* quiet = n.has("quiet") ? n.object("quiet") : nullptr) {
+        Obj q(*quiet, err, "quiet");
+        q.fields({"from", "to"}, {"from", "to"});
+        std::optional<int> from = clock_minutes(q.text("from")), to = clock_minutes(q.text("to"));
+        if (!from || !to) err.fail("night quiet from and to must be HH:MM");
+        else t.night.quiet = QuietSpec{*from, *to};
+      }
     }
   }
   if (err.failed()) {
@@ -646,6 +667,12 @@ std::string FrameTemplate::validate(const Profile& profile_) const {
   if (!page_ids.count(idle.home_page)) return "idle home_page " + idle.home_page + " is not a page";
   if (idle.timeout_s < 1) return "idle timeout_s must be at least 1";
   if (night.lux_on >= night.lux_off) return "night lux_on must be below lux_off";
+  if (night.quiet && night.quiet->from_min == night.quiet->to_min) return "night quiet from and to must differ";
+  if (night.brightness && (*night.brightness < 1 || *night.brightness > 100)) return "night brightness must be 1 to 100";
+  if (night.wake_brightness && (*night.wake_brightness < 1 || *night.wake_brightness > 100)) {
+    return "night wake_brightness must be 1 to 100";
+  }
+  if (idle.doze_s && *idle.doze_s < 0) return "idle doze_s must not be negative";
   return {};
 }
 

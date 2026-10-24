@@ -118,6 +118,7 @@ bool PanelView::animating(std::int64_t now) {
 }
 
 std::optional<Rect> PanelView::assistant_box() const {
+  if (picture_.night_face) return night_box();
   const model::FrameTemplate* t = picture_.frame_template;
   if (t == nullptr || picture_.overview || picture_.overlay_key || picture_.details_key) return std::nullopt;
   const model::PageSpec* page = t->page(picture_.page_id);
@@ -126,6 +127,17 @@ std::optional<Rect> PanelView::assistant_box() const {
     if (panel::opens_assistant(w.kind)) return tile_box(w);
   }
   return std::nullopt;
+}
+
+Rect PanelView::night_box() const {
+  Rect grid = profile_->rect(0, 0, profile_->grid.cols, profile_->grid.rows);
+  float height = grid.height();
+  if (assistant_ != nullptr) {
+    const motion::HabitatSpec& habitat = assistant_->rig().doc().habitat;
+    if (habitat.ref_w > 0.0f) height = std::min(height, grid.width() * habitat.ref_h / habitat.ref_w);
+  }
+  float middle = static_cast<float>(profile_->height) / 2.0f;
+  return {grid.left, middle - height / 2.0f, grid.right, middle + height / 2.0f};
 }
 
 float PanelView::heat_at(const Rect& slider, float y) const {

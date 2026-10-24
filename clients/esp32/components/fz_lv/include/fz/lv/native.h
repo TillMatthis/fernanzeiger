@@ -85,6 +85,9 @@ class Native : public ui::Renderer {
   void sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) override;
   void eyes(ui::PanelView& view, std::int64_t now, bool moving) override;
 
+  // How many of the sleeping z are on show on the assistant's tile (for tests).
+  int sleeping_z_shown() const;
+
   // The page on screen ("" for none, "overview" while the overview is up).
   const std::string& shown_page() const { return shown_; }
   // How long the eyes took to draw since the last call, as the canvas view reports it.
@@ -173,6 +176,8 @@ class Native : public ui::Renderer {
   const model::FrameTemplate* template_ = nullptr;
   const model::Profile* profile_ = nullptr;
   std::map<std::string, Page> pages_;
+  model::PageSpec night_spec_;  // the night face: one assistant tile, boxed by the view
+  bool night_shown_ = false;
   std::string shown_;
   Tile* assistant_ = nullptr;  // the assistant tile on the page shown, if any
   ui::PanelView::EyeStats eye_stats_;

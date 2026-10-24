@@ -600,6 +600,110 @@
           ]
         }
       ]
+    },
+    {
+      "name": "wake ends the z that sleep started",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "schlaeft",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "zzOn",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "op": "playSequence",
+          "name": "wake",
+          "t": 100
+        },
+        {
+          "op": "advanceTo",
+          "t": 500
+        },
+        {
+          "expect": [
+            {
+              "probe": "zzOn",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 1100
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "wach_neutral"
+            },
+            {
+              "probe": "zzOn",
+              "equals": false
+            },
+            {
+              "probe": "tileState",
+              "equals": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bounce_happy laughs, then the eyes are neutral again",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "wach_neutral",
+          "t": 0
+        },
+        {
+          "op": "playSequence",
+          "name": "bounce_happy",
+          "t": 0
+        },
+        {
+          "op": "advanceTo",
+          "t": 700
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "lacht"
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 1600
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "wach_neutral"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

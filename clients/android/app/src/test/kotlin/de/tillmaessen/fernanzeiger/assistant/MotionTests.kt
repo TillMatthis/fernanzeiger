@@ -18,7 +18,7 @@ class MotionLoaderTest {
         val bytes = File(motionPath()).readBytes()
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hex = digest.joinToString("") { "%02x".format(it) }
-        assertEquals("b4ca9ff8b37ae6012ac2400f16874cc68f5abe1ba64c19188055f9bd9b1d8291", hex)
+        assertEquals("6523c70cedb6a697f467c7d5afc3500c1ca535171698070b31f20bbf233deabc", hex)
     }
 
     @Test

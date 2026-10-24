@@ -149,6 +149,19 @@ pub struct Idle {
     pub home_page: String,
     #[serde(default = "default_idle_timeout")]
     pub timeout_s: u32,
+    /// Seconds without a touch after which the assistant dozes (`doest`), by day.
+    /// Omitted means 300 on the frame; 0 means never. Sent only to a frame that
+    /// listed `rest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doze_s: Option<u32>,
+}
+
+/// Quiet hours: the panel sleeps from `from` to `to` (local `HH:MM`, may cross midnight).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quiet {
+    pub from: String,
+    pub to: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,6 +170,25 @@ pub struct Night {
     pub lux_on: u32,
     pub lux_off: u32,
     pub delay_s: u32,
+    /// Omitted means 22:00 to 07:00 on the frame. Sent only to a frame that listed `rest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<Box<Quiet>>,
+    /// Backlight percent while the panel sleeps (1 to 100); omitted means 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<u8>,
+    /// Backlight percent while touched awake in quiet hours (1 to 100); omitted means 50.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_brightness: Option<u8>,
+}
+
+/// `HH:MM` as minutes after midnight.
+pub fn parse_clock_time(text: &str) -> Option<u32> {
+    let (hours, minutes) = text.split_once(':')?;
+    if hours.len() != 2 || minutes.len() != 2 {
+        return None;
+    }
+    let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);
+    (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -284,7 +316,33 @@ impl FrameTemplate {
         if self.night.lux_on >= self.night.lux_off {
             return Err("night lux_on must be below lux_off".to_string());
         }
+        if let Some(quiet) = &self.night.quiet {
+            let (from, to) = (parse_clock_time(&quiet.from), parse_clock_time(&quiet.to));
+            match (from, to) {
+                (Some(from), Some(to)) if from != to => {}
+                (Some(_), Some(_)) => return Err("night quiet from and to must differ".to_string()),
+                _ => return Err("night quiet from and to must be HH:MM".to_string()),
+            }
+        }
+        for (name, value) in [
+            ("brightness", self.night.brightness),
+            ("wake_brightness", self.night.wake_brightness),
+        ] {
+            if matches!(value, Some(0) | Some(101..)) {
+                return Err(format!("night {name} must be 1 to 100"));
+            }
+        }
         Ok(())
+    }
+
+    /// The template without what only a frame that listed `rest` can read.
+    pub fn without_rest(&self) -> FrameTemplate {
+        let mut template = self.clone();
+        template.idle.doze_s = None;
+        template.night.quiet = None;
+        template.night.brightness = None;
+        template.night.wake_brightness = None;
+        template
     }
 }
 
@@ -479,11 +537,15 @@ mod tests {
             idle: Idle {
                 home_page: "home".to_string(),
                 timeout_s: 60,
+                doze_s: None,
             },
             night: Night {
                 lux_on: 3,
                 lux_off: 12,
                 delay_s: 30,
+                quiet: None,
+                brightness: None,
+                wake_brightness: None,
             },
         }
     }
@@ -571,6 +633,62 @@ mod tests {
         let sample = load("home.json");
         assert_eq!(sample.frame_id, "fernanzeiger-flur-eg");
         assert!(sample.pages.iter().any(|page| page.widgets.is_empty()));
+    }
+
+    #[test]
+    fn rest_settings_are_checked_and_stripped_for_a_frame_that_did_not_ask() {
+        let mut template = load("kueche-flur.json");
+        template.idle.doze_s = Some(120);
+        template.night.quiet = Some(Box::new(Quiet {
+            from: "22:30".to_string(),
+            to: "06:45".to_string(),
+        }));
+        template.night.brightness = Some(8);
+        template.night.wake_brightness = Some(60);
+        template
+            .validate_in(Profiles::builtin().default_profile())
+            .unwrap();
+        let json = serde_json::to_value(&template).unwrap();
+        assert_eq!(json["idle"]["doze_s"], 120);
+        assert_eq!(json["night"]["quiet"]["from"], "22:30");
+        assert_eq!(json["night"]["brightness"], 8);
+        let plain = serde_json::to_value(template.without_rest()).unwrap();
+        assert!(plain["idle"].get("doze_s").is_none());
+        for key in ["quiet", "brightness", "wake_brightness"] {
+            assert!(plain["night"].get(key).is_none(), "{key}");
+        }
+        // Without the settings the serialised template is what it was before.
+        let before = load("kueche-flur.json");
+        assert_eq!(
+            serde_json::to_value(&before).unwrap(),
+            serde_json::to_value(before.without_rest()).unwrap()
+        );
+        let default = Profiles::builtin().default_profile();
+        let mut bad = template.clone();
+        bad.night.quiet = Some(Box::new(Quiet {
+            from: "25:00".to_string(),
+            to: "07:00".to_string(),
+        }));
+        assert!(bad.validate_in(default).unwrap_err().contains("HH:MM"));
+        bad.night.quiet = Some(Box::new(Quiet {
+            from: "22:00".to_string(),
+            to: "22:00".to_string(),
+        }));
+        assert!(bad.validate_in(default).unwrap_err().contains("differ"));
+        bad.night.quiet = Some(Box::new(Quiet {
+            from: "9:00".to_string(),
+            to: "07:00".to_string(),
+        }));
+        assert!(bad.validate_in(default).unwrap_err().contains("HH:MM"));
+        let mut bad = template.clone();
+        bad.night.brightness = Some(0);
+        assert!(bad.validate_in(default).unwrap_err().contains("brightness"));
+        bad.night.brightness = Some(8);
+        bad.night.wake_brightness = Some(101);
+        assert!(bad
+            .validate_in(default)
+            .unwrap_err()
+            .contains("wake_brightness"));
     }
 
     #[test]

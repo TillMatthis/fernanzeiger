@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "fz/taps.h"
+#include "fz/ui/breadcrumb.h"
 
 namespace fz::ui {
 
@@ -101,20 +102,65 @@ void App::invalidate() {
 }
 
 void App::touch_down(float x, float y, std::int64_t now) {
+  breadcrumb("app:touch");
+  swallow_ = false;  // a new touch starts clean, even when the release of the last one never came
+  // A takeover is answered by any touch; otherwise the touch may only wake the panel.
+  if (!view_.has_takeover()) {
+    client::Rest::Touch touch = rest_.touch(now, wall_, view_.zone());
+    bool changed = apply_rest(touch.event, now);
+    if (touch.swallow) {
+      swallow_ = true;
+      nav_.go_idle();  // asleep or not, a woken panel starts on its home page
+      nav_.touch(now);
+      refresh(now);
+      update_backlight();
+      return;
+    }
+    if (changed) refresh(now);
+    update_backlight();
+  }
   handle(view_.down(x, y, now), now);
   invalidate();
 }
 void App::touch_move(float x, float y, std::int64_t now) {
+  if (swallow_) return;
   handle(view_.move(x, y, now), now);
   invalidate();
 }
 void App::touch_up(float x, float y, bool cancel, std::int64_t now) {
+  if (swallow_) {
+    swallow_ = false;
+    return;
+  }
   handle(view_.up(x, y, cancel, now), now);
   invalidate();
 }
 void App::touch_long(std::int64_t now) {
+  if (swallow_) return;
   handle(view_.long_press(now), now);
   invalidate();
+}
+
+void App::configure_rest() {
+  const model::FrameTemplate* t = session_.frame_template();
+  rest_.configure(t != nullptr ? client::RestSettings::from_template(*t) : client::RestSettings{}, session_.night_mode());
+}
+
+bool App::apply_rest(client::RestEvent event, std::int64_t now) {
+  if (event == client::RestEvent::None) return false;
+  assistant_.on_rest(event, now);
+  if (event == client::RestEvent::Sleep || event == client::RestEvent::SleepNow) {
+    nav_.go_idle();  // nothing stays open under the night face
+    nav_.touch(now);
+  }
+  return true;
+}
+
+void App::update_backlight() {
+  int percent = view_.has_takeover() ? 100 : rest_.backlight_percent();
+  if (percent == backlight_) return;
+  backlight_ = percent;
+  if (on_backlight_) on_backlight_(percent);
 }
 
 void App::apply_template(std::int64_t now) {
@@ -123,6 +169,7 @@ void App::apply_template(std::int64_t now) {
   nav_.apply_template(*t);
   nav_.touch(now);
   view_.set_profile(session_.profile());
+  configure_rest();
 }
 
 void App::place_assistant(std::int64_t now) {
@@ -144,9 +191,12 @@ void App::refresh(std::int64_t now) {
   const model::FrameTemplate* t = nav_.frame_template();
   picture.frame_template = t;
   picture.page_id = nav_.page_id();
-  picture.overview = nav_.overview();
-  picture.overlay_key = nav_.overlay_key();
-  picture.details_key = nav_.details_key();
+  picture.night_face = rest_.night_face();
+  picture.overview = nav_.overview() && !picture.night_face;
+  if (!picture.night_face) {  // nothing is open under the night face
+    picture.overlay_key = nav_.overlay_key();
+    picture.details_key = nav_.details_key();
+  }
   picture.faces = session_.tiles().faces(t);
   Feed& feed = picture.feed;
   feed.weather = session_.forecast().reports;
@@ -300,6 +350,7 @@ void App::handle(const std::vector<Intent>& intents, std::int64_t now) {
 std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   now_ = now;
   wall_ = wall;
+  breadcrumb("app:events");
   if (!started_) {
     started_ = true;
     assistant_.tick(now);
@@ -309,6 +360,7 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   for (client::Event& event : session_.take_events()) {
     if (auto* config = std::get_if<client::ConfigApplied>(&event)) {
       if (config->template_changed) apply_template(now);
+      configure_rest();  // night_mode may have changed without a template
       view_.set_profile(session_.profile());
       changed = true;
     } else if (std::holds_alternative<client::LinkChanged>(event) || std::holds_alternative<client::EntitiesChanged>(event) ||
@@ -322,6 +374,7 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
       if (std::optional<proto::MessageShow> takeover = assistant_.show_message(shown->message, now)) {
         view_.set_takeover(*takeover);
       }
+      rest_.activity(now);
       changed = true;
     } else if (auto* cleared = std::get_if<client::MessageCleared>(&event)) {
       assistant_.clear_message(cleared->clear.id, now);
@@ -329,6 +382,9 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
       changed = true;
     }
   }
+  breadcrumb("app:rest");
+  if (apply_rest(rest_.tick(now, wall, view_.zone()), now)) changed = true;
+  update_backlight();
   if (nav_.idle_due(now)) {
     if (const model::FrameTemplate* t = nav_.frame_template()) filters_.idle(t->pages);
     nav_.go_idle();
@@ -336,6 +392,7 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
     changed = true;
   }
   if (session_.scenes().flashing(now) != flashing_) changed = true;
+  breadcrumb("app:refresh");
   if (changed) refresh(now);
   std::int64_t minute = wall / 60000;
   if (minute != minute_) {
@@ -343,13 +400,16 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
     invalidate();
   }
   // the assistant: one rig step per tick, and a redraw of its tile while it moves
+  breadcrumb("app:assistant");
   assistant_.tick(now);
   std::optional<Rect> box = view_.assistant_box();
   bool eyes_moving = box && assistant_.rig().needs_frames(now);
   if (renderer_ != nullptr && object_ != nullptr) {
     // The renderer's objects say themselves what to draw again.
     if (view_.animating(now)) invalidate();
+    breadcrumb("app:renderer-eyes");
     renderer_->eyes(view_, now, eyes_moving);
+    breadcrumb("app:done");
   } else if (view_.animating(now)) {
     invalidate();
   } else if (eyes_moving && object_ != nullptr) {
@@ -364,6 +424,7 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   std::int64_t deadline = box ? assistant_.rig().next_deadline(now) : now + 1000;
   deadline = std::min(deadline, (minute_ + 1) * 60000 - wall + now);
   if (std::int64_t idle = nav_.timeout_ms(); idle > 0) deadline = std::min(deadline, now + 1000);
+  if (std::int64_t rest = rest_.next_deadline_ms(); rest >= 0) deadline = std::min(deadline, std::max(rest, now + 1));
   return busy ? std::max<std::int64_t>(assistant_.rig().frame_interval_ms(now), 16)
               : motion::frame_delay_ms(false, now, deadline);
 }

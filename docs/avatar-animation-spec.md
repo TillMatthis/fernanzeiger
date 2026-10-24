@@ -325,7 +325,7 @@ Four players run on their own when nothing else is going on. All of them stop in
 | **Wander** | Pair drifts to a random point inside the layout's wander box at 12 dp/s along a `cubic-bezier(0.42,0,0.58,1)` tween. Move time `= distance / 12`. Next target after `max(move + pause, retarget)` with pause 2000..5000 ms and retarget 4000..8000 ms. Box for layout `small`: pairX 0.32..0.86, pairY 0.30..0.55. Default box 0.3..0.7 x 0.4..0.65. Off while locked (a preset with `pair`, `lookAt`, layout `large`) or while a sequence plays |
 | **Breath** (night only) | `squashY` multiplier from 1 down to 0.97 and back, cosine, period 4000 ms. Replaces blink, saccade and wander. Springs have settled, so 30 fps is enough |
 
-Note: night mode is only switched from the bench in the shipped code. Nothing in production sets it yet.
+Night mode is set by the panel's rest state (`design/widgets/assistant.md`, "Rest and night"): on when the panel falls asleep in quiet hours or the hub says `night_mode` on, off when it wakes.
 
 Look-at: `lookAt(x, y)` sets `pairX` and `pairY` (clamped 0..1), locks the pair and holds frames for 600 ms. It is a position, not an offset from centre.
 
@@ -418,8 +418,8 @@ Possible defects, read from the code and not observed on a device:
 
 - **Cut direction vs. names.** From the clip math, `traurig` (cut +22 left, -22 right) removes the inner top corners, which usually reads as angry, and `wuetend` removes the outer top corners, which usually reads as sad or worried. `besorgt_warnung` uses the same sign as `traurig`. Either the names or the signs are swapped. Check the bench before copying the sign convention.
 - **Sleep tilt.** The JSON note says the slits tilt "outward-down (droop)". With left `+7` and right `-7` and clockwise-positive rotation, the inner ends are lower. Check visually.
-- **z glyphs after waking.** The glyphs are cleared only by a preset applied outside a sequence. `wake` ends with a preset key inside the sequence, so the z's probably keep drifting after waking.
-- **`bounce_happy`** ends in preset `lacht` and nothing returns to neutral.
+- **z glyphs after waking** (fixed, October 2026). The glyphs were cleared only by a preset applied outside a sequence, and `wake` ends with a preset key inside the sequence, so the z's kept drifting after waking. Now any preset that is not a sleeping one clears them; `rig.json` has the case.
+- **`bounce_happy`** ended in preset `lacht` and nothing returned to neutral (fixed, October 2026): its last key, at 1500 ms, is `wach_neutral`; `rig.json` has the case.
 - Cubic-bezier clamping (5.1) removes the intended overshoot on the clock's `hidden -> small` move and in the `wake` squash.
 
 ## 15. Brief for the build agent

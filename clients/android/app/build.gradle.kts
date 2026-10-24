@@ -79,6 +79,10 @@ tasks.withType<Test>().configureEach {
         designDir.resolve("motion/conformance").absolutePath,
     )
     systemProperty(
+        "fernanzeiger.rest",
+        designDir.resolve("rest/conformance").absolutePath,
+    )
+    systemProperty(
         "fernanzeiger.tokens",
         designDir.resolve("tokens.json").absolutePath,
     )

@@ -45,6 +45,8 @@ struct Picture {
   const model::FrameTemplate* frame_template = nullptr;
   std::string page_id = "home";
   bool overview = false;
+  // The panel sleeps: black, with the assistant asleep over the whole grid, no rail and no page.
+  bool night_face = false;
   std::optional<std::string> overlay_key;  // "page/widget", or "heat/<entity>"
   std::optional<std::string> details_key;
   std::map<std::string, client::ControlFace> faces;  // by widget key
@@ -121,6 +123,9 @@ class PanelView {
   bool animating(std::int64_t now);
   // The assistant tile on the shown page, in panel px.
   std::optional<Rect> assistant_box() const;
+  // Where the assistant is while the panel sleeps: the grid's width, as tall as the habitat is
+  // (so its clock keeps its proportions), in the middle of the screen.
+  Rect night_box() const;
 
   // How long the eyes took to draw into their buffer since the last call: frames, total and slowest
   // frame in microseconds. For the log of the board; the host tools ignore it.

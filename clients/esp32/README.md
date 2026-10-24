@@ -101,3 +101,7 @@ clients/esp32/host/e2e/run.sh build/esp32-host/fz_e2e      # builds the hub with
 ```
 
 `fz_e2e` plays a 1024×600 panel named `wand-7zoll` with a small WebSocket client (`host/e2e/net.h`, host only). It checks the greeting, the profile and template, the features the hub lists, and that an assistant cue and a message sent through `/api/v1` reach the session.
+
+**Rest and night.** The assistant dozes after five minutes without a touch; in quiet hours (22:00 to 07:00 by default) or with `night_mode` on, the panel shows the night face and dims its backlight, and the first touch only wakes it (`design/widgets/assistant.md`, "Rest and night"). The firmware has no hub and no network time yet, so it starts at the demo clock (11:07) and never reaches quiet hours by itself: a long press on the rail background plays the hub's part and cycles `night_mode` on, off, auto (the log shows which).
+
+**A freeze restarts the panel.** The UI task is watched (5 s): if it stops ticking, the chip prints `UI task stopped; the last stage was: <stage>` (`overview:snapshot`, `native:draw-eyes`, `lvgl:render`, ...) and restarts. Paste that line when it happens.

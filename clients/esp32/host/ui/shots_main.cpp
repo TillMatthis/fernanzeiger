@@ -102,6 +102,26 @@ void native_portrait(const std::string& repo, const std::string& dir) {
   s.settle(100);
   save(s, dir, "7in-native-07-overview");
   rail_tap(0);
+  // the panel at rest: dozing, the night face, and woken at night
+  s.settle(300000);
+  save(s, dir, "7in-native-08-dozing");
+  fz::proto::Config night;
+  night.night_mode = fz::proto::NightMode::On;
+  night.profile = "wall-600x1024";
+  s.session().on_text(s.hub().text(night));
+  s.settle(6000);
+  save(s, dir, "7in-native-09-night");
+  s.session().on_text(s.hub().text(message("n1", fz::proto::MessagePriority::Normal, fz::proto::MessageSurface::Bubble,
+                                           "Claude", "Die Waschmaschine ist fertig.")));
+  s.settle(1500);
+  save(s, dir, "7in-native-10-night-badge");
+  s.tap(300, 500);  // the waking touch
+  s.settle(2500);
+  save(s, dir, "7in-native-11-woken-at-night");
+  night.night_mode = fz::proto::NightMode::Off;
+  s.session().on_text(s.hub().text(night));
+  s.settle(1500);
+  rail_tap(0);
   s.native()->set_eyes_half(true);
   s.settle(100);
   save(s, dir, "7in-native-03-home-half-eyes");
@@ -154,5 +174,5 @@ int main(int argc, char** argv) {
   native_portrait(repo, dir);
   seven_inch_portrait(repo, dir);
   android_panel(repo, dir);
-  return written == 29 ? 0 : 1;
+  return written == 33 ? 0 : 1;
 }

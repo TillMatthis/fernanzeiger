@@ -20,6 +20,7 @@ constexpr int kProtocolVersion = 1;
 constexpr const char* kCallService = "call_service";
 // hello.features
 constexpr const char* kFeatureLayoutProfile = "layout_profile";
+constexpr const char* kFeatureRest = "rest";
 
 enum class EntityKind { Light, Switch, Sensor, BinarySensor, Climate, Scene, Cover, Fan, Todo };
 enum class AlertLevel { Info, Nudge, Urgent };

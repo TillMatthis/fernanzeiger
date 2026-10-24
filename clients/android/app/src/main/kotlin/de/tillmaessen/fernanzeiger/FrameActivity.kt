@@ -7,6 +7,8 @@ import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -15,6 +17,7 @@ import android.widget.Toast
 import de.tillmaessen.fernanzeiger.assistant.AssistantDebugActivity
 import de.tillmaessen.fernanzeiger.assistant.AssistantView
 import de.tillmaessen.fernanzeiger.proto.Message
+import de.tillmaessen.fernanzeiger.proto.NightMode
 import de.tillmaessen.fernanzeiger.proto.Screen
 import de.tillmaessen.fernanzeiger.template.EntityRef
 import de.tillmaessen.fernanzeiger.template.FrameTemplate
@@ -39,6 +42,18 @@ class FrameActivity : Activity() {
     private var assistant: AssistantView? = null
     private var takeover: MessageTakeover? = null
     private var takeoverId: String? = null
+    private val rest = Rest()
+    private var nightMode = NightMode.Auto
+    private var backlight = -1
+    private var swallowing = false
+    private val localOffset: (Long) -> Int = { instant -> java.util.TimeZone.getDefault().getOffset(instant) / 60_000 }
+    private val restTick = object : Runnable {
+        override fun run() {
+            applyRest(rest.tick(SystemClock.uptimeMillis(), System.currentTimeMillis(), localOffset))
+            updateBacklight()
+            handler.postDelayed(this, REST_TICK_MS)
+        }
+    }
     private         val idle = Runnable {
         filters.idle(nav.template?.pages.orEmpty())
         if (nav.goIdle()) {
@@ -186,7 +201,21 @@ class FrameActivity : Activity() {
         val cover = MessageTakeover(this)
         cover.visibility = View.GONE
         takeover = cover
-        val root = FrameLayout(this)
+        val root = object : FrameLayout(this) {
+            // The first touch of a sleeping panel only wakes it: no child sees it, nor the rest of its gesture.
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    swallowing = onFirstTouch()
+                }
+                if (swallowing) {
+                    if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        swallowing = false
+                    }
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }
         root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(eyes, FrameLayout.LayoutParams(0, 0))
         root.addView(cover, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -194,6 +223,56 @@ class FrameActivity : Activity() {
         setContentView(root)
         TemplateCache.read(this)?.let { applyTemplate(it) }
         openLink()
+        handler.post(restTick)
+    }
+
+    private fun configureRest() {
+        val template = nav.template
+        rest.configure(if (template != null) Rest.Settings.from(template) else Rest.Settings(), nightMode)
+    }
+
+    /** What the assistant and the screen do for a rest event. */
+    private fun applyRest(event: Rest.Event) {
+        if (event == Rest.Event.NONE) {
+            return
+        }
+        assistant?.onRest(event)
+        if (event == Rest.Event.SLEEP || event == Rest.Event.SLEEP_NOW) {
+            nav.goIdle() // nothing stays open under the night face
+            noteTouch()
+        }
+        show()
+    }
+
+    /** True when the touch that just began only woke the panel and must not reach the views. */
+    private fun onFirstTouch(): Boolean {
+        if (takeover?.visibility == View.VISIBLE) {
+            return false // a takeover is answered by any touch
+        }
+        val touch = rest.touch(SystemClock.uptimeMillis(), System.currentTimeMillis(), localOffset)
+        applyRest(touch.event)
+        updateBacklight()
+        if (touch.swallow) {
+            nav.goIdle() // a woken panel starts on its home page
+            noteTouch()
+            show()
+        }
+        return touch.swallow
+    }
+
+    private fun updateBacklight() {
+        val percent = if (takeover?.visibility == View.VISIBLE) 100 else rest.backlightPercent()
+        if (percent == backlight) {
+            return
+        }
+        backlight = percent
+        val attributes = window.attributes
+        attributes.screenBrightness = if (percent >= 100) {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        } else {
+            percent / 100f
+        }
+        window.attributes = attributes
     }
 
     private fun openLink() {
@@ -212,7 +291,13 @@ class FrameActivity : Activity() {
             show()
         }
         socket.onConfig = config@{ config ->
-            val template = config.template ?: return@config
+            nightMode = config.nightMode
+            configureRest() // night_mode may change without a template
+            val template = config.template
+            if (template == null) {
+                show()
+                return@config
+            }
             TemplateCache.write(this, template)
             applyTemplate(template)
         }
@@ -234,6 +319,7 @@ class FrameActivity : Activity() {
             assistant?.applyAssistant(cue.preset, cue.sequence, cue.look?.x?.toFloat(), cue.look?.y?.toFloat(), cue.clock?.wire)
         }
         socket.onMessageShow = { message ->
+            rest.activity(SystemClock.uptimeMillis())
             assistant?.showMessage(message)
             if (message.surface == de.tillmaessen.fernanzeiger.proto.MessageSurface.Takeover) {
                 takeoverId = message.id
@@ -246,6 +332,7 @@ class FrameActivity : Activity() {
                 }
                 takeover?.visibility = View.VISIBLE
                 takeover?.invalidate()
+                updateBacklight()
             }
         }
         socket.onMessageClear = { clear ->
@@ -329,6 +416,7 @@ class FrameActivity : Activity() {
 
     private fun applyTemplate(template: FrameTemplate) {
         nav.applyTemplate(template)
+        configureRest()
         board.applyTemplate(template)
         nav.touch(android.os.SystemClock.uptimeMillis())
         scheduleIdle()
@@ -351,13 +439,15 @@ class FrameActivity : Activity() {
     private fun show() {
         val view = frame ?: return
         val template = nav.template
+        val night = rest.nightFace
         val filtersNow = template?.pages?.associate { page -> page.id to filters.current(page) }.orEmpty()
         view.picture = PanelPicture(
             template = template,
             pageId = nav.pageId,
-            overview = nav.overview,
-            overlayKey = nav.overlayKey,
-            detailsKey = nav.detailsKey,
+            overview = nav.overview && !night,
+            nightFace = night,
+            overlayKey = if (night) null else nav.overlayKey,
+            detailsKey = if (night) null else nav.detailsKey,
             faces = board.faces(template),
             feed = PanelFeed(
                 weather = weather,
@@ -377,7 +467,10 @@ class FrameActivity : Activity() {
         val eyes = assistant ?: return
         val view = frame ?: return
         val template = nav.template
-        val page = if (nav.overview || nav.overlayKey != null || nav.detailsKey != null) {
+        val night = rest.nightFace
+        val page = if (night) {
+            template?.page(template.idle.homePage) // its tile's options (clock, wander) still apply
+        } else if (nav.overview || nav.overlayKey != null || nav.detailsKey != null) {
             null
         } else {
             template?.page(nav.pageId)
@@ -389,7 +482,16 @@ class FrameActivity : Activity() {
             }
             return
         }
-        val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        val box = if (night) {
+            // the grid's width, as tall as the habitat is (so its clock keeps its proportions), in the middle
+            val width = PanelGrid.span(PanelGrid.COLS).toFloat()
+            val height = minOf(PanelGrid.SCREEN_H.toFloat(), width * eyes.habitatAspect())
+            val left = (PanelGrid.SCREEN_W - width) / 2f
+            val top = (PanelGrid.SCREEN_H - height) / 2f
+            Box(left, top, left + width, top + height)
+        } else {
+            PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
+        }
         val space = PanelSpace.of(view.width, view.height)
         val width = (box.width * space.scale).toInt().coerceAtLeast(1)
         val height = (box.height * space.scale).toInt().coerceAtLeast(1)
@@ -427,6 +529,7 @@ class FrameActivity : Activity() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(restTick)
         handler.removeCallbacks(idle)
         handler.removeCallbacks(refresh)
         discovery?.stop()
@@ -470,5 +573,8 @@ class FrameActivity : Activity() {
             )
     }
 }
+
+/** How often the panel checks whether it should doze or sleep. */
+private const val REST_TICK_MS = 1_000L
 
 private fun WidgetSpec.entityId(): String? = (entity as? EntityRef.One)?.id

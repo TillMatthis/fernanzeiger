@@ -47,11 +47,11 @@ menu "Fernanzeiger"
 
     config FZ_BENCH
         bool "Bench: tap through every page after boot and print a summary"
-        default y
+        default n
         help
-            On while the renderer is being built (docs/esp32-rendering.md): about 4 s after boot
-            the panel taps every rail item three times and the light on the home page, then logs
-            one summary (tap to shown, render times, eye frames, internal RAM) against the
-            budgets. After that the panel behaves as usual.
+            For measuring (docs/esp32-rendering.md): about 4 s after boot the panel taps every rail
+            item three times and the light on the home page, then logs one summary (tap to shown,
+            render times, eye frames, internal RAM) against the budgets, and for a minute the panel
+            changes pages by itself. Off by default; turn it on to measure a change.
 
 endmenu

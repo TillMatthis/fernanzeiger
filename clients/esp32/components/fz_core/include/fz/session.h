@@ -27,7 +27,7 @@ struct SessionConfig {
   std::string frame_id;
   std::string app_version;
   proto::Screen screen;
-  std::vector<std::string> features = {proto::kFeatureLayoutProfile};
+  std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest};
 };
 
 // What the transport has to do.

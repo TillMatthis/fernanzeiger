@@ -3,6 +3,7 @@
 
 #include "doctest.h"
 #include "fz/model.h"
+#include "fz/rest.h"
 #include "fz/proto.h"
 #include "support.h"
 
@@ -271,6 +272,45 @@ TEST_CASE("templates: identity, rail, idle and calendars") {
   satellite.rail = {RailPosition::None, 0, 0};
   CHECK(template_error(template_text(w), satellite).find("has no rail") != std::string::npos);
   CHECK(template_error(template_text(w, "[]"), satellite).empty());
+}
+
+TEST_CASE("templates: the rest settings parse, default and are checked") {
+  const Profile& p = wall_1024();
+  const std::string w = widget("a", 0, 0, 1, 1);
+  auto with_night = [&](const std::string& extra) {
+    std::string text = template_text(w);
+    text.replace(text.find("\"delay_s\":30"), 12, "\"delay_s\":30" + extra);
+    return text;
+  };
+  TemplateResult plain = parse_template(parse_json(template_text(w)), p);
+  REQUIRE_MESSAGE(plain.value, plain.error);
+  client::RestSettings defaults = client::RestSettings::from_template(*plain.value);
+  CHECK(defaults.doze_s == 300);
+  CHECK(defaults.quiet_from_min == 22 * 60);
+  CHECK(defaults.quiet_to_min == 7 * 60);
+  CHECK(defaults.brightness == 10);
+  CHECK(defaults.wake_brightness == 50);
+  std::string text = template_text(w, R"([])", R"({"home_page":"home","timeout_s":45,"doze_s":120})");
+  text.replace(text.find("\"delay_s\":30"), 12,
+               R"("delay_s":30,"quiet":{"from":"23:15","to":"06:30"},"brightness":7,"wake_brightness":35)");
+  TemplateResult set = parse_template(parse_json(text), p);
+  REQUIRE_MESSAGE(set.value, set.error);
+  client::RestSettings s = client::RestSettings::from_template(*set.value);
+  CHECK(s.doze_s == 120);
+  CHECK(s.idle_s == 45);
+  CHECK(s.quiet_from_min == 23 * 60 + 15);
+  CHECK(s.quiet_to_min == 6 * 60 + 30);
+  CHECK(s.brightness == 7);
+  CHECK(s.wake_brightness == 35);
+  auto bad = [&](const std::string& extra) { return template_error(with_night(extra), p); };
+  CHECK(bad(R"(,"quiet":{"from":"25:00","to":"07:00"})").find("HH:MM") != std::string::npos);
+  CHECK(bad(R"(,"quiet":{"from":"9:00","to":"07:00"})").find("HH:MM") != std::string::npos);
+  CHECK(bad(R"(,"quiet":{"from":"22:00","to":"22:00"})").find("differ") != std::string::npos);
+  CHECK(bad(R"(,"quiet":{"from":"22:00"})").find("to") != std::string::npos);
+  CHECK(bad(R"(,"brightness":0)").find("brightness") != std::string::npos);
+  CHECK(bad(R"(,"wake_brightness":101)").find("wake_brightness") != std::string::npos);
+  CHECK(bad(R"(,"sparkle":1)").find("sparkle") != std::string::npos);
+  CHECK(bad(R"(,"quiet":{"from":"22:00","to":"07:00"})").empty());
 }
 
 TEST_CASE("templates: unknown fields and nulls are rejected, unknown widget kinds are not") {

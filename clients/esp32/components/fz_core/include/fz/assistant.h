@@ -9,6 +9,7 @@
 #include <string>
 
 #include "fz/proto.h"
+#include "fz/rest.h"
 #include "fz/rig.h"
 #include "fz/taps.h"
 
@@ -25,7 +26,8 @@ struct MessageLayout {
   static constexpr std::int64_t kNormalShowMs = 12000;
   static constexpr std::int64_t kImportantShowMs = 30000;
   static constexpr std::int64_t kImportantWaitMs = 4000;
-  static constexpr std::int64_t kNightEyesMs = 3000;
+  static constexpr std::int64_t kWakeMs = 1000;        // the `wake` sequence, then a waiting badge is revealed
+  static constexpr std::int64_t kNightEyesMs = 3000;  // an important message stirs the sleeper this long
 
   // 0 until the bubble starts, then 0.30..1.
   static float bubble_fraction(std::int64_t elapsed_ms);
@@ -74,6 +76,16 @@ class AssistantController {
   std::optional<proto::MessageShow> show_message(const proto::MessageShow& message, std::int64_t now);
   void clear_message(const std::string& id, std::int64_t now);
 
+  // The panel rests (protocol/README.md, "Rest and night"): the assistant dozes, goes to sleep
+  // (night on, `sleep_close`, the sleeping pose) or wakes (night off, `wake`).
+  void on_rest(RestEvent event, std::int64_t now);
+  // While asleep a message changes the eyes only if it is important (`doest` for kNightEyesMs, then
+  // asleep again): no bubble, no other pose.
+  bool asleep() const { return asleep_; }
+  // The first touch after sleep, once on_rest(Wake) has run: a badge that came in meanwhile plays
+  // again as a bubble. False when there is none, or while still asleep.
+  bool reveal(std::int64_t now);
+
   // A tap on the tile. When a message is up (not a takeover) the tap acknowledges it and the
   // message id is returned; the caller sends `message_ack`. Otherwise the tile reacts to the tap.
   std::optional<std::string> on_tap(std::int64_t now);
@@ -84,8 +96,12 @@ class AssistantController {
 
  private:
   void demote_bubble(std::int64_t now);
+  void fall_asleep(std::int64_t now);
 
   motion::RigRuntime rig_;
+  bool asleep_ = false;
+  std::int64_t reveal_at_ = -1;   // after waking: reveal a waiting badge at this time
+  std::int64_t doze_until_ = -1;  // an important message at night: asleep again at this time
   motion::AssistantTaps taps_;
   std::optional<ShownMessage> shown_;
 };

@@ -15,6 +15,9 @@
 #include "sdkconfig.h"
 
 #include "bsp/display.h"
+#include "esp_rom_sys.h"
+#include "esp_task_wdt.h"
+#include "fz/ui/breadcrumb.h"
 #include "bsp/esp-bsp.h"
 #include "lvgl.h"
 
@@ -84,6 +87,8 @@ struct Panel {
   std::uint32_t renders = 0;
   std::uint64_t render_us = 0;
   std::uint32_t render_max_us = 0;
+  demo::Hub* hub = nullptr;
+  fz::proto::NightMode demo_night = fz::proto::NightMode::Auto;
   bench::Bench* bench = nullptr;  // null when the bench is off
   fz::lv::Native* native = nullptr;  // null with the canvas renderer
 };
@@ -98,9 +103,33 @@ std::int64_t wall_ms() { return panel.wall_at_boot + now_ms(); }
 
 void on_frame(lv_event_t*) { ++panel.frames; }
 
-void on_render_start(lv_event_t*) { panel.render_from = esp_timer_get_time(); }
+// There is no hub and no network time yet, so the panel never reaches quiet hours. A long press on the
+// rail background plays the hub's part: it sends a `config` with the next `night_mode`, on, off, auto.
+void cycle_night_mode() {
+  using fz::proto::NightMode;
+  panel.demo_night = panel.demo_night == NightMode::Auto ? NightMode::On
+                     : panel.demo_night == NightMode::On ? NightMode::Off
+                                                         : NightMode::Auto;
+  fz::proto::Config config;
+  config.night_mode = panel.demo_night;
+  config.profile = kProfile;
+  panel.session->on_text(panel.hub->text(config));
+  ESP_LOGI(TAG, "night_mode: %s (long press on the rail: on, off, auto)", fz::proto::wire(panel.demo_night));
+}
+
+// The backlight follows the rest state: dim asleep, half bright when touched awake at night.
+void set_backlight(int percent) {
+  bsp_display_brightness_set(percent);
+  ESP_LOGI(TAG, "backlight %d%%", percent);
+}
+
+void on_render_start(lv_event_t*) {
+  fz::ui::breadcrumb("lvgl:render");
+  panel.render_from = esp_timer_get_time();
+}
 
 void on_render_ready(lv_event_t*) {
+  fz::ui::breadcrumb("lvgl:rendered");
   auto us = static_cast<std::uint32_t>(esp_timer_get_time() - panel.render_from);
   ++panel.renders;
   panel.render_us += us;
@@ -108,7 +137,21 @@ void on_render_ready(lv_event_t*) {
   if (panel.bench != nullptr) panel.bench->rendered(us);
 }
 
+// The UI task is watched: when it stops ticking for the watchdog's timeout (a hang in our code, in
+// LVGL, or waiting for the display), the chip prints where it was and restarts, instead of a frozen
+// screen. Called from the watchdog's interrupt: the ROM printf only.
+extern "C" void esp_task_wdt_isr_user_handler(void) {
+  esp_rom_printf("\nUI task stopped; the last stage was: %s\n", static_cast<const char*>(fz::ui::breadcrumb_slot()));
+}
+
 void on_tick(lv_timer_t* timer) {
+  static bool watched = false;
+  if (!watched) {
+    watched = true;
+    esp_task_wdt_add(nullptr);  // the LVGL task, which runs this timer
+  }
+  esp_task_wdt_reset();
+  fz::ui::breadcrumb("main:tick");
   std::int64_t now = now_ms();
   if (panel.bench != nullptr) panel.bench->tick(now);
   std::int64_t wait = panel.app->tick(now, wall_ms());
@@ -211,6 +254,7 @@ extern "C" void app_main(void) {
   auto* app = new fz::ui::App(*session, *fonts, fz::motion::load_motion(FZ_TEXT(assistant_motion_json)),
                               fz::time::Zone::central_europe());
   demo::Hub* hub = new demo::Hub();
+  panel.hub = hub;
 #ifdef CONFIG_FZ_RENDERER_NATIVE
   panel.native = new fz::lv::Native(*fonts);
 #ifdef CONFIG_FZ_EYES_CORE1
@@ -228,6 +272,8 @@ extern "C" void app_main(void) {
 
   ESP_ERROR_CHECK(bsp_display_lock(-1) ? ESP_OK : ESP_ERR_TIMEOUT);
   lv_obj_t* screen = lv_screen_active();
+  app->set_on_settings(cycle_night_mode);
+  app->set_on_backlight(set_backlight);
   app->attach(screen);
   demo::greet(*session, *hub, FZ_TEXT(wand_7zoll_hochkant_json), kProfile);
   lv_display_add_event_cb(display, on_frame, LV_EVENT_REFR_READY, nullptr);

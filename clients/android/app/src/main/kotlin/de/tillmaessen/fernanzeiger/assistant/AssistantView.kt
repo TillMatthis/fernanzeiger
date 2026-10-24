@@ -18,6 +18,7 @@ import de.tillmaessen.fernanzeiger.PanelGrid
 import de.tillmaessen.fernanzeiger.PanelTheme
 import de.tillmaessen.fernanzeiger.PanelType
 import de.tillmaessen.fernanzeiger.proto.Message
+import de.tillmaessen.fernanzeiger.Rest
 import de.tillmaessen.fernanzeiger.proto.MessageSurface
 import kotlin.math.abs
 import kotlin.math.min
@@ -54,6 +55,10 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
     var tapWidgetId: String = "assistant"
     private var shown: ShownMessage? = null
     private var pendingMessage: Message.MessageShow? = null
+    private var pendingRest: Rest.Event? = null
+    private var asleep = false
+    private var dozeUntil = -1L
+    private var revealAt = -1L
     private val frameCallback = Choreographer.FrameCallback { nanos -> onFrame(nanos) }
     private var running = false
     private var haveClock = false
@@ -305,9 +310,21 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             pendingCue = null
             applyCue(cue, allowPending = false)
         }
+        pendingRest?.let { event ->
+            pendingRest = null
+            applyRest(event, now)
+        }
         pendingMessage?.let { message ->
             pendingMessage = null
             showMessage(message)
+        }
+        if (revealAt in 0..now) {
+            revealAt = -1L
+            reveal(now)
+        }
+        if (asleep && dozeUntil in 0..now) {
+            dozeUntil = -1L
+            applyCue(AssistantCue(preset = "schlaeft"), allowPending = false)
         }
         demoteBubble(now)
         val calm = taps.calmPreset(now, runtime.doc.presets.keys)
@@ -448,16 +465,28 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             return
         }
         val now = frameNow
+        // Asleep, everything but a takeover waits as a badge: the eyes stay shut, and an important
+        // message only stirs them for a moment.
+        val sleepingBadge = asleep && message.surface != MessageSurface.Takeover
         shown = ShownMessage(
             id = message.id,
             title = message.title,
             text = message.text,
             priority = message.priority.wire,
-            surface = message.surface.wire,
+            surface = if (sleepingBadge) "badge" else message.surface.wire,
             showMs = message.showMs,
             unread = message.unread,
             startedAt = now,
         )
+        if (sleepingBadge) {
+            val priority = message.priority.wire
+            if (priority == "important" || priority == "critical") {
+                applyCue(AssistantCue(preset = "doest"), allowPending = false)
+                dozeUntil = now + MessageLayout.NIGHT_EYES_MS
+            }
+            wake()
+            return
+        }
         when (message.surface) {
             MessageSurface.Badge -> {
                 if (message.eyes == "doest") {
@@ -480,9 +509,64 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             return
         }
         shown = null
-        applyCue(AssistantCue(preset = "wach_neutral"), allowPending = false)
+        // a takeover that ends at night: back to sleep
+        applyCue(AssistantCue(preset = if (asleep) "schlaeft" else "wach_neutral"), allowPending = false)
         invalidate()
     }
+
+    /** The panel rests (see `Rest`): the assistant dozes, goes to sleep, or wakes. */
+    fun onRest(event: Rest.Event) {
+        if (event == Rest.Event.NONE) {
+            return
+        }
+        if (!haveClock) {
+            pendingRest = event
+            return
+        }
+        applyRest(event, frameNow)
+    }
+
+    private fun applyRest(event: Rest.Event, now: Long) {
+        when (event) {
+            Rest.Event.NONE -> Unit
+            Rest.Event.DOZE -> applyCue(AssistantCue(preset = "doest"), allowPending = false)
+            Rest.Event.ROUSE -> applyCue(AssistantCue(preset = "wach_neutral"), allowPending = false)
+            Rest.Event.SLEEP -> {
+                asleep = true
+                runtime.night = true
+                dozeUntil = -1L
+                applyCue(AssistantCue(sequence = "sleep_close"), allowPending = false)
+            }
+            Rest.Event.SLEEP_NOW -> {
+                asleep = true
+                runtime.night = true
+                dozeUntil = -1L
+                applyCue(AssistantCue(preset = "schlaeft"), allowPending = false)
+            }
+            Rest.Event.WAKE -> {
+                asleep = false
+                runtime.night = false
+                dozeUntil = -1L
+                applyCue(AssistantCue(sequence = "wake"), allowPending = false)
+                revealAt = if (shown?.surface == "badge") now + MessageLayout.WAKE_MS else -1L
+            }
+        }
+        holdFrame()
+        wake()
+    }
+
+    /** After waking: a badge that came in meanwhile plays again as a bubble. */
+    private fun reveal(now: Long) {
+        val current = shown ?: return
+        if (asleep || current.surface != "badge") {
+            return
+        }
+        shown = current.copy(surface = "bubble", startedAt = now, showMs = MessageLayout.showMs(current.priority, "bubble"))
+        applyCue(AssistantCue(sequence = "message"), allowPending = false)
+    }
+
+    /** Height over width of the habitat: the night face keeps the clock's proportions. */
+    fun habitatAspect(): Float = runtime.doc.habitat.refH / runtime.doc.habitat.refW
 
     private fun demoteBubble(now: Long) {
         val current = shown ?: return
@@ -569,6 +653,11 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
         val calm = taps.holdUntil()
         if (calm > now) {
             deadline = minOf(deadline, calm)
+        }
+        for (at in longArrayOf(dozeUntil, revealAt)) {
+            if (at > now) {
+                deadline = minOf(deadline, at)
+            }
         }
         if (runtime.clock.opacity.target > 0.02f) {
             val wall = System.currentTimeMillis()

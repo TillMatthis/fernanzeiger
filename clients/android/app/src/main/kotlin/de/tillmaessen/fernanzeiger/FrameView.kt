@@ -27,6 +27,8 @@ data class PanelPicture(
     val template: FrameTemplate? = null,
     val pageId: String = "home",
     val overview: Boolean = false,
+    /** The panel sleeps: black, nothing else (the assistant, a separate view, lies in the middle). */
+    val nightFace: Boolean = false,
     val overlayKey: String? = null,
     val detailsKey: String? = null,
     val faces: Map<String, ControlFace> = emptyMap(),
@@ -72,7 +74,9 @@ class FrameView(context: Context) : View(context) {
         set(value) {
             val previous = field
             field = value
-            if (previous.pageId != value.pageId || previous.overview != value.overview) {
+            if (previous.nightFace != value.nightFace) {
+                fadeFrom = null
+            } else if (previous.pageId != value.pageId || previous.overview != value.overview) {
                 fadeFrom = previous
                 fadeStart = SystemClock.uptimeMillis()
             }
@@ -138,6 +142,11 @@ class FrameView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now = SystemClock.uptimeMillis()
+        if (picture.nightFace) {
+            fadeFrom = null
+            canvas.drawColor(PanelTheme.nightBg)
+            return
+        }
         val space = PanelSpace.of(width, height)
         canvas.drawColor(PanelTheme.bg)
         canvas.save()

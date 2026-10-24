@@ -66,6 +66,8 @@ An entity is `{ "id", "kind", "name", "state" }` plus optional `brightness`. `ki
 | --- | --- |
 | `layout_profile` | `config.profile`: the id of the profile in `protocol/profiles/` that the hub chose from `hello.screen`. For a screen that has no profile it is the default, `wall-1280x800`. |
 
+| `rest` | `template.idle.doze_s`, `template.night.quiet`, `template.night.brightness` and `template.night.wake_brightness`: see "Rest and night" below. Without the feature the hub leaves them out of the template. |
+
 Features that come with their first client are listed in `docs/clients.md`.
 
 ### Template
@@ -112,6 +114,19 @@ Pages are `grid` or `fullscreen`. Widgets sit on the grid of the template's prof
 An `assistant` or `habitat` widget may set `options.clock` to `auto`, `small`, `large`, or `hidden`. Omitted means `auto`: the clock follows the preset `clockMode` in `assistant-motion.json`. `small` is Gravitas at 40 px, anchored 24 px from the bottom-left of the 4×2 habitat. `large` is the same anchor at 4×, used while the assistant sleeps. `hidden` scales the clock to 0. A runtime `assistant.clock` overrides the template until the next preset. The digits do not move; only the scale changes. `small` hides in 180 ms, before a message bubble would start.
 
 `rail` lists the pages on the rail, in order: top to bottom on a left rail, left to right on a top or bottom rail. `__overview` with `position` `bottom` is the All button. Hidden pages stay off the rail and still appear in the overview. `idle.timeout_s` defaults to 60 when omitted. `idle.home_page` must be a page id.
+
+### Rest and night
+
+A panel rests when nobody uses it. `idle.timeout_s` (60) sends the panel back to `idle.home_page`, as before. The rest settings say when the assistant dozes and when the panel sleeps; they are optional and sent only to a frame that listed `rest`:
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `idle.doze_s` | Seconds without a touch, by day, after which the assistant dozes (`doest`). 0 means never. | 300 |
+| `night.quiet` | `{ "from": "22:00", "to": "07:00" }`: local time, `HH:MM`, may cross midnight, `from` and `to` differ. In `config.night_mode` `auto` the panel sleeps in this window. | 22:00 to 07:00 |
+| `night.brightness` | Backlight percent (1 to 100) while the panel sleeps. | 10 |
+| `night.wake_brightness` | Backlight percent while the panel is awake after a touch in quiet hours. | 50 |
+
+`config.night_mode` decides first: `on` sleeps always, `off` never, `auto` follows `night.quiet`. `night.lux_on`, `lux_off` and `delay_s` stay for a panel with a light sensor. Asleep, the panel shows the night face: black, a large dim clock and the sleeping assistant. The first touch only wakes it (it is not a tap on what is under the finger); then the page the template calls home shows at `wake_brightness` until `idle.timeout_s`, and the panel falls asleep again. The behaviour is `design/widgets/assistant.md`.
 
 `profile` names the screen profile the template is written for. A profile is the geometry of one screen class on an 8 px lattice, one file in [`profiles/`](profiles/) checked by [`schema/profile.schema.json`](schema/profile.schema.json): the rail, the margins, and the grid (`cols`, `rows`, `cell`, `gutter`). `wall-1280x800` is 6×4 cells of 176 px with a 112 px rail and is the default when `profile` is omitted, so every older template is valid. `wall-1024x600` is 5×3 cells of 168 px with an 88 px rail. `wall-600x1024` is the same panel in portrait: 3×5 cells of 168 px with an 88 px rail along the bottom. `rail.position` is `left`, `top`, `bottom`, or `none`; a left rail counts in the width, a top or bottom rail in the height. The hub never sends `profile` in `config`, because a frame rejects fields it does not know. It picks the profile of a frame from `hello.screen`: the profile with exactly that width and height, else `wall-1280x800`, which the frame letterboxes as before. A template is sent only when its profile is the frame's. Otherwise the hub logs the reason and sends `night_mode` `auto` and no template, and the frame keeps the one it cached.
 

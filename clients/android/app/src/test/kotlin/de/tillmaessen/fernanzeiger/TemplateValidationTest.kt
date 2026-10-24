@@ -82,6 +82,48 @@ class TemplateValidationTest {
         assertEquals(60, TemplateJson.parse(raw).idle.timeoutS)
     }
 
+    @Test
+    fun theRestSettingsDefaultParseAndAreChecked() {
+        val plain = TemplateJson.parse(page(""))
+        val defaults = Rest.Settings.from(plain)
+        assertEquals(300, defaults.dozeS)
+        assertEquals(22 * 60, defaults.quietFromMin)
+        assertEquals(7 * 60, defaults.quietToMin)
+        assertEquals(10, defaults.brightness)
+        assertEquals(50, defaults.wakeBrightness)
+
+        val raw = """
+            {
+              "version": 1,
+              "frame_id": "demo",
+              "pages": [{"id":"home","title":"Home","type":"grid","widgets":[]}],
+              "rail": [],
+              "idle": {"home_page": "home", "timeout_s": 45, "doze_s": 120},
+              "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30,
+                        "quiet": {"from": "23:15", "to": "06:30"}, "brightness": 7, "wake_brightness": 35}
+            }
+        """.trimIndent()
+        val settings = Rest.Settings.from(TemplateJson.parse(raw))
+        assertEquals(120, settings.dozeS)
+        assertEquals(45, settings.idleS)
+        assertEquals(23 * 60 + 15, settings.quietFromMin)
+        assertEquals(6 * 60 + 30, settings.quietToMin)
+        assertEquals(7, settings.brightness)
+        assertEquals(35, settings.wakeBrightness)
+        // what is written back (the cache) reads again
+        val again = Rest.Settings.from(TemplateJson.parse(TemplateJson.toJson(TemplateJson.parse(raw)).toString()))
+        assertEquals(settings, again)
+
+        fun night(extra: String) = page("").replace("\"delay_s\": 30", "\"delay_s\": 30$extra")
+        assertFails("HH:MM", night(",\"quiet\":{\"from\":\"25:00\",\"to\":\"07:00\"}"))
+        assertFails("HH:MM", night(",\"quiet\":{\"from\":\"9:00\",\"to\":\"07:00\"}"))
+        assertFails("differ", night(",\"quiet\":{\"from\":\"22:00\",\"to\":\"22:00\"}"))
+        assertFails("brightness", night(",\"brightness\":0"))
+        assertFails("wake_brightness", night(",\"wake_brightness\":101"))
+        assertFails("sparkle", night(",\"sparkle\":1"))
+        TemplateJson.parse(night(",\"quiet\":{\"from\":\"22:00\",\"to\":\"07:00\"}"))
+    }
+
     private fun assertFails(needle: String, raw: String) {
         val error = runCatching { TemplateJson.parse(raw) }.exceptionOrNull()
         assertTrue(error is ProtocolException)

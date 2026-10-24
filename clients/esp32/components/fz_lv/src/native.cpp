@@ -12,6 +12,7 @@
 #include "fz/controls.h"
 #include "fz/icons.h"
 #include "fz/motion_doc.h"
+#include "fz/ui/breadcrumb.h"
 #include "fz/panel.h"
 #include "fz/text.h"
 
@@ -512,6 +513,7 @@ struct Native::Tile {
   bool job_half = false, front_half = false;  // painted at half resolution
   bool eyes_drawn = false;
   Label date, clock;
+  Label zz[3];  // the sleeping z
   // the assistant's message: a badge, or a bubble whose text lines are its children (clipped by it)
   Box badge, bubble;
   Label badge_label, bubble_title;
@@ -558,7 +560,13 @@ Native::Native(ui::Fonts& fonts)
       sheet_(std::make_unique<Sheet>()),
       overview_(std::make_unique<Overview>()),
       details_(std::make_unique<Layer>()),
-      takeover_(std::make_unique<Layer>()) {}
+      takeover_(std::make_unique<Layer>()) {
+  night_spec_.id = "__night";
+  model::WidgetSpec w;
+  w.id = "assistant";
+  w.kind = "assistant";
+  night_spec_.widgets.push_back(std::move(w));
+}
 
 Native::~Native() { clear(); }
 
@@ -689,6 +697,7 @@ Native::Page& Native::page(ui::PanelView& view, const model::PageSpec& spec) {
 
 void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
   if (root_ == nullptr) return;
+  ui::breadcrumb("native:sync");
   const ui::Picture& pic = view.picture();
   if (pic.frame_template != template_ || &view.profile() != profile_) {
     clear();
@@ -696,15 +705,28 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
     profile_ = &view.profile();
     build_rail(view);
   }
-  sync_rail(view);
-  const model::PageSpec* spec = template_ != nullptr && !pic.overview ? template_->page(pic.page_id) : nullptr;
-  std::string want = pic.overview ? std::string("overview") : spec != nullptr ? spec->id : std::string();
+  // Asleep: a black screen with the assistant in the middle and nothing else.
+  const bool night = pic.night_face;
+  if (night != night_shown_) {
+    night_shown_ = night;
+    lv_obj_set_style_bg_color(root_, lv_color_hex(night ? view.theme().night.bg : view.theme().day.bg), 0);
+    show(rail_, !night);
+    eyes_force_ = true;  // the tile that shows the eyes now has not seen them move
+  }
+  if (!night) sync_rail(view);
+  const model::PageSpec* spec = night ? &night_spec_
+                                      : template_ != nullptr && !pic.overview ? template_->page(pic.page_id) : nullptr;
+  std::string want = night ? std::string("__night")
+                           : pic.overview ? std::string("overview") : spec != nullptr ? spec->id : std::string();
   Page* shown = spec != nullptr ? &page(view, *spec) : nullptr;
+  if (night && shown != nullptr && !shown->tiles.empty()) shown->tiles[0]->box = view.night_box();
   for (auto& [id, pg] : pages_) show(pg.obj, &pg == shown);
   bool entered = pic.overview && shown_ != want;
   shown_ = want;
   wall_offset_ = wall - now;
+  ui::breadcrumb("native:overview");
   sync_overview(view, entered);
+  ui::breadcrumb("native:tiles");
   assistant_ = nullptr;
   if (shown != nullptr) {
     std::optional<std::string> pressed = view.pressed();
@@ -715,9 +737,11 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
     }
     if (g_changes != before) shown->dirty = true;  // its overview picture is old
   }
+  ui::breadcrumb("native:sheets");
   sync_sheet(view);
   sync_details(view);
   sync_takeover(view);
+  ui::breadcrumb("native:synced");
 }
 
 void Native::sync_sheet(ui::PanelView& view) {
@@ -933,6 +957,43 @@ void Native::sync_assistant(ui::PanelView& view, Tile& t, std::int64_t now, std:
   } else {
     show(t.date.obj, false);
     show(t.clock.obj, false);
+  }
+  // the sleeping z: three glyphs drifting up and right from the left eye; their size changes by the
+  // frame, so it is rounded to even pixels (one font each)
+  {
+    const motion::SleepZz& spec = rig.doc().sleep_zz;
+    int count = std::min(spec.count, 3);
+    bool on[3] = {false, false, false};
+    if (rig.zz_since() >= 0) {
+      raster::TileScale ts = raster::tile_scale(rig.doc(), static_cast<int>(std::lround(W)), static_cast<int>(std::lround(H)), 1.0f);
+      float inset = rig.doc().pair.bounds_inset * ts.tile_px;
+      float inner_w = std::max(W - 2.0f * inset, 1.0f), inner_h = std::max(H - 2.0f * inset, 1.0f);
+      float px_ = inset + rig.pair_x.value() * inner_w, py_ = inset + rig.pair_y.value() * inner_h;
+      float pair = std::clamp(rig.pair_scale.value(), 0.05f, 2.5f);
+      float left_w = rig.left.w.value() * ts.eye_px * pair;
+      float left_edge = px_ - rig.spacing.value() * left_w / 2.0f - left_w / 2.0f;
+      float ox = left_edge + spec.anchor_dx * sx, oy = py_ + spec.anchor_dy * sy;
+      for (int i = 0; i < count; ++i) {
+        std::optional<motion::ZzFrame> f = motion::sleep_zz_frame(spec, rig.zz_since(), now, i);
+        if (!f || f->opacity <= 0.01f) continue;
+        float size = std::max(2.0f, 2.0f * std::round(f->size * sy / 2.0f));
+        text.put(t.zz[i], t.root.obj, "z", ox + f->dx * sx, oy + f->dy * sy,
+                 style(Face::Display, size, Align::Left, 0, th.day.ink, f->opacity));
+        on[i] = true;
+      }
+    }
+    for (int i = 0; i < 3; ++i) {
+      if (!on[i]) {
+        show(t.zz[i].obj, false);
+        continue;
+      }
+      // the message lies over the z, as the canvas draws it: a z made after the badge goes below it
+      for (lv_obj_t* above : {t.badge.obj, t.bubble.obj}) {
+        if (above != nullptr && lv_obj_get_index(t.zz[i].obj) > lv_obj_get_index(above)) {
+          lv_obj_move_to_index(t.zz[i].obj, lv_obj_get_index(above));
+        }
+      }
+    }
   }
   sync_message(view, t, now);
 }
@@ -1172,6 +1233,7 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
       continue;
     }
     auto started = std::chrono::steady_clock::now();
+    ui::breadcrumb("overview:sync-tiles");
     Page& pg = page(view, *spec);
     std::uint32_t before = g_changes;
     for (auto& t : pg.tiles) sync_tile(view, *t, std::nullopt, now, now + wall_offset_, true);
@@ -1185,6 +1247,7 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
     lv_obj_set_style_bg_color(pg.obj, lv_color_hex(th.day.bg), 0);
     lv_obj_set_style_bg_opa(pg.obj, LV_OPA_COVER, 0);
     if (ov.snap == nullptr) ov.snap = lv_snapshot_create_draw_buf(pg.obj, LV_COLOR_FORMAT_RGB565);
+    ui::breadcrumb("overview:snapshot");
     bool taken = ov.snap != nullptr && lv_snapshot_take_to_draw_buf(pg.obj, LV_COLOR_FORMAT_RGB565, ov.snap) == LV_RESULT_OK;
     lv_obj_set_style_bg_opa(pg.obj, LV_OPA_TRANSP, 0);
     overview_stats_.snapshots.add(started);
@@ -1203,6 +1266,7 @@ void Native::overview_shrink(ui::PanelView& view) {
   ov.shrinking = false;
   if (ov.next >= ov.cards.size() || ov.snap == nullptr) return;
   Overview::Card& c = *ov.cards[ov.next++];
+  ui::breadcrumb("overview:shrink");
   auto started = std::chrono::steady_clock::now();
   const theme::Theme& th = view.theme();
   const model::Profile& pr = view.profile();
@@ -1271,8 +1335,19 @@ void Native::overview_shrink(ui::PanelView& view) {
   overview_stats_.shrinks.add(started);
 }
 
+int Native::sleeping_z_shown() const {
+  if (assistant_ == nullptr) return 0;
+  int n = 0;
+  for (const Label& z : assistant_->zz) {
+    if (z.obj != nullptr && !lv_obj_has_flag(z.obj, LV_OBJ_FLAG_HIDDEN)) ++n;
+  }
+  return n;
+}
+
 void Native::eyes(ui::PanelView& view, std::int64_t now, bool moving) {
+  ui::breadcrumb("native:overview-step");
   overview_step(view, now);
+  ui::breadcrumb("native:assistant");
   // the rig moves the background, the clock and the message as well as the eyes; unchanged is free
   if (assistant_ != nullptr) {
     std::uint32_t before = g_changes;
@@ -1284,6 +1359,7 @@ void Native::eyes(ui::PanelView& view, std::int64_t now, bool moving) {
   }
   if (assistant_ != nullptr) {
     bool paint = moving || eyes_force_;
+    ui::breadcrumb("native:draw-eyes");
     draw_eyes(view, *assistant_, now, paint);
     if (paint && assistant_->painting) eyes_force_ = false;
   }

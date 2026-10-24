@@ -169,8 +169,8 @@ class RigRuntime(
             if (zzSince < 0L) {
                 zzSince = now
             }
-        } else if (!fromSequence) {
-            zzSince = -1L
+        } else {
+            zzSince = -1L // any other pose ends the z, also one a sequence ends on (wake)
         }
         if (preset.pair.pairX != null) {
             pairX.retarget(preset.pair.pairX, doc.transition("pairX", name), now)

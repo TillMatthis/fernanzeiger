@@ -114,6 +114,10 @@ pub struct Hello {
 /// The client reads `config.profile`, the id of the screen profile the hub chose for it.
 pub const FEATURE_LAYOUT_PROFILE: &str = "layout_profile";
 
+/// The client reads `template.night.quiet`, `.brightness`, `.wake_brightness` and
+/// `template.idle.doze_s`, and rests the panel (doze, sleep, night face) by them.
+pub const FEATURE_REST: &str = "rest";
+
 impl Hello {
     pub fn has_feature(&self, name: &str) -> bool {
         self.features.iter().any(|feature| feature == name)

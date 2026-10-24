@@ -90,13 +90,13 @@ int main(int argc, char** argv) {
     for (const json::Value& f : doc.value.find("frames")->items()) {
       const json::Value* id = f.find("id");
       const json::Value* features = f.find("features");
-      if (id != nullptr && id->as_string() == "wand-7zoll" && features != nullptr && features->items().size() == 1 &&
-          features->items()[0].as_string() == "layout_profile") {
+      if (id != nullptr && id->as_string() == "wand-7zoll" && features != nullptr && features->items().size() == 2 &&
+          features->items()[0].as_string() == "layout_profile" && features->items()[1].as_string() == "rest") {
         listed = true;
       }
     }
   }
-  check(listed, "the hub lists the frame with its features [layout_profile]");
+  check(listed, "the hub lists the frame with its features [layout_profile, rest]");
 
   // An agent drives the panel: an assistant cue and a message.
   net::HttpResponse cue = net::http(host, port, "POST", "/api/v1/assistant", token, R"({"frame":"wand-7zoll","preset":"freut_sich"})");

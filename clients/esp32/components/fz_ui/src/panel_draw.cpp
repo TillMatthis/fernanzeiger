@@ -46,6 +46,14 @@ bool preset_active(const client::ControlFace* face, int percent) {
 // ---- the whole panel ----
 
 void PanelView::draw(Painter& p, std::int64_t now, std::int64_t wall) {
+  if (picture_.night_face) {  // asleep: black, the assistant over the whole grid, nothing else
+    p.fill({0, 0, static_cast<float>(profile_->width), static_cast<float>(profile_->height)}, theme_.night.bg, 1.0f);
+    model::WidgetSpec spec;
+    spec.kind = "assistant";
+    draw_assistant(p, spec, night_box(), now, wall, 1.0f, true);
+    if (takeover_) draw_takeover(p);
+    return;
+  }
   p.fill({0, 0, static_cast<float>(profile_->width), static_cast<float>(profile_->height)}, theme_.day.bg, 1.0f);
   draw_rail(p);
   float fade = fade_from_ ? panel::progress(now, fade_start_, panel::kFadeMs) : 1.0f;

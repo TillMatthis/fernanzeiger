@@ -70,17 +70,28 @@ std::optional<proto::MessageShow> AssistantController::show_message(const proto:
     shown_->unread = message.unread;
     return std::nullopt;
   }
+  // Asleep, everything but a takeover waits as a badge: the eyes stay shut, and an important
+  // message only stirs them for a moment.
+  const bool sleeping_badge = asleep_ && message.surface != proto::MessageSurface::Takeover;
   ShownMessage next;
   next.id = message.id;
   next.title = message.title;
   next.text = message.text;
   next.priority = message.priority;
-  next.surface = proto::wire(message.surface);
+  next.surface = sleeping_badge ? "badge" : proto::wire(message.surface);
   next.show_ms = message.show_ms;
   next.unread = message.unread;
   next.started_at = now;
   shown_ = std::move(next);
   Cue cue;
+  if (sleeping_badge) {
+    if (message.priority == proto::MessagePriority::Important || message.priority == proto::MessagePriority::Critical) {
+      cue.preset = "doest";
+      apply_cue(cue, now);
+      doze_until_ = now + MessageLayout::kNightEyesMs;
+    }
+    return std::nullopt;
+  }
   switch (message.surface) {
     case proto::MessageSurface::Badge:
       cue.preset = (message.eyes && *message.eyes == "doest") ? "doest" : "hat_nachricht";
@@ -103,8 +114,60 @@ void AssistantController::clear_message(const std::string& id, std::int64_t now)
   if (!shown_ || shown_->id != id) return;
   shown_.reset();
   Cue cue;
-  cue.preset = "wach_neutral";
+  cue.preset = asleep_ ? "schlaeft" : "wach_neutral";  // a takeover that ends at night: back to sleep
   apply_cue(cue, now);
+}
+
+void AssistantController::fall_asleep(std::int64_t now) {
+  asleep_ = true;
+  rig_.night = true;
+  doze_until_ = -1;
+  Cue cue;
+  cue.sequence = "sleep_close";
+  apply_cue(cue, now);
+}
+
+void AssistantController::on_rest(RestEvent event, std::int64_t now) {
+  if (!rig_.started()) rig_.start(now);
+  Cue cue;
+  switch (event) {
+    case RestEvent::None: break;
+    case RestEvent::Doze:
+      cue.preset = "doest";
+      apply_cue(cue, now);
+      break;
+    case RestEvent::Sleep: fall_asleep(now); break;
+    case RestEvent::SleepNow:
+      asleep_ = true;
+      rig_.night = true;
+      doze_until_ = -1;
+      cue.preset = "schlaeft";
+      apply_cue(cue, now);
+      break;
+    case RestEvent::Rouse:
+      cue.preset = "wach_neutral";
+      apply_cue(cue, now);
+      break;
+    case RestEvent::Wake:
+      asleep_ = false;
+      rig_.night = false;
+      doze_until_ = -1;
+      cue.sequence = "wake";
+      apply_cue(cue, now);
+      reveal_at_ = shown_ && shown_->surface == "badge" ? now + MessageLayout::kWakeMs : -1;
+      break;
+  }
+}
+
+bool AssistantController::reveal(std::int64_t now) {
+  if (asleep_ || !shown_ || shown_->surface != "badge") return false;
+  shown_->surface = "bubble";
+  shown_->started_at = now;
+  shown_->show_ms = MessageLayout::show_ms(proto::wire(shown_->priority), "bubble");
+  Cue cue;
+  cue.sequence = "message";
+  apply_cue(cue, now);
+  return true;
 }
 
 std::optional<std::string> AssistantController::on_tap(std::int64_t now) {
@@ -134,6 +197,16 @@ void AssistantController::demote_bubble(std::int64_t now) {
 
 void AssistantController::tick(std::int64_t now) {
   if (!rig_.started()) rig_.start(now);
+  if (reveal_at_ >= 0 && now >= reveal_at_) {
+    reveal_at_ = -1;
+    reveal(now);
+  }
+  if (asleep_ && doze_until_ >= 0 && now >= doze_until_) {
+    doze_until_ = -1;
+    Cue cue;
+    cue.preset = "schlaeft";
+    apply_cue(cue, now);
+  }
   demote_bubble(now);
   std::set<std::string> presets;
   for (const auto& entry : rig_.doc().presets) presets.insert(entry.first);

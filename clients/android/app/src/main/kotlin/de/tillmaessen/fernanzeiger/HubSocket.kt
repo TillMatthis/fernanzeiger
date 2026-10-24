@@ -5,6 +5,7 @@ import de.tillmaessen.fernanzeiger.proto.EntityState
 import de.tillmaessen.fernanzeiger.proto.ForecastReport
 import de.tillmaessen.fernanzeiger.proto.Envelope
 import de.tillmaessen.fernanzeiger.proto.ErrorCode
+import de.tillmaessen.fernanzeiger.proto.FEATURE_REST
 import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.proto.PROTOCOL_VERSION
 import de.tillmaessen.fernanzeiger.proto.ProtocolException
@@ -138,6 +139,7 @@ class HubSocket(
                             appVersion = appVersion,
                             protocolVersion = PROTOCOL_VERSION,
                             screen = screen,
+                            features = listOf(FEATURE_REST),
                         ),
                     )
                     val sent = webSocket.send(ProtocolJson.toJson(hello).toString())

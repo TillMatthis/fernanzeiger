@@ -519,8 +519,8 @@ void RigRuntime::apply_preset(const std::string& name, std::int64_t now, bool fr
   apply_clock_commands(clock.follow_preset(preset.clock_mode, tile_state, now), now);
   if ((preset.companion && *preset.companion == "z") || (preset.tile && *preset.tile == "sleep")) {
     if (zz_since_ < 0) zz_since_ = now;
-  } else if (!from_sequence) {
-    zz_since_ = -1;
+  } else {
+    zz_since_ = -1;  // any other pose ends the z, also one a sequence ends on (wake)
   }
   if (preset.pair.pair_x) pair_x.retarget(*preset.pair.pair_x, doc_.transition("pairX", &name), now);
   if (preset.pair.pair_y) pair_y.retarget(*preset.pair.pair_y, doc_.transition("pairY", &name), now);

@@ -16,6 +16,7 @@
 #include "fz/controls.h"
 #include "fz/motion_doc.h"
 #include "fz/nav.h"
+#include "fz/rest.h"
 #include "fz/session.h"
 #include "fz/theme.h"
 #include "fz/time.h"
@@ -60,6 +61,10 @@ class App {
   void set_idle_motion(bool on) { idle_motion_ = on; }
   // Called on a long press on the rail background: the settings of the device.
   void set_on_settings(std::function<void()> callback) { on_settings_ = std::move(callback); }
+  // Called with the backlight percent (1 to 100) when it changes: the panel sleeps dim, a touch in
+  // quiet hours half bright, a takeover at full brightness.
+  void set_on_backlight(std::function<void(int)> callback) { on_backlight_ = std::move(callback); }
+  client::Rest& rest() { return rest_; }
 
  private:
   void handle(const std::vector<Intent>& intents, std::int64_t now);
@@ -67,6 +72,10 @@ class App {
   void invalidate();
   void place_assistant(std::int64_t now);
   void apply_template(std::int64_t now);
+  void configure_rest();
+  // What the assistant and the screen do for a rest event; true when the picture changed.
+  bool apply_rest(client::RestEvent event, std::int64_t now);
+  void update_backlight();
   static void on_event(lv_event_t* e);
 
   client::Session& session_;
@@ -78,7 +87,11 @@ class App {
   client::AssistantController assistant_;
   client::SliderThrottle light_throttle_;
   client::SliderThrottle heat_throttle_;
+  client::Rest rest_;
   std::function<void()> on_settings_;
+  std::function<void(int)> on_backlight_;
+  int backlight_ = -1;
+  bool swallow_ = false;  // the touch in progress only woke the panel
   Renderer* renderer_ = nullptr;
   lv_obj_t* object_ = nullptr;
   std::int64_t now_ = 0;

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fernanzeiger_proto::{
-    Config, FrameTemplate, Hello, NightMode, Profiles, FEATURE_LAYOUT_PROFILE,
+    Config, FrameTemplate, Hello, NightMode, Profiles, FEATURE_LAYOUT_PROFILE, FEATURE_REST,
 };
 
 pub fn empty_layout() -> Config {
@@ -181,6 +181,11 @@ impl Layouts {
         };
         if hello.has_feature(FEATURE_LAYOUT_PROFILE) {
             config.profile = Some(profile.id.to_string());
+        }
+        // The frame parser rejects fields it does not know: the rest settings go only to a
+        // frame that listed `rest`.
+        if !hello.has_feature(FEATURE_REST) {
+            config.template = config.template.as_ref().map(FrameTemplate::without_rest);
         }
         config
     }
@@ -400,6 +405,25 @@ mod tests {
         // Unknown features are ignored.
         let other = layouts.config_for(&hello("wohnen", 1024, 600, &["sparkles"]));
         assert_eq!(other.profile, None);
+    }
+
+    #[test]
+    fn the_rest_settings_go_only_to_a_frame_that_listed_rest() {
+        let with_rest = SEVEN_INCH.replace(
+            r#""night": {"#,
+            r#""night": {"quiet": {"from": "22:00", "to": "07:00"}, "brightness": 10, "wake_brightness": 50, "#,
+        )
+        .replace(r#""idle": {"#, r#""idle": {"doze_s": 300, "#);
+        let layouts = Layouts::single(parse_template(&with_rest).unwrap());
+        let plain = layouts.config_for(&hello("wohnen", 1024, 600, &["layout_profile"]));
+        let template = serde_json::to_value(plain.template.unwrap()).unwrap();
+        assert!(template["idle"].get("doze_s").is_none());
+        assert!(template["night"].get("quiet").is_none());
+        let asked = layouts.config_for(&hello("wohnen", 1024, 600, &["rest"]));
+        let template = serde_json::to_value(asked.template.unwrap()).unwrap();
+        assert_eq!(template["idle"]["doze_s"], 300);
+        assert_eq!(template["night"]["quiet"]["to"], "07:00");
+        assert_eq!(template["night"]["wake_brightness"], 50);
     }
 
     #[test]
