@@ -23,6 +23,7 @@ pip install -r requirements.txt        # CadQuery with OpenCASCADE; a few hundre
 python case.py --check                 # builds, checks the fit, writes out/ (STEP and STL)
 python case.py --tests                 # also the two corner test pieces
 python case.py --speaker 3020          # the back cover for the 30 × 20 mm speaker
+python case.py --boxes double --check  # the plate for two boxes one above the other (plate_double_ears-v)
 ```
 
 The printable files of the first test prints are in `stl/` (the plate and the two corner pieces, speaker 3525). Everything else is generated.
@@ -45,7 +46,7 @@ The wall is 2.4 mm (six lines at 0.4 mm). The tongues are 2.0 mm wide with about
 
 - **USB-C plug room at the bottom** (`bottom_extra`, 8 mm): measure a real flat 90° USB-C cable and set it.
 - **Speaker** (`speaker`, `speaker_centre`): 3525 or 3020, flat and rectangular, 6 mm thick, membrane on the top face. It sits on the bare PCB with the membrane toward the back cover, 3.0 mm of air above it; the sound goes through that gap to the slots in the bottom edge, centred on the speaker. The gap narrows to 2.7 mm over the USB-A socket on the way. The speaker's wire to the `SPK` header is not routed. If the speaker has an open back it needs a sealed volume behind it; check yours.
-- **Flush box** (`boxes`, `box_screw_pitch`): one box at the horizontal centre, screws 60 mm apart vertically, wall plugs 60 mm apart horizontally. A double box and the offset at the door are only a list entry and a plate size away.
+- **Flush boxes** (`--boxes single|double`, `--box-u`, `--box-axis u|v`): `single` is one box at the horizontal centre, `double` is two boxes one above the other at 71 mm (the German standard for combinations), replacing two vertical switches, centred on the unit, no wall plugs, plate 87 × 147 mm. Screws are 60 mm apart. Which way the screw ears point decides the double layout: **ears above and below** (`--box-axis v`, the default) passes all checks with the unit's left edge in line with the box's left edge; **ears left and right** (`--box-axis u`) puts the left screws 3.3 mm outside the unit at that position, so the unit has to sit at least 12 mm further right (`--box-u 38.5`). Measure your boxes; the numbers are the standard, not yours.
 - **Cable window and plate opening** (`cable_window`, `plate_opening_d`): over the box centre; they need the real PSU position.
 - **Fit**: `clearance` 0.3 mm around the glass, `cover_clear` 0.2 mm, `lip_gap` 0.2 mm.
 

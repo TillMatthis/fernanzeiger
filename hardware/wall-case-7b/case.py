@@ -74,11 +74,14 @@ P = dict(
     keyhole_travel=6.0,
     keyhole_hole_d=8.0,
     keyhole_slot_w=4.6,
-    plate_u=(11.0, 86.0),
+    plate_u=(11.0, 86.0),  # None: the smallest plate around the pegs, holes and openings
     plate_v=(61.0, 159.0),
     plate_radius=6.0,
-    # Flush boxes (centre u, centre v). Box screws 60 mm apart along v, wall plugs 60 mm apart along u.
+    # Flush boxes (centre u, centre v). The two screw ears of a box are 60 mm apart on a line along
+    # box_axis ("v": ears above and below, "u": ears left and right); wall plugs go on the other line.
     boxes=[(48.5, 110.0)],
+    box_axis="v",
+    wall_plugs=True,
     box_screw_pitch=60.0,
     box_hole_d=3.8,  # M3.5 box screws
     box_csk_d=7.0,
@@ -210,6 +213,65 @@ def groove_points(p, d):
         (b + 0.2, w0 + b + 0.05 + f),
         (-0.1, w0 + 2 * b + 0.35 + f),
     ]
+
+
+# ---------------------------------------------------------------------------------------------
+# Flush box layouts.
+# ---------------------------------------------------------------------------------------------
+
+BOX_PITCH_COMBINATION = 71.0  # centre to centre of boxes in a combination (German standard)
+BOX_MOUTH_D = 60.0  # the box's bore
+
+
+def box_holes(p):
+    """Centres of the box screw holes and of the wall plug holes in the plate."""
+    half = p["box_screw_pitch"] / 2
+    screws, plugs = [], []
+    for bu, bv in p["boxes"]:
+        along_v = p["box_axis"] == "v"
+        screws += [(bu, bv - half), (bu, bv + half)] if along_v else [(bu - half, bv), (bu + half, bv)]
+        if p["wall_plugs"]:
+            plugs += [(bu - half, bv), (bu + half, bv)] if along_v else [(bu, bv - half), (bu, bv + half)]
+    return screws, plugs
+
+
+def plate_extent(p):
+    """The smallest plate around the pegs, the holes and the openings."""
+    screws, plugs = box_holes(p)
+    pts = list(p["pegs"]) + screws + plugs
+    m, r = 8.0, p["plate_opening_d"] / 2 + 3.0
+    us = [q[0] for q in pts]
+    vs = [q[1] for q in pts]
+    ou = [(bu - r, bu + r) for bu, _ in p["boxes"]]
+    ov = [(bv - r, bv + r) for _, bv in p["boxes"]]
+    return (
+        (min([min(us) - m] + [a for a, _ in ou]), max([max(us) + m] + [b for _, b in ou])),
+        (min([min(vs) - m] + [a for a, _ in ov]), max([max(vs) + m] + [b for _, b in ov])),
+    )
+
+
+def apply_layout(p, name, box_u=None, axis=None):
+    """name: "single" keeps P; "double" is two boxes one above the other, replacing two vertical switches."""
+    p = dict(p)
+    if name == "double":
+        d = derived(p)
+        # By default the unit's left edge lines up with the left edge of a box; the pair is centred on the unit.
+        u0 = d["out_u"][0] + BOX_MOUTH_D / 2 if box_u is None else box_u
+        mid = (d["out_v"][0] + d["out_v"][1]) / 2
+        p["boxes"] = [(u0, mid - BOX_PITCH_COMBINATION / 2), (u0, mid + BOX_PITCH_COMBINATION / 2)]
+        p["wall_plugs"] = False
+        p["pegs"] = [(9.0, 70.0), (9.0, 142.0), (80.0, 70.0), (80.0, 142.0)]
+        p["plate_u"] = p["plate_v"] = None
+        p["cable_window"] = (u0, p["boxes"][0][1], 16.0, 6.0)  # over the lower box, where the PSU sits
+    elif box_u is not None:
+        p["boxes"] = [(box_u, p["boxes"][0][1])]
+        p["plate_u"] = p["plate_v"] = None
+    if axis:
+        p["box_axis"] = axis
+        p["plate_u"] = p["plate_v"] = None
+    if p["plate_u"] is None or p["plate_v"] is None:
+        p["plate_u"], p["plate_v"] = plate_extent(p)
+    return p
 
 
 # ---------------------------------------------------------------------------------------------
@@ -346,15 +408,14 @@ def make_plate(p, d):
         cap = cyl(u, v, w_f + h_total + cone_h - 0.01, w_f + h_total + p["peg_head_h"], p["peg_head_d"])
         plate = plate.union(base).union(shaft).union(head).union(cap)
 
-    # Box screws, wall plug holes, opening.
+    # Box screws, wall plug holes, openings.
+    screws, plugs = box_holes(p)
+    for pts, hole_d, csk_d in ((screws, p["box_hole_d"], p["box_csk_d"]), (plugs, p["plug_hole_d"], p["plug_csk_d"])):
+        for hu, hv in pts:
+            plate = plate.cut(cyl(hu, hv, w_b - 0.1, w_f + 0.1, hole_d))
+            csk_h = (csk_d - hole_d) / 2
+            plate = plate.cut(cone(hu, hv, w_f - csk_h, hole_d, csk_d, csk_h + 0.01))
     for bu, bv in p["boxes"]:
-        half = p["box_screw_pitch"] / 2
-        for dv in (-half, half):
-            plate = plate.cut(cyl(bu, bv + dv, w_b - 0.1, w_f + 0.1, p["box_hole_d"]))
-            plate = plate.cut(cone(bu, bv + dv, w_f - (p["box_csk_d"] - p["box_hole_d"]) / 2, p["box_hole_d"], p["box_csk_d"], (p["box_csk_d"] - p["box_hole_d"]) / 2 + 0.01))
-        for du in (-half, half):
-            plate = plate.cut(cyl(bu + du, bv, w_b - 0.1, w_f + 0.1, p["plug_hole_d"]))
-            plate = plate.cut(cone(bu + du, bv, w_f - (p["plug_csk_d"] - p["plug_hole_d"]) / 2, p["plug_hole_d"], p["plug_csk_d"], (p["plug_csk_d"] - p["plug_hole_d"]) / 2 + 0.01))
         plate = plate.cut(cyl(bu, bv, w_b - 0.1, w_f + 0.1, p["plate_opening_d"]))
     return plate
 
@@ -409,11 +470,48 @@ def overlap(a, b):
     return volume(a.intersect(b))
 
 
+def layout_checks(p, d):
+    """Plain geometry on the plate's layout: nothing here needs the solids."""
+    import math
+
+    ok = True
+
+    def report(name, good, detail):
+        nonlocal ok
+        ok = ok and good
+        print(f"  {'ok' if good else 'PROBLEM':9s} {name}: {detail}")
+
+    screws, plugs = box_holes(p)
+    csk = [(q, p["box_csk_d"] / 2) for q in screws] + [(q, p["plug_csk_d"] / 2) for q in plugs]
+    pu, pv, cu, cv = p["plate_u"], p["plate_v"], d["cover_u"], d["cover_v"]
+    inset = min(pu[0] - cu[0], cu[1] - pu[1], pv[0] - cv[0], cv[1] - pv[1])
+    report("plate hides behind the cover", inset >= 1.0, f"{inset:.1f} mm inside the cover's edge")
+    room = min((min(q[0] - pu[0], pu[1] - q[0], q[1] - pv[0], pv[1] - q[1]) - r for q, r in csk), default=99.0)
+    report("box screws and plugs on the plate", room >= 2.0, f"countersinks {room:.1f} mm from the plate's edge")
+    head_r = p["peg_head_d"] / 2
+    gap = min((math.dist(g, q) - head_r - r for g in p["pegs"] for q, r in csk), default=99.0)
+    report("pegs / box screws and plugs", gap >= 2.0, f"{gap:.1f} mm between peg head and countersink")
+    ro = p["plate_opening_d"] / 2
+    gap = min((math.dist(g, b) - head_r - ro for g in p["pegs"] for b in p["boxes"]), default=99.0)
+    report("pegs / box openings", gap >= 2.0, f"{gap:.1f} mm between peg head and opening")
+    # The boxes' bores are covered by the unit.
+    ou, ov = d["out_u"], d["out_v"]
+    margin = min(min(b[0] - ou[0], ou[1] - b[0], b[1] - ov[0], ov[1] - b[1]) - BOX_MOUTH_D / 2 for b in p["boxes"])
+    report("box bores under the unit", margin >= -0.5, f"{margin:+.1f} mm between the bore and the unit's edge")
+    if len(p["boxes"]) == 2:
+        # Information only: a typical vertical two-gang frame is 80 x 151 mm; yours may differ.
+        fu = (sum(b[0] for b in p["boxes"]) / 2, sum(b[1] for b in p["boxes"]) / 2)
+        left, right = (fu[0] - 40) - ou[0], ou[1] - (fu[0] + 40)
+        bottom, top = (fu[1] - 75.5) - ov[0], ov[1] - (fu[1] + 75.5)
+        print(f"  info      an old 80 x 151 mm frame, centred on the boxes, leaves {left:+.1f} mm left, "
+              f"{right:+.1f} right, {bottom:+.1f} bottom, {top:+.1f} top to the unit's edge (negative: it sticks out)")
+    return ok
+
+
 def run_checks(parts, p, d):
     board = make_board(p, d)
     speaker = make_speaker(p)
     plug = make_plug(p)
-    ok = True
 
     def expect_zero(name, a, b, tol=0.5):
         nonlocal ok
@@ -424,6 +522,7 @@ def run_checks(parts, p, d):
         print(f"  {status:9s} {name}: overlap {v:.2f} mm3")
 
     print("fit checks")
+    ok = layout_checks(p, d)
     for name in ("bezel", "back_cover", "plate"):
         expect_zero(f"{name} / board", parts[name], board)
     expect_zero("back_cover / bezel", parts["back_cover"], parts["bezel"])
@@ -513,13 +612,17 @@ def export(shape, path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--speaker", choices=sorted(SPEAKERS), default=P["speaker"])
+    ap.add_argument("--boxes", choices=("single", "double"), default="single",
+                    help="flush boxes: one, or two one above the other (replacing two vertical switches)")
+    ap.add_argument("--box-u", type=float, help="u of the box centres (default: single 48.5; double: unit's left edge in line with the box's left edge)")
+    ap.add_argument("--box-axis", choices=("u", "v"), help="line through a box's two screw ears: v = ears above and below, u = left and right")
     ap.add_argument("--out", default=str(HERE / "out"), help="output directory (default: out/ next to this file)")
     ap.add_argument("--check", action="store_true", help="fit checks against the board, speaker and plug")
     ap.add_argument("--no-export", action="store_true")
     ap.add_argument("--tests", action="store_true", help="also write the test prints: top right corner of bezel and cover")
     args = ap.parse_args()
 
-    p = dict(P, speaker=args.speaker)
+    p = apply_layout(dict(P, speaker=args.speaker), args.boxes, args.box_u, args.box_axis)
     d = derived(p)
     parts = {"bezel": make_bezel(p, d), "back_cover": make_cover(p, d), "plate": make_plate(p, d)}
 
@@ -539,7 +642,8 @@ def main():
         outdir = Path(args.out)
         outdir.mkdir(parents=True, exist_ok=True)
         for n, s in parts.items():
-            export(to_print_pose(n, s, d), outdir / f"{n}_{args.speaker}" if n == "back_cover" else outdir / n)
+            name = {"back_cover": f"{n}_{args.speaker}" + ("" if args.boxes == "single" else f"_{args.boxes}"), "plate": "plate" if (args.boxes, p["box_axis"]) == ("single", "v") else f"plate_{args.boxes}_ears-{p['box_axis']}"}.get(n, n)
+            export(to_print_pose(n, s, d), outdir / name)
         if args.tests:
             export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), outdir / "test_bezel_corner")
             export(to_print_pose("back_cover", corner_cut(parts["back_cover"], d), d), outdir / "test_cover_corner")
