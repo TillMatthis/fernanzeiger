@@ -26,7 +26,7 @@ python case.py --speaker 3020          # the back cover for the 30 × 20 mm spea
 python case.py --boxes double --check  # the plate for two boxes one above the other (plate_double_ears-v)
 ```
 
-The printable files of the first test prints are in `stl/` (the plate and the two corner pieces, speaker 3525). Everything else is generated.
+`stl/` has the files for printing, in print position: the plate and the two corner pieces (the first test prints), the full `bezel` and `back_cover` for the speakers 3525 and 3020, and for two boxes with the ears above and below the `plate_double_ears-v` and `back_cover_3525_double` (the 3020 version: `python case.py --boxes double --speaker 3020`). They come from `case.py`; CI does not rebuild them, so generate them again after any change to the model. Everything else in `out/` is generated and not tracked.
 
 All sizes are in the dictionary `P` at the top of `case.py`. `board_7b.json` holds what was taken from the STEP file: the outlines, the standoffs, and 204 boxes for every part that stands at least 1 mm behind the PCB. The STEP file itself (38 MB) is not in the repository; `docs/esp32-board-7b.md` links the download.
 
