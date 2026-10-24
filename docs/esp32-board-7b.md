@@ -38,6 +38,8 @@ From the dimension drawing. "Back view" is the board seen from behind, as the dr
 | Speaker header `SPK` | PH2.0, top left (back view) |
 | Free area | Drawn as 60 × 42 mm next to the USB edge, meant for a battery. In the STEP model the PCB is bare from x 103 to 142 mm and y 14 to 71 mm (back view, origin at the bottom-left corner): about 39 × 57 mm with nothing on it. Planned place for the speaker. Its height is the gap between PCB and case back: 6 mm if the back sits on the standoffs, more if the case gets deeper |
 | TF slot | Bottom long edge, middle |
+| Parts outside the glass outline | Touch FPC tail: 8.9 to 27.2 mm from the RESET/BOOT end, 1.0 mm past the glass edge on the microphone side, 0.5 to 3.1 mm behind the glass front (5.7 to 8.3 mm in front of the PCB's back surface). ON/OFF lever: 1.9 mm past the USB edge. From the STEP model |
+| 12-pin GPIO connectors `P1`, `P3` | Both on the microphone long edge: `P3` at x 29 to 43 mm, `P1` at x 106 to 120 mm. The STEP model names them `PITCH1MM-12PIN-SMT-HORIZONTAL`: 1.0 mm pitch, side entry, so not PH2.0 whatever the shop page says. Check before ordering cables. Pins: `P3` 3V3, GND, IO2, IO3, IO4, IO5, IO28, IO29, IO30, IO31, IO34, IO36; `P1` BAT, GND, 3V3, VO4, GND, IO46 to IO52. No 5 V pin |
 
 ## Electrical
 
@@ -49,6 +51,8 @@ From the dimension drawing. "Back view" is the board seen from behind, as the dr
 | Touch | GT911, 5 points |
 | Power in | Either USB-C. Each one reaches `VCC_5V` through its own ideal diode (AO3401 with MMDT3906), and each has 5.1 kΩ on CC, so a USB-C PD supply gives 5 V. Both ports can be plugged in at once |
 | Regulators | MP1658 buck for 3.3 V (3 A); RT9193 LDO for analogue 3.3 V |
+| 5 V rails | Each USB-C goes through an ideal diode to `VCC_5V`; the battery boost joins through one more. `VCC_5V` reaches `Core_5V` through the ON/OFF switch (P-MOSFET `Q8`). `Core_5V` feeds the 3.3 V buck, the backlight, the amplifier and the USB-A port |
+| 5 V on the headers | PH2.0 4-pin I2C, UART, CAN (`H11`) and RS485 (`H9`): pin 1 of CAN and RS485 is `Core_5V`, pin 2 GND (silkscreen "5V"). They are meant as outputs for bus devices. By the schematic, 5 V fed into one of them also powers the board (it reaches `VCC_5V` only through `Q8`'s body diode, and the ideal diodes block the USB side), but Waveshare does not document it, there is no TVS or fuse on that path, and the ON/OFF switch stops working. Not tested. `H3` ("5V 3V3 VCC") is a solder jumper, not a power input: it sets the `VCC` pin of the I2C and UART headers, 3.3 V from the factory |
 | Battery | MX1.25 header, charger ETA6098; RTC cell holder 1220 (rechargeable 3 V only) |
 | USB to UART | CH343P on the "USB TO UART" port. The "USB" port is the P4's own USB (1.1 full speed) |
 | Audio out | ES8311 codec → NS4150B class D amplifier (about 3 W into 4 Ω). Amplifier enable `PA_CTRL` on GPIO53 *(docs)* |
@@ -105,23 +109,26 @@ What follows from it: the profile `wall-600x1024` in `protocol/profiles/`, 3×5 
 
 ## Wall case
 
-Planned, not designed yet. Settled so far:
+First model in `hardware/wall-case-7b/` (parametric CadQuery, checked against the STEP model, not printed yet; see its README). Settled so far:
 
 - Portrait, USB edge at the bottom (above). Cable, speaker slots and vents point down; the microphones end up on one side edge.
-- Two parts: a mounting plate screwed to the flush box (60 mm screw spacing), and a front shell that hooks onto it and can be lifted off for service. The board screws into the shell through its four M2.5 holes.
-- Clean and reduced: glass almost flush, a thin even rim, large edge radii, no visible screws, a small shadow gap to the wall.
+- Three parts. A bezel with a thin lip over the glass, printed face down. A back cover that screws onto the board's four standoffs and snaps into the bezel with six printed tongues. A wall plate screwed to the flush box, with four pegs that the unit hangs on through keyholes in the back cover (slide down 6 mm). Bezel, board and back cover lift off the plate as one unit. Three parts because of the parts that stand out of the glass outline (touch tail, ON/OFF lever): a flush glass in a two-part shell would need visible gaps.
+- Clean and reduced: a thin rim, large edge radii, no visible screws, a 1 mm shadow gap to the wall. The glass sits 0.2 mm behind a 1 mm lip. The rim is 3.7 mm at the sides and top, and wider at the bottom for the USB-C plug (placeholder 8 mm more).
 - Power: a 230 V to USB-C PD supply in the box (ZQ-P3020C, 30 W); it fits the boxes. It feeds the "USB TO UART" port. The native "USB" port stays free for flashing and logs. The mains side is connected by an electrician.
-- The cable leaves the board edge through a flat USB-C FPC extension with a 90° bend, folded behind the PCB, so the case does not grow by the length of a plug.
-- Speaker: the supplied one is 21 mm tall and does not fit. Replace it with a slim enclosed speaker, 4 Ω, 2–3 W, at most about 39 × 57 mm, about 6 mm tall if the case back sits on the standoffs. Sound leaves through slots in the bottom edge; the same slots vent the case.
-- Microphones: one pinhole each in the right edge, with a gasket on the microphone lid and a short sealed channel (about 3 mm) to the hole, kept apart from the speaker chamber. MIC2 is about 12 mm from the speaker area, so that wall matters.
+- The cable leaves the board edge through a flat USB-C FPC extension with a 90° bend, folded behind the PCB, so the case does not grow by the length of a plug. Flat 90° USB-C cables with a 1.5 mm ribbon exist (USB 2.0, 5 V, 2 to 3 A); none of the listings gives the plug's length past the edge.
+- Speaker: the supplied one is 21 mm tall and does not fit. Till picked a 3525 (35 × 25 mm) or 3020 (30 × 20 mm) rectangular speaker, at most 6 mm thick; the model takes either (`--speaker`). Four corner clips in the back cover hold it on the bare PCB area. Sound leaves into the case behind the PCB and out through slots in the bottom edge, which also vent the case.
+- Microphones: one pinhole each in the right edge. Still missing: a gasket on the microphone lid and a short sealed channel (about 3 mm) to the hole, kept apart from the speaker. MIC2 is about 12 mm from the speaker area, so that wall matters.
 - Wall: solid Poroton. Single box: two box screws plus two wall plugs for Poroton (drill without hammer). Double box (vertical): four box screws. The plate is parametric, so the panel can sit off-centre over the boxes; at the door, the panel's left edge lines up with the left edge of the box.
-- Print: PETG on the Anycubic Kobra S1, front face down on the textured sheet.
-- CAD: parametric (CadQuery or OpenSCAD) in the repository, STEP of the board as the reference, STL/3MF exported.
+- Print: PETG on the Anycubic Kobra S1; bezel face down on the textured sheet, back cover outer face down, plate wall side down. No supports.
+- CAD: `hardware/wall-case-7b/case.py`, STEP of the board as the reference (`board_7b.json` has the numbers taken from it), STL exports.
 
 Open for the case:
 
-- Case depth: back on the standoffs (about 15.3 mm board plus the back wall) or deeper for a taller speaker.
-- Speaker part and USB-C FPC extension, picked from the space above.
+- The USB-C plug's length past the edge (the bottom rim). Measure a real flat 90° cable. The alternative, 5 V into the CAN header, is undocumented (see the electrical table) and needs a bench test first.
+- Where the sound hole of the speaker is (top face, side or bottom), and whether the open space behind the PCB is acceptable as the speaker's front volume.
+- Microphone ducts and gaskets.
+- A lock against lifting the unit off the pegs, and access to the ON/OFF lever.
+- The real flush box positions for each location.
 
 ## Bring-up results
 
@@ -136,5 +143,6 @@ Now, with the board (you):
 Without the board (me):
 
 1. Done: the portrait template for the wall (`protocol/templates/wand-7zoll-hochkant.json`, the demo's pages and real entity ids until each frame gets its own content), and the portrait layouts of the week view's filter row and the overview (three columns).
-2. Pick the speaker and the USB-C FPC extension, then model the case and the plate from the STEP model: one parametric model, a test print of the plate and of a shell corner for fit, then the full shell.
-3. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.
+2. Done: the parametric model of the bezel, the back cover and the plate (`hardware/wall-case-7b/`).
+3. Pick the flat USB-C extension and measure its plug; then the test prints (the plate, and the top right corner of the bezel and the back cover), then the full parts.
+4. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.

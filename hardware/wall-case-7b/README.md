@@ -1,0 +1,57 @@
+# Wall case for the 7 inch panel
+
+The 3D-printed wall case for the Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, portrait, USB edge down. The design decisions are in `docs/esp32-board-7b.md` (section "Wall case"); this is the model.
+
+Status: first model, checked against the board's STEP model on the computer. **Nothing is printed yet.** The tolerances (0.2 to 0.3 mm) are guesses until the test prints.
+
+## Parts
+
+| Part | What it does | Print position |
+| --- | --- | --- |
+| `bezel` | The front: a 1.2 mm lip over the glass edge, walls around the board, vents and a speaker outlet in the bottom wall, microphone pinholes in the right wall, grooves for the cover's snap tongues | front face down on the textured sheet |
+| `back_cover` | Seats on the four board standoffs (M2.5 × 10 countersunk screws), holds the speaker with four corner clips, has six snap tongues and four keyholes | outer face down |
+| `plate` | Screwed to the flush box (two box screws 60 mm apart, two wall plugs), four pegs for the keyholes | wall side down |
+
+From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, 3.0 to the standoff tops, 14.8 from there to the glass front, lip gap 0.2 and lip 1.2. That is 25.1 mm from the wall, 104.6 × 177.7 mm. The rim is 3.7 mm at the sides and top; at the bottom 8 mm more, as room for the flat USB-C plug (placeholder).
+
+The unit hangs on the plate like a keyhole mount: lift it 6 mm over the pegs, push it onto them, let it down. The pegs' heads sit in the case, behind the keyholes, above the tallest part of the board (0.4 mm to spare).
+
+## Run
+
+```bash
+pip install -r requirements.txt        # CadQuery with OpenCASCADE; a few hundred MB
+python case.py --check                 # builds, checks the fit, writes out/ (STEP and STL)
+python case.py --tests                 # also the two corner test pieces
+python case.py --speaker 3020          # the back cover for the 30 × 20 mm speaker
+```
+
+The printable files of the first test prints are in `stl/` (the plate and the two corner pieces, speaker 3525). Everything else is generated.
+
+All sizes are in the dictionary `P` at the top of `case.py`. `board_7b.json` holds what was taken from the STEP file: the outlines, the standoffs, and 204 boxes for every part that stands at least 1 mm behind the PCB. The STEP file itself (38 MB) is not in the repository; `docs/esp32-board-7b.md` links the download.
+
+`--check` tests every part against the board's parts, the speaker, the USB-C plug and the other parts: bezel, cover and plate must not overlap the board; the cover's tongues must sit in their grooves; the pegs must clear the cover and the board along their whole way into the keyholes. It also runs four controls (a board moved into the wall, a bezel without grooves, a plate moved sideways) that must show a collision, so a check that silently sees nothing fails. It exits with 1 on any failure.
+
+The check is geometry only. It says nothing about strength, warping, tolerances after printing, or sound.
+
+## Test prints
+
+1. `plate`: 75 × 98 × 8 mm. Check the box screws and the wall plugs on the real box; the pegs go through the cover corner's keyhole.
+2. `test_bezel_corner` and `test_cover_corner`: the top right corner (60 × 60 mm) of the bezel and of the back cover, with the touch tail relief, a microphone hole, a standoff pad and countersink, a keyhole, and two snap tongues with their grooves. Snap them together, check the tongues and the pegs.
+3. Then the full `bezel` and `back_cover`.
+
+The wall is 2.4 mm (six lines at 0.4 mm). The tongues are 2.0 mm wide with about 11 mm free length and lie in the plane of the cover, so they bend along their layers. The overhangs are 45° or bridge 1.5 mm at most, so the parts should print without supports; not tried yet.
+
+## Assumptions to confirm
+
+- **USB-C plug room at the bottom** (`bottom_extra`, 8 mm): measure a real flat 90° USB-C cable and set it.
+- **Speaker** (`speaker`, `speaker_centre`): 3525 or 3020, 6 mm thick. The model does not know where the sound hole is. It assumes the sound goes into the case behind the PCB and out of the bottom slots; the speaker's wire to the `SPK` header is not routed.
+- **Flush box** (`boxes`, `box_screw_pitch`): one box at the horizontal centre, screws 60 mm apart vertically, wall plugs 60 mm apart horizontally. A double box and the offset at the door are only a list entry and a plate size away.
+- **Cable window and plate opening** (`cable_window`, `plate_opening_d`): over the box centre; they need the real PSU position.
+- **Fit**: `clearance` 0.3 mm around the glass, `cover_clear` 0.2 mm, `lip_gap` 0.2 mm.
+
+## Not in the model yet
+
+- Microphone ducts and gaskets (only pinholes).
+- A lock against lifting the unit off the pegs.
+- Access to the ON/OFF lever.
+- Feeding the board through the CAN header instead of the USB-C port: the plug room would go, but it is untested (`docs/esp32-board-7b.md`, electrical table).
