@@ -480,7 +480,7 @@ class FrameActivity : Activity() {
         val template = nav.template
         val night = rest.nightFace
         val page = if (night) {
-            template?.page(template.idle.homePage) // its tile's options (clock, wander) still apply
+            template?.page(template.idle.homePage) // its tile: eyes to the corner, big clock
         } else if (nav.overview || nav.overlayKey != null || nav.detailsKey != null) {
             null
         } else {
@@ -493,7 +493,7 @@ class FrameActivity : Activity() {
             }
             return
         }
-        // The assistant keeps its own space: the night face is its tile on the home page, where it is by day.
+        // Night: black FrameView behind; the assistant keeps its home-page tile.
         val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
         val space = PanelSpace.of(view.width, view.height)
         val width = (box.width * space.scale).toInt().coerceAtLeast(1)

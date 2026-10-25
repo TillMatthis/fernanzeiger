@@ -545,6 +545,30 @@ class RigRuntimeTest {
         requireNotNull(late)
         assertTrue(late.opacity < 0.5f)
     }
+
+    @Test
+    fun freezeHoldsSleepPoseAndClearsZz() {
+        val rig = runtime()
+        rig.start(0L)
+        rig.night = true
+        rig.playSequence("sleep_close", 0L)
+        rig.advanceTo(5000L)
+        assertTrue(rig.settled())
+        assertTrue(rig.zzSince >= 0L)
+        assertTrue(rig.needsFrames(5000L)) // night + z would keep drawing until freeze
+        rig.setFrozen(true)
+        assertTrue(rig.frozen)
+        assertTrue(rig.zzSince < 0L)
+        assertFalse(rig.needsFrames(5000L))
+        assertEquals(1f, rig.breathScale(5100L), 0.001f)
+        val pairY = rig.pairY.value
+        val clock = rig.clock.scale.value
+        rig.step(5200L)
+        rig.step(6000L)
+        assertEquals(pairY, rig.pairY.value, 0.0001f)
+        assertEquals(clock, rig.clock.scale.value, 0.0001f)
+        assertEquals("large", rig.clockLayout())
+    }
 }
 
 class AssistantTapTest {

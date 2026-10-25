@@ -46,7 +46,9 @@ bool preset_active(const client::ControlFace* face, int percent) {
 // ---- the whole panel ----
 
 void PanelView::draw(Painter& p, std::int64_t now, std::int64_t wall) {
-  if (picture_.night_face) {  // asleep: black, the assistant over the whole grid, nothing else
+  if (picture_.night_face) {
+    // Asleep at night: black, only the assistant's tile (eyes to the corner, big clock). No rail,
+    // no page. After sleep_close the pose freezes: no breath, no z.
     p.fill({0, 0, static_cast<float>(profile_->width), static_cast<float>(profile_->height)}, theme_.night.bg, 1.0f);
     model::WidgetSpec spec;
     spec.kind = "assistant";

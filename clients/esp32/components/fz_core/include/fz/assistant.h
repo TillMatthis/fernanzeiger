@@ -85,13 +85,16 @@ class AssistantController {
   void clear_message(const std::string& id, std::int64_t now);
 
   // The panel rests (protocol/README.md, "Rest and night"): the assistant idles (`doest`), naps by
-  // day or sleeps at night (night look on, `sleep_close`, the sleeping pose), or wakes (night look
-  // off, `wake`). A nap differs from night sleep in one thing: messages still wake it.
+  // day or sleeps at night (night look on, `sleep_close`, eyes to the corner, then a static pose),
+  // or wakes (night look off, `wake`). A nap differs from night sleep in one thing: messages still
+  // wake it. After the close finishes the rig freezes (no breath, no `z`) so sleep costs no CPU.
   void on_rest(RestEvent event, std::int64_t now);
   // While asleep a message changes the eyes only if it is important (`doest` for kNightEyesMs, then
   // asleep again): no bubble, no other pose.
   bool asleep() const { return asleep_; }
   bool napping() const { return napping_; }
+  // True once sleep_close has finished and the pose is held still.
+  bool rest_static() const { return rig_.frozen(); }
   // The first touch after sleep, once on_rest(Wake) has run: a badge that came in meanwhile plays
   // again as a bubble. False when there is none, or while still asleep.
   bool reveal(std::int64_t now);

@@ -193,6 +193,10 @@ class RigRuntime {
   bool blink_enabled = true;
   bool saccade_enabled = true;
   bool wander_enabled = true;
+  // After sleep_close (or SleepNow) the pose holds: no breath, no z, no idle. The clock still
+  // updates from the wall time when the panel redraws. Cleared on wake.
+  void set_frozen(bool on);
+  bool frozen() const { return frozen_; }
 
   const std::optional<std::string>& active_preset() const { return active_preset_; }
   bool lock_pair() const { return lock_pair_; }
@@ -277,6 +281,7 @@ class RigRuntime {
   float squash_back_ = 1.0f;
   std::int64_t last_now_ = -1;
   bool started_ = false;
+  bool frozen_ = false;
   SequencePlayer sequence_;
 };
 

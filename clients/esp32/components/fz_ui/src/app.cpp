@@ -407,7 +407,13 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
   }
   // the assistant: one rig step per tick, and a redraw of its tile while it moves
   breadcrumb("app:assistant");
+  const bool was_static = assistant_.rest_static();
   assistant_.tick(now);
+  if (assistant_.rest_static() != was_static) {
+    // sleep_close ended: pose held, z gone; redraw once then save the cycles.
+    invalidate();
+    refresh(now_);
+  }
   std::optional<Rect> box = view_.assistant_box();
   bool eyes_moving = box && assistant_.rig().needs_frames(now);
   if (renderer_ != nullptr && object_ != nullptr) {

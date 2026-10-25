@@ -128,8 +128,8 @@ class PanelView {
   bool animating(std::int64_t now);
   // The assistant tile on the shown page, in panel px.
   std::optional<Rect> assistant_box() const;
-  // Where the assistant is while the panel sleeps: the grid's width, as tall as the habitat is
-  // (so its clock keeps its proportions), in the middle of the screen.
+  // Where the assistant is while sleep_close still runs on the night face: its home-page tile,
+  // or the middle of the grid when the template has no assistant.
   Rect night_box() const;
 
   // How long the eyes took to draw into their buffer since the last call: frames, total and slowest

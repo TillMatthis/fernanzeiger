@@ -705,7 +705,8 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
     profile_ = &view.profile();
     build_rail(view);
   }
-  // Asleep: a black screen with the assistant in the middle and nothing else.
+  // Asleep at night: black with the assistant in its own space (eyes to the corner, big clock).
+  // After sleep_close the pose freezes: no breath, no z. No rail, no other widgets.
   const bool night = pic.night_face;
   if (night != night_shown_) {
     night_shown_ = night;

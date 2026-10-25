@@ -85,7 +85,8 @@ class Native : public ui::Renderer {
   void sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) override;
   void eyes(ui::PanelView& view, std::int64_t now, bool moving) override;
 
-  // How many of the sleeping z are on show on the assistant's tile (for tests).
+  // How many of the sleeping z are on show on the assistant's tile (for tests). Zero once sleep
+  // has frozen the pose.
   int sleeping_z_shown() const;
 
   // The page on screen ("" for none, "overview" while the overview is up).
