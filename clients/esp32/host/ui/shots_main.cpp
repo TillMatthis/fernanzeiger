@@ -90,16 +90,15 @@ void native_portrait(const std::string& repo, const std::string& dir) {
   save(s, dir, "7in-native-01-home");
   auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
   auto rail_tap = [&](std::size_t i) { s.tap((rail[i].box.left + rail[i].box.right) / 2, (rail[i].box.top + rail[i].box.bottom) / 2); };
-  rail_tap(1);
-  save(s, dir, "7in-native-02-licht");
-  fz::model::Rect esstisch = s.rect(0, 0, 2, 2);
-  s.tap(esstisch.left + 60, esstisch.top + 120);  // between the header and the pills: the dimmer sheet
+  // Home room sheet (lower band of Flur)
+  fz::model::Rect flur = s.rect(0, 2, 1, 1);
+  s.tap((flur.left + flur.right) / 2, flur.bottom - 24);
   save(s, dir, "7in-native-04-dimmer");
   fz::model::Rect sheet = fz::client::panel::sheets(s.app().view().profile()).overlay;
   s.tap(sheet.left + 20, sheet.top - 20);  // above the sheet: closes it
+  rail_tap(1);
+  save(s, dir, "7in-native-02-raeume");
   rail_tap(2);
-  save(s, dir, "7in-native-05-klima");
-  rail_tap(3);
   save(s, dir, "7in-native-06-woche");
   rail_tap(rail.size() - 1);
   s.settle(100);

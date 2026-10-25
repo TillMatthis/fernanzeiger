@@ -45,6 +45,13 @@ inline std::vector<proto::EntityState> entities() {
   light("light.essentials_gu10_7", "Küche Spots", true, 178);
   light("light.itius_e27_rgbw", "Esstisch", true, 102);
   light("light.essentials_gu10_8", "Stehlampe", false, 0);
+  // Ground-floor room groups (kueche-flur / wand-7zoll-hochkant).
+  light("light.flur", "Flur", true, 160);
+  light("light.auffahrt", "Auffahrt", false, 0);
+  light("light.wohnzimmer", "Wohnzimmer", true, 120);
+  light("light.esszimmer", "Esszimmer", true, 102);
+  light("light.kueche", "Küche", true, 178);
+  light("light.buero", "Büro", false, 0);
   out.push_back(entity("switch.kueche_decke", K::Switch, "Küche Decke", "on"));
   out.push_back(entity("switch.sonoff_1002199870_1", K::Switch, "Küche Decke", "on"));
   out.push_back(entity("switch.sonoff_10020c9579_1", K::Switch, "Küche Arbeit", "off"));
@@ -58,6 +65,9 @@ inline std::vector<proto::EntityState> entities() {
   cover("cover.kuche", "open", 70);
   cover("cover.esstisch", "closed", 0);
   cover("cover.wohnen_links", "closing", 40);
+  cover("cover.flur", "open", 100);
+  cover("cover.auffahrt", "closed", 0);
+  cover("cover.buero", "open", 80);
   auto sensor = [&](const std::string& id, const std::string& name, const std::string& state, const char* unit,
                     const char* device_class) {
     proto::EntityState e = entity(id, K::Sensor, name, state);
@@ -77,7 +87,9 @@ inline std::vector<proto::EntityState> entities() {
   out.back().device_class = "motion";
   for (auto [id, name] : std::vector<std::pair<std::string, std::string>>{
            {"scene.morgen", "Guten Morgen"}, {"scene.essen", "Essen"}, {"scene.film", "Film"},
-           {"scene.alles_aus", "Alles aus"}, {"scene.nacht", "Nacht"}}) {
+           {"scene.alles_aus", "Alles aus"}, {"scene.nacht", "Nacht"},
+           {"scene.eg_morgen", "Guten Morgen"}, {"scene.eg_essen", "Essen"}, {"scene.eg_film", "Film"},
+           {"scene.eg_alles_aus", "Alles aus"}, {"scene.eg_nacht", "Nacht"}}) {
     out.push_back(entity(id, K::Scene, name, "unknown"));
   }
   for (const std::string& id : {std::string("climate.zuhause"), std::string("climate.zuhause_zone_1_circuit_0_climate")}) {

@@ -169,7 +169,7 @@ class Bench {
     const fz::model::WidgetSpec* light = nullptr;
     if (home != nullptr) {
       for (const auto& w : home->widgets) {
-        if (w.kind == "light" || w.kind == "switch") {
+        if (w.kind == "light" || w.kind == "switch" || w.kind == "room") {
           light = &w;
           break;
         }

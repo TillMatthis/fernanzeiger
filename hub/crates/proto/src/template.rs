@@ -667,6 +667,47 @@ mod tests {
     }
 
     #[test]
+    fn wand_7zoll_hochkant_eg_template_validates() {
+        let wall = load("wand-7zoll-hochkant.json");
+        assert_eq!(wall.frame_id, "wand-7zoll-hochkant");
+        assert_eq!(wall.profile_id(), "wall-600x1024");
+        let home = wall.page("home").unwrap();
+        let habitat = home
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "assistent")
+            .unwrap();
+        assert_eq!(
+            (habitat.col, habitat.row, habitat.w, habitat.h),
+            (0, 0, 3, 2)
+        );
+        assert_eq!(
+            home.widgets
+                .iter()
+                .filter(|widget| widget.kind == "room")
+                .count(),
+            6
+        );
+        assert!(home.widgets.iter().any(|widget| widget.kind == "weather"));
+        assert!(home.widgets.iter().any(|widget| widget.kind == "calendar"));
+        assert!(home.widgets.iter().all(|widget| widget.kind != "scene_bar"));
+        let raeume = wall.page("raeume").unwrap();
+        assert_eq!(
+            raeume
+                .widgets
+                .iter()
+                .filter(|widget| widget.kind == "scene")
+                .count(),
+            5
+        );
+        assert!(wall.page("kalender").is_some());
+        assert!(wall
+            .pages
+            .iter()
+            .any(|page| page.hidden && page.id == "diagnose"));
+    }
+
+    #[test]
     fn rest_settings_are_checked_and_stripped_for_a_frame_that_did_not_ask() {
         let mut template = load("kueche-flur.json");
         template.idle.doze_s = Some(90);

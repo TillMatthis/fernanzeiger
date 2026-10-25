@@ -123,18 +123,21 @@ TEST_CASE("rest: the first touch at night only wakes, then the home page shows d
   Both b;
   b.each([](host::Stage& s) { night_mode(s, fz::proto::NightMode::On); });
   b.each([](host::Stage& s) { s.settle(5000); });
-  // a touch on where a light is on the home page
+  // a touch on where a room tile is on the home page
   for (host::Stage* s : {&b.drawn, &b.native}) {
     const fz::model::PageSpec* home = s->app().nav().frame_template()->page("home");
-    const fz::model::WidgetSpec* light = nullptr;
+    const fz::model::WidgetSpec* room = nullptr;
     for (const auto& w : home->widgets) {
-      if (w.kind == "light") light = &w;
+      if (w.kind == "room") {
+        room = &w;
+        break;
+      }
     }
-    REQUIRE(light != nullptr);
-    Rect r = s->rect(light->col, light->row, light->w, light->h);
+    REQUIRE(room != nullptr);
+    Rect r = s->rect(room->col, room->row, room->w, room->h);
     s->session().take_actions();
     s->tap(r.left + r.width() / 2, r.top + 24);
-    CHECK_MESSAGE(s->session().take_actions().empty(), "the waking touch was no tap on the light");
+    CHECK_MESSAGE(s->session().take_actions().empty(), "the waking touch was no tap on the room");
     CHECK(s->app().rest().state() == fz::client::RestState::AwakeAtNight);
     CHECK_FALSE(s->app().rest().night_face());
     CHECK(s->app().nav().page_id() == "home");
@@ -148,7 +151,7 @@ TEST_CASE("rest: the first touch at night only wakes, then the home page shows d
   for (host::Stage* s : {&b.drawn, &b.native}) {
     const fz::model::PageSpec* home = s->app().nav().frame_template()->page("home");
     for (const auto& w : home->widgets) {
-      if (w.kind != "light") continue;
+      if (w.kind != "room") continue;
       Rect r = s->rect(w.col, w.row, w.w, w.h);
       s->session().take_actions();
       s->tap(r.left + r.width() / 2, r.top + 24);
@@ -176,7 +179,7 @@ TEST_CASE("rest: a drag that began with the waking touch is swallowed to its end
   CHECK(s.session().take_actions().empty());
   // the next one is not swallowed
   rail_tap(s, 1);
-  CHECK(s.app().nav().page_id() == "licht");
+  CHECK(s.app().nav().page_id() == "raeume");
 }
 
 TEST_CASE("rest: a waking touch whose release never comes does not leave the panel deaf") {
@@ -190,7 +193,7 @@ TEST_CASE("rest: a waking touch whose release never comes does not leave the pan
   auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
   float x = (rail[1].box.left + rail[1].box.right) / 2, y = (rail[1].box.top + rail[1].box.bottom) / 2;
   s.tap(x, y);  // the next touch must count in full
-  CHECK(s.app().nav().page_id() == "licht");
+  CHECK(s.app().nav().page_id() == "raeume");
 }
 
 fz::proto::Assistant cue_preset(const char* preset_name) {
@@ -211,7 +214,7 @@ TEST_CASE("rest: by day the assistant idles after two minutes and a touch rouses
   b.compare("dozing");
   for (host::Stage* s : {&b.drawn, &b.native}) {
     rail_tap(*s, 1);  // not swallowed: this tap changed the page
-    CHECK(s->app().nav().page_id() == "licht");
+    CHECK(s->app().nav().page_id() == "raeume");
     CHECK(s->app().rest().state() == fz::client::RestState::Awake);
   }
   b.each([](host::Stage& s) { s.settle(1000); });
@@ -250,7 +253,7 @@ TEST_CASE("rest: after five minutes it falls asleep by day, the page stays and d
     CHECK(preset(*s) == "wach_neutral");
     CHECK_FALSE(sleeping_look(*s));
     rail_tap(*s, 1);  // the next touch counts
-    CHECK(s->app().nav().page_id() == "licht");
+    CHECK(s->app().nav().page_id() == "raeume");
   }
   b.compare("awake again");
 }

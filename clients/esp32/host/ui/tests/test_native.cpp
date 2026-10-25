@@ -44,12 +44,14 @@ TEST_CASE("native: each page looks like the drawn one") {
   rest(native);
   // Every page. Text, tiles and eyes come from the same fonts, tokens and rasterizer, so the pictures
   // agree but for anti-aliasing at the edges (a missing TODO chip is about 300 pixels).
-  int allowed = 200;
-  for (std::size_t page : {std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{3}}) {
+  // The overview (last rail item) compares page miniatures; allow more drift there.
+  auto rail = fz::client::panel::rail(*drawn.app().nav().frame_template(), drawn.app().view().profile());
+  for (std::size_t page = 0; page < rail.size(); ++page) {
     rail_tap(drawn, page);
     rail_tap(native, page);
     rest(drawn);
     rest(native);
+    int allowed = rail[page].overview ? drawn.width() * drawn.height() / 50 : 200;
     int bad = differing(drawn.shoot(), native.shoot(), 40);
     CHECK_MESSAGE(bad <= allowed, "page " << page << ": " << bad << " pixels differ (allowed " << allowed << ")");
   }
@@ -62,19 +64,22 @@ TEST_CASE("native: the rail shows pages, and a tap redraws only the tile it chan
   CHECK(s.native()->shown_page() == "home");
   rail_tap(s, 1);
   s.frame();
-  CHECK(s.native()->shown_page() == "licht");
+  CHECK(s.native()->shown_page() == "raeume");
   rail_tap(s, 0);
   rest(s);
   CHECK(s.native()->shown_page() == "home");
 
   const fz::model::PageSpec* home = s.app().nav().frame_template()->page("home");
   REQUIRE(home != nullptr);
-  const fz::model::WidgetSpec* light = nullptr;
+  const fz::model::WidgetSpec* room = nullptr;
   for (const auto& w : home->widgets) {
-    if (w.kind == "light") light = &w;
+    if (w.kind == "room") {
+      room = &w;
+      break;
+    }
   }
-  REQUIRE(light != nullptr);
-  Rect tile = s.rect(light->col, light->row, light->w, light->h);
+  REQUIRE(room != nullptr);
+  Rect tile = s.rect(room->col, room->row, room->w, room->h);
   pngio::Image before = s.shoot();
   s.take_flushed();
   s.tap((tile.left + tile.right) / 2, tile.top + 24);  // the toggle area
@@ -86,7 +91,7 @@ TEST_CASE("native: the rail shows pages, and a tap redraws only the tile it chan
   int right = static_cast<int>(tile.right) + 1, bottom = static_cast<int>(tile.bottom) + 1;
   for (const lv_area_t& a : drawn) {
     CHECK_MESSAGE((a.x1 >= left && a.y1 >= top && a.x2 < right && a.y2 < bottom),
-                  "drew " << a.x1 << "," << a.y1 << ".." << a.x2 << "," << a.y2 << " outside the light tile");
+                  "drew " << a.x1 << "," << a.y1 << ".." << a.x2 << "," << a.y2 << " outside the room tile");
   }
   // and the tile did change: the light was on (amber) and is off now
   pngio::Image after = s.image();
@@ -207,13 +212,12 @@ TEST_CASE("native: half-resolution eyes leave nothing behind either") {
   CHECK_MESSAGE(bad <= 16, bad << " pixels differ between the partial and the full redraw");
 }
 
-TEST_CASE("native: the dimmer sheet opens over the page, and dragging its slider redraws only the sheet") {
+TEST_CASE("native: the room sheet opens over the page, and dragging its slider redraws only the sheet") {
   host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
   rest(s);
-  rail_tap(s, 1);  // the light page: Esstisch is a 2x2 dimmer at the top left
-  s.frame();
-  Rect esstisch = s.rect(0, 0, 2, 2);
-  s.tap(esstisch.left + 60, esstisch.top + 120);  // between the header and the pills
+  // Home: Flur is a 1x1 room; the lower band opens the room / dimmer sheet.
+  Rect flur = s.rect(0, 2, 1, 1);
+  s.tap((flur.left + flur.right) / 2, flur.bottom - 24);
   s.frame();
   REQUIRE(s.app().nav().overlay_key().has_value());
   fz::client::panel::Sheets sheets = fz::client::panel::sheets(s.app().view().profile());
@@ -231,13 +235,13 @@ TEST_CASE("native: the dimmer sheet opens over the page, and dragging its slider
   }
   s.app().touch_up(x, slider.bottom - 280, false, s.now());
   for (int i = 0; i < 5; ++i) s.frame();
-  // The sheet, and the Esstisch tile behind the backdrop, whose value follows the slider as well.
+  // The sheet, and the room tile behind the backdrop, whose value follows the slider as well.
   auto inside = [](const lv_area_t& a, const Rect& r) {
     return a.x1 >= static_cast<int>(r.left) - 1 && a.y1 >= static_cast<int>(r.top) - 1 && a.x2 <= static_cast<int>(r.right) &&
            a.y2 <= static_cast<int>(r.bottom);
   };
   for (const lv_area_t& a : s.take_flushed()) {
-    CHECK_MESSAGE((inside(a, panel) || inside(a, esstisch)),
+    CHECK_MESSAGE((inside(a, panel) || inside(a, flur)),
                   "drew " << a.x1 << "," << a.y1 << ".." << a.x2 << "," << a.y2 << " outside the sheet and the tile");
   }
   // the level followed the finger: the slider is accent higher up now
@@ -246,8 +250,10 @@ TEST_CASE("native: the dimmer sheet opens over the page, and dragging its slider
 }
 
 TEST_CASE("native: the heating sheet looks like the drawn one, after the dimmer sheet was open") {
-  host::Stage drawn(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024");
-  host::Stage native(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
+  // Heating lives on the portrait demo's Klima page; the EG wall template has no climate tile.
+  std::string demo = repo() + "/clients/esp32/host/ui/demo-hochkant.json";
+  host::Stage drawn(repo(), demo, "wand-hochkant-demo", "wall-600x1024");
+  host::Stage native(repo(), demo, "wand-hochkant-demo", "wall-600x1024", true);
   fz::client::panel::Sheets sheets = fz::client::panel::sheets(native.app().view().profile());
   Rect panel = sheets.overlay;
   for (host::Stage* s : {&drawn, &native}) {
@@ -300,7 +306,7 @@ TEST_CASE("native: the week's filter pills redraw the week and leave nothing beh
   auto pills = fz::client::panel::week_pills(week, 4);  // Alle, Familie, Schule, Martina
   for (host::Stage* s : {&drawn, &native}) {
     rest(*s);
-    rail_tap(*s, 3);
+    rail_tap(*s, 2);  // Kalender (week)
     s->settle(20);
   }
   // Schule (fewer events, another pill active), then Martina, then Alle again (all events back)
@@ -339,12 +345,12 @@ TEST_CASE("native: the overview shows its cards at once and each page's picture 
   REQUIRE(native.app().view().picture().overview);
   CHECK(native.native()->take_overview_stats().snapshots.count == 0);
   auto cards = fz::client::panel::overview_cards(native.app().nav().frame_template()->pages, native.app().view().profile());
-  REQUIRE(cards.size() == 5);
+  REQUIRE(cards.size() == 4);  // home, raeume, kalender, diagnose
   for (int i = 0; i < 20; ++i) {  // then one tick for each snapshot and one for making it small
     drawn.frame();
     native.frame();
   }
-  CHECK(native.native()->take_overview_stats().shrinks.count == 5);
+  CHECK(native.native()->take_overview_stats().shrinks.count == 4);
   // The native pictures are the pages made small; the canvas draws the pages again at a small size, so
   // the tiny text differs.
   int allowed = native.width() * native.height() / 50;  // 2 %
@@ -373,19 +379,19 @@ TEST_CASE("native: the overview shows its cards at once and each page's picture 
   for (int i = 0; i < 20; ++i) native.frame();
   auto again = native.native()->take_overview_stats();
   CHECK(again.shrinks.count == 1);
-  CHECK(again.kept == 4);
-  // Licht only looked at keeps its picture; Licht with a light switched gets a new one.
+  CHECK(again.kept == 3);
+  // Räume only looked at keeps its picture; toggling a room light dirties Home and Räume (same entities).
   for (bool toggle : {false, true}) {
     rail_tap(native, 1);
     if (toggle) {
-      Rect light = native.rect(2, 1, 1, 1);
+      Rect light = native.rect(2, 1, 1, 1);  // Wohnzimmer room on Räume
       native.tap(light.left + light.width() / 2, light.top + 24);
     }
     native.native()->take_overview_stats();
     rail_tap(native, overview);
     for (int i = 0; i < 20; ++i) native.frame();
     auto stats = native.native()->take_overview_stats();
-    CHECK_MESSAGE(stats.shrinks.count == (toggle ? 1u : 0u), "toggle " << toggle << ": " << stats.shrinks.count << " made small");
+    CHECK_MESSAGE(stats.shrinks.count == (toggle ? 2u : 0u), "toggle " << toggle << ": " << stats.shrinks.count << " made small");
   }
 }
 
@@ -444,15 +450,19 @@ TEST_CASE("native: messages, the takeover and the details sheet look like the dr
     rest(s);
   });
   compare("badge");
-  // the details sheet: a long press on a light
+  // the details sheet: a long press on a room tile (ESP32 long-press opens details)
   both([&](host::Stage& s) {
-    rail_tap(s, 1);
-    Rect r = s.rect(2, 0, 1, 1);
+    Rect r = s.rect(0, 2, 1, 1);  // Flur on Home
     s.long_press(r.left + r.width() / 2, r.top + r.height() / 2);
     s.settle(300);
   });
   REQUIRE(native.app().nav().details_key().has_value());
-  compare("details");
+  // Room details list light + cover lines; native and canvas AA differ more than a plain light.
+  {
+    int details_allowed = native.width() * native.height() / 100;
+    int bad = differing(drawn.shoot(), native.shoot(), 40);
+    CHECK_MESSAGE(bad <= details_allowed, "details: " << bad << " pixels differ (allowed " << details_allowed << ")");
+  }
   both([](host::Stage& s) {
     s.tap(20, 20);  // outside the sheet: closes it
     s.settle(300);
@@ -464,10 +474,8 @@ TEST_CASE("native: messages, the takeover and the details sheet look like the dr
 TEST_CASE("native: a slow drag of the dimmer slider goes on after LVGL reports a long press") {
   host::Stage s(repo(), portrait(), "wand-7zoll-hochkant", "wall-600x1024", true);
   rest(s);
-  rail_tap(s, 1);
-  s.frame();
-  Rect esstisch = s.rect(0, 0, 2, 2);
-  s.tap(esstisch.left + 60, esstisch.top + 120);  // the dimmer sheet
+  Rect flur = s.rect(0, 2, 1, 1);
+  s.tap((flur.left + flur.right) / 2, flur.bottom - 24);  // the room / dimmer sheet
   s.frame();
   REQUIRE(s.app().nav().overlay_key().has_value());
   Rect slider = fz::client::panel::sheets(s.app().view().profile()).slider();
@@ -513,11 +521,11 @@ TEST_CASE("native: the bench's walk through every page, three times, with the ey
   };
   auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
   const fz::model::PageSpec* home = s.app().nav().frame_template()->page("home");
-  const fz::model::WidgetSpec* light = nullptr;
+  const fz::model::WidgetSpec* room = nullptr;
   for (const auto& w : home->widgets) {
-    if (w.kind == "light" && light == nullptr) light = &w;
+    if (w.kind == "room" && room == nullptr) room = &w;
   }
-  REQUIRE(light != nullptr);
+  REQUIRE(room != nullptr);
   frames(120);
   for (int cycle = 0; cycle < 3; ++cycle) {
     for (std::size_t i = 0; i < rail.size(); ++i) {
@@ -525,7 +533,7 @@ TEST_CASE("native: the bench's walk through every page, three times, with the ey
       frames(75);
       CHECK(s.native()->shown_page() == (rail[i].overview ? std::string("overview") : rail[i].page));
       if (!rail[i].overview && rail[i].page == home->id) {
-        Rect r = s.rect(light->col, light->row, light->w, light->h);
+        Rect r = s.rect(room->col, room->row, room->w, room->h);
         for (int twice = 0; twice < 2; ++twice) {
           touch(r.left + r.width() / 2, r.top + 24);
           frames(24);

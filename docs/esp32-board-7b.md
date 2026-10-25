@@ -142,7 +142,7 @@ Now, with the board (you):
 
 Without the board (me):
 
-1. Done: the portrait template for the wall (`protocol/templates/wand-7zoll-hochkant.json`, the demo's pages and real entity ids until each frame gets its own content), and the portrait layouts of the week view's filter row and the overview (three columns).
+1. Done: the portrait EG wall template (`protocol/templates/wand-7zoll-hochkant.json`: Home / Räume / Kalender with the same room groups and `scene.eg_*` ids as `kueche-flur`; see `docs/panel-eg.md`), and the portrait layouts of the week view's filter row and the overview (three columns).
 2. Done: the parametric model of the bezel, the back cover and the plate (`hardware/wall-case-7b/`).
 3. Pick the flat USB-C extension and measure its plug; then the test prints (the plate, and the top right corner of the bezel and the back cover), then the full parts.
 4. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.
