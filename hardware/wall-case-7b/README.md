@@ -2,17 +2,17 @@
 
 The 3D-printed wall case for the Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, portrait, USB edge down. The design decisions are in `docs/esp32-board-7b.md` (section "Wall case"); this is the model.
 
-Status: first model, checked against the board's STEP model on the computer. **Nothing is printed yet.** The tolerances (0.2 to 0.3 mm) are guesses until the test prints.
+Status: first full bezel and back cover printed. Mechanical fit is good. The glass's black border is uneven (panel native landscape), so the lip is asymmetric and centres the window on the active area. Tolerances (0.2 to 0.3 mm) held on the first print.
 
 ## Parts
 
 | Part | What it does | Print position |
 | --- | --- | --- |
-| `bezel` | The front: a 1.2 mm lip over the glass edge, walls around the board, vents and a speaker outlet in the bottom wall, microphone pinholes in the right wall, grooves for the cover's snap tongues | front face down on the textured sheet |
+| `bezel` | The front: an asymmetric lip over the glass (window on the active area, ~0.4 mm even black reveal), walls around the board, vents and a speaker outlet in the bottom wall, microphone pinholes in the right wall, grooves for the cover's snap tongues | front face down on the textured sheet |
 | `back_cover` | Seats on the four board standoffs (M2.5 × 10 countersunk screws), holds the speaker with four corner clips, has six snap tongues and four keyholes | outer face down |
 | `plate` | Screwed to the flush box (two box screws 60 mm apart, two wall plugs), four pegs for the keyholes | wall side down |
 
-From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, 3.0 to the standoff tops, 14.8 from there to the glass front, lip gap 0.2 and lip 1.2. That is 25.1 mm from the wall, 104.6 × 177.7 mm; the unit's back edge stands 3.5 mm off the wall (plate and gap). The rim is 3.7 mm at the sides and top; at the bottom 8 mm more, as room for the flat USB-C plug (placeholder).
+From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, 3.0 to the standoff tops, 14.8 from there to the glass front, lip gap 0.2 and lip 1.2. That is 25.1 mm from the wall, 104.6 × 177.7 mm; the unit's back edge stands 3.5 mm off the wall (plate and gap). The outer white rim is thicker where the glass border is thicker (right and top in portrait), so the pixels sit centred in the opening. At the bottom 8 mm more wall, as room for the flat USB-C plug (placeholder).
 
 The unit hangs on the plate like a keyhole mount: lift it 6 mm over the pegs, push it onto them, let it down. The pegs' heads sit in the case, behind the keyholes, above the tallest part of the board (0.4 mm to spare).
 
@@ -23,10 +23,11 @@ pip install -r requirements.txt        # CadQuery with OpenCASCADE; a few hundre
 python case.py --check                 # builds, checks the fit, writes out/ (STEP and STL)
 python case.py --tests                 # also the two corner test pieces
 python case.py --speaker 3020          # the back cover for the 30 × 20 mm speaker
-python case.py --boxes double --check  # the plate for two boxes one above the other (plate_double_ears-v)
+python case.py --boxes double --check  # left-aligned double plate (plate_double_ears-v)
+python case.py --boxes double --box-align center --check  # centred double plate + cover
 ```
 
-`stl/` has the files for printing, in print position: the plate and the two corner pieces (the first test prints), the full `bezel` and `back_cover` for the speakers 3525 and 3020, and for two boxes with the ears above and below the `plate_double_ears-v` and `back_cover_3525_double` (the 3020 version: `python case.py --boxes double --speaker 3020`). They come from `case.py`; CI does not rebuild them, so generate them again after any change to the model. Everything else in `out/` is generated and not tracked.
+`stl/` has the files for printing, in print position: the plate and the two corner pieces (the first test prints), the full `bezel` and `back_cover` for the speakers 3525 and 3020, and for two boxes with the ears above and below both the left-aligned `plate_double_ears-v` / `back_cover_3525_double` and the centred `plate_double_ears-v_centered` / `back_cover_3525_double_centered` (the 3020 version: `python case.py --boxes double --speaker 3020`). They come from `case.py`; CI does not rebuild them, so generate them again after any change to the model. Everything else in `out/` is generated and not tracked.
 
 All sizes are in the dictionary `P` at the top of `case.py`. `board_7b.json` holds what was taken from the STEP file: the outlines, the standoffs, and 204 boxes for every part that stands at least 1 mm behind the PCB. The STEP file itself (38 MB) is not in the repository; `docs/esp32-board-7b.md` links the download.
 
@@ -46,9 +47,10 @@ The wall is 2.4 mm (six lines at 0.4 mm). The tongues are 2.0 mm wide with about
 
 - **USB-C plug room at the bottom** (`bottom_extra`, 8 mm): measure a real flat 90° USB-C cable and set it.
 - **Speaker** (`speaker`, `speaker_centre`): 3525 or 3020, flat and rectangular, 6 mm thick, membrane on the top face. It sits on the bare PCB with the membrane toward the back cover, 3.0 mm of air above it; the sound goes through that gap to the slots in the bottom edge, centred on the speaker. The gap narrows to 2.7 mm over the USB-A socket on the way. The speaker's wire to the `SPK` header is not routed. If the speaker has an open back it needs a sealed volume behind it; check yours.
-- **Flush boxes** (`--boxes single|double`, `--box-u`, `--box-axis u|v`): `single` is one box at the horizontal centre, `double` is two boxes one above the other at 71 mm (the German standard for combinations), replacing two vertical switches, centred on the unit, no wall plugs, plate 87 × 147 mm. Screws are 60 mm apart. Which way the screw ears point decides the double layout: **ears above and below** (`--box-axis v`, the default) passes all checks with the unit's left edge in line with the box's left edge; **ears left and right** (`--box-axis u`) puts the left screws 3.3 mm outside the unit at that position, so the unit has to sit at least 12 mm further right (`--box-u 38.5`). Measure your boxes; the numbers are the standard, not yours.
+- **Flush boxes** (`--boxes single|double`, `--box-align left|center`, `--box-u`, `--box-axis u|v`): `single` is one box at the horizontal centre. `double` is two boxes one above the other at 71 mm (the German standard for combinations), no wall plugs. Screws are 60 mm apart. `--box-align left` (default) lines the unit's left edge up with the boxes' left edge (door-side); `--box-align center` puts the boxes on the unit mid-u — both fit; keep both STLs. **Ears left and right** (`--box-axis u`) still need more room on the left: at least `--box-u 38.5`. Measure your boxes; the numbers are the standard, not yours.
 - **Cable window and plate opening** (`cable_window`, `plate_opening_d`): over the box centre; they need the real PSU position.
 - **Fit**: `clearance` 0.3 mm around the glass, `cover_clear` 0.2 mm, `lip_gap` 0.2 mm.
+- **Active-area window** (`active_u` / `active_v`, `active_reveal`): the lip covers the panel's uneven black border so the pixels sit centred. First print used a uniform 1 mm lip and showed thin black on the left, thick on the right.
 
 ## Not in the model yet
 

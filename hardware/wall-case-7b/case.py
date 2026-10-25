@@ -38,10 +38,17 @@ P = dict(
     glass_u=(-0.585, 98.585),
     glass_v=(-0.14, 164.14),
     glass_front_w=8.8,
+    # Active (pixel) area in the unit frame. The glass has uneven black borders (portrait, USB down):
+    # about 4.0 left, 8.7 right, 3.1 bottom, 6.6 top. The window tracks this, not the glass outline.
+    active_u=(3.43, 89.86),
+    active_v=(2.92, 157.5),
     # Bezel.
     clearance=0.3,  # cavity wall to glass
     wall=2.4,
-    lip_over_glass=1.0,  # how far the lip covers the glass edge
+    # How much black glass stays visible around the pixels, even on every side. The lip then covers
+    # the rest of the asymmetric border so the opening looks centred. 0 = lip to the active edge.
+    # Keep a little for the ±0.2 mm active-area tolerance on the panel.
+    active_reveal=0.4,
     lip_t=1.2,
     lip_gap=0.2,  # lip underside to glass front
     outer_radius=4.5,
@@ -123,6 +130,12 @@ def derived(p):
     d["cav_v"] = (p["glass_v"][0] - p["clearance"] - p["bottom_extra"], p["glass_v"][1] + p["clearance"])
     d["out_u"] = (d["cav_u"][0] - p["wall"], d["cav_u"][1] + p["wall"])
     d["out_v"] = (d["cav_v"][0] - p["wall"], d["cav_v"][1] + p["wall"])
+    # Window: active area grown by a uniform reveal. Lip over glass is then asymmetric.
+    r = p["active_reveal"]
+    d["win_u"] = (p["active_u"][0] - r, p["active_u"][1] + r)
+    d["win_v"] = (p["active_v"][0] - r, p["active_v"][1] + r)
+    d["lip_u"] = (d["win_u"][0] - p["glass_u"][0], p["glass_u"][1] - d["win_u"][1])  # left, right
+    d["lip_v"] = (d["win_v"][0] - p["glass_v"][0], p["glass_v"][1] - d["win_v"][1])  # bottom, top
     d["lip_bottom_w"] = p["glass_front_w"] + p["lip_gap"]
     d["front_w"] = d["lip_bottom_w"] + p["lip_t"]
     d["back_w"] = p["cover_inner_w"] - p["cover_t"]
@@ -250,15 +263,27 @@ def plate_extent(p):
     )
 
 
-def apply_layout(p, name, box_u=None, axis=None):
-    """name: "single" keeps P; "double" is two boxes one above the other, replacing two vertical switches."""
+def apply_layout(p, name, box_u=None, axis=None, box_align="left"):
+    """name: "single" keeps P; "double" is two boxes one above the other, replacing two vertical switches.
+
+    box_align (double only, when box_u is None):
+      left    — unit's left edge in line with the boxes' left edge (door-side alignment)
+      center  — boxes on the unit's horizontal centre (enough room on both sides)
+    """
     p = dict(p)
+    p["box_align"] = "left" if name == "single" else box_align
     if name == "double":
         d = derived(p)
-        # By default the unit's left edge lines up with the left edge of a box; the pair is centred on the unit.
-        u0 = d["out_u"][0] + BOX_MOUTH_D / 2 if box_u is None else box_u
-        mid = (d["out_v"][0] + d["out_v"][1]) / 2
-        p["boxes"] = [(u0, mid - BOX_PITCH_COMBINATION / 2), (u0, mid + BOX_PITCH_COMBINATION / 2)]
+        mid_u = (d["out_u"][0] + d["out_u"][1]) / 2
+        mid_v = (d["out_v"][0] + d["out_v"][1]) / 2
+        if box_u is not None:
+            u0 = box_u
+            p["box_align"] = "custom"
+        elif box_align == "center":
+            u0 = mid_u
+        else:
+            u0 = d["out_u"][0] + BOX_MOUTH_D / 2
+        p["boxes"] = [(u0, mid_v - BOX_PITCH_COMBINATION / 2), (u0, mid_v + BOX_PITCH_COMBINATION / 2)]
         p["wall_plugs"] = False
         p["pegs"] = [(9.0, 70.0), (9.0, 142.0), (80.0, 70.0), (80.0, 142.0)]
         p["plate_u"] = p["plate_v"] = None
@@ -288,10 +313,9 @@ def make_bezel(p, d):
     cav = box(*d["cav_u"], *d["cav_v"], d["back_w"] - 1.0, d["lip_bottom_w"], 0.3)
     body = body.cut(cav)
 
-    # Window: the glass outline inset by the lip.
-    lo = p["lip_over_glass"]
+    # Window: centred on the active area (asymmetric lip over the glass's uneven black border).
     win = box(
-        p["glass_u"][0] + lo, p["glass_u"][1] - lo, p["glass_v"][0] + lo, p["glass_v"][1] - lo,
+        d["win_u"][0], d["win_u"][1], d["win_v"][0], d["win_v"][1],
         d["lip_bottom_w"] - 0.1, d["front_w"] + 1.0, 1.5,
     )
     body = body.cut(win)
@@ -614,7 +638,9 @@ def main():
     ap.add_argument("--speaker", choices=sorted(SPEAKERS), default=P["speaker"])
     ap.add_argument("--boxes", choices=("single", "double"), default="single",
                     help="flush boxes: one, or two one above the other (replacing two vertical switches)")
-    ap.add_argument("--box-u", type=float, help="u of the box centres (default: single 48.5; double: unit's left edge in line with the box's left edge)")
+    ap.add_argument("--box-u", type=float, help="u of the box centres (overrides --box-align)")
+    ap.add_argument("--box-align", choices=("left", "center"), default="left",
+                    help="double only: left = unit left edge with the boxes; center = boxes on the unit mid-u")
     ap.add_argument("--box-axis", choices=("u", "v"), help="line through a box's two screw ears: v = ears above and below, u = left and right")
     ap.add_argument("--out", default=str(HERE / "out"), help="output directory (default: out/ next to this file)")
     ap.add_argument("--check", action="store_true", help="fit checks against the board, speaker and plug")
@@ -622,7 +648,7 @@ def main():
     ap.add_argument("--tests", action="store_true", help="also write the test prints: top right corner of bezel and cover")
     args = ap.parse_args()
 
-    p = apply_layout(dict(P, speaker=args.speaker), args.boxes, args.box_u, args.box_axis)
+    p = apply_layout(dict(P, speaker=args.speaker), args.boxes, args.box_u, args.box_axis, args.box_align)
     d = derived(p)
     parts = {"bezel": make_bezel(p, d), "back_cover": make_cover(p, d), "plate": make_plate(p, d)}
 
@@ -630,6 +656,8 @@ def main():
     depth = d["front_w"] - d["plate_back_w"]
     print(f"unit {out_u[1] - out_u[0]:.1f} x {out_v[1] - out_v[0]:.1f} mm, {depth:.1f} mm from the wall "
           f"(plate {p['plate_t']}, gap {p['plate_gap']}, case {d['front_w'] - d['back_w']:.1f})")
+    print(f"  lip over glass L/R {d['lip_u'][0]:.2f}/{d['lip_u'][1]:.2f} mm, "
+          f"B/T {d['lip_v'][0]:.2f}/{d['lip_v'][1]:.2f} mm (reveal {p['active_reveal']:.2f})")
     for n, s in parts.items():
         bb = s.val().BoundingBox()
         print(f"  {n:11s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm, {s.val().Volume() / 1000:.1f} cm3")
@@ -642,13 +670,31 @@ def main():
         outdir = Path(args.out)
         outdir.mkdir(parents=True, exist_ok=True)
         for n, s in parts.items():
-            name = {"back_cover": f"{n}_{args.speaker}" + ("" if args.boxes == "single" else f"_{args.boxes}"), "plate": "plate" if (args.boxes, p["box_axis"]) == ("single", "v") else f"plate_{args.boxes}_ears-{p['box_axis']}"}.get(n, n)
-            export(to_print_pose(n, s, d), outdir / name)
+            export(to_print_pose(n, s, d), outdir / part_export_name(n, args, p))
         if args.tests:
             export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), outdir / "test_bezel_corner")
             export(to_print_pose("back_cover", corner_cut(parts["back_cover"], d), d), outdir / "test_cover_corner")
         print(f"written to {outdir}")
     return 0 if ok else 1
+
+
+def part_export_name(n, args, p):
+    """STL/STEP basename for a part under the chosen layout."""
+    if n == "back_cover":
+        name = f"back_cover_{args.speaker}"
+        if args.boxes != "single":
+            name += f"_{args.boxes}"
+            if p.get("box_align") == "center":
+                name += "_centered"
+        return name
+    if n == "plate":
+        if (args.boxes, p["box_axis"]) == ("single", "v"):
+            return "plate"
+        name = f"plate_{args.boxes}_ears-{p['box_axis']}"
+        if args.boxes == "double" and p.get("box_align") == "center":
+            name += "_centered"
+        return name
+    return n
 
 
 if __name__ == "__main__":
