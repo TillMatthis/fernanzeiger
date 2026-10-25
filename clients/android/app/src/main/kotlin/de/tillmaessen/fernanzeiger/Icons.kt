@@ -66,6 +66,9 @@ object Icons {
         path("m6.34 17.66-1.41 1.41"),
         path("m19.07 4.93-1.41 1.41"),
     )
+    val moon = icon(
+        path("M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"),
+    )
     val play = icon(
         path("M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"),
     )
@@ -131,6 +134,7 @@ object Icons {
         "utensils" to utensils,
         "bed" to bed,
         "sun" to sun,
+        "moon" to moon,
         "play" to play,
         "zap" to zap,
         "cloud" to cloud,
@@ -150,7 +154,7 @@ object Icons {
     fun forKind(kind: String, icon: String?): Icon? {
         get(icon)?.let { return it }
         return when (kind) {
-            "light", "switch" -> lightbulb
+            "light", "switch", "room" -> lightbulb
             "cover", "cover_group" -> blinds
             "weather" -> cloud
             "calendar" -> calendar

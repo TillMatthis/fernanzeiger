@@ -89,7 +89,7 @@ TEST_CASE("icons: paths parse as Android parses them") {
 
 TEST_CASE("icons: every icon of icons.json reads and stays in the view box") {
   const icons::IconSet& set = icons::IconSet::builtin();
-  CHECK(set.names().size() == 21);
+  CHECK(set.names().size() == 22);
   CHECK(set.view_box() == 24.0f);
   CHECK(set.stroke() == 2.0f);
   for (const std::string& name : set.names()) {

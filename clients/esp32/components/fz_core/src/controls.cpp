@@ -27,7 +27,7 @@ void TileBoard::apply_template(const model::FrameTemplate& tmpl) {
   std::set<std::string> wanted;
   for (const model::PageSpec& page : tmpl.pages) {
     for (const model::WidgetSpec& widget : page.widgets) {
-      if (widget.kind != "light" && widget.kind != "switch") continue;
+      if (widget.kind != "light" && widget.kind != "switch" && widget.kind != "room") continue;
       const std::string* id = widget.entity.single();
       if (id == nullptr) continue;
       wanted.insert(*id);
@@ -96,7 +96,7 @@ void TileBoard::drop_pending() {
 }
 
 std::optional<ControlFace> TileBoard::face(const model::WidgetSpec& widget) const {
-  if (widget.kind != "light" && widget.kind != "switch") return std::nullopt;
+  if (widget.kind != "light" && widget.kind != "switch" && widget.kind != "room") return std::nullopt;
   const std::string* id = widget.entity.single();
   if (id == nullptr) return std::nullopt;
   auto it = slots_.find(*id);
@@ -104,7 +104,8 @@ std::optional<ControlFace> TileBoard::face(const model::WidgetSpec& widget) cons
   const Slot& slot = it->second;
   ControlFace out;
   out.entity_id = *id;
-  out.dimmer = widget.kind == "light" && (widget.wants_dimmer() || slot.marked_dimmer || slot.saw_brightness);
+  bool dimmable = widget.kind == "light" || widget.kind == "room";
+  out.dimmer = dimmable && (widget.wants_dimmer() || slot.marked_dimmer || slot.saw_brightness);
   out.on = slot.shown_on();
   out.brightness = slot.shown_brightness();
   out.unavailable = slot.unavailable && !slot.pending && !slot.drag;
@@ -123,7 +124,7 @@ std::map<std::string, ControlFace> TileBoard::faces(const model::FrameTemplate* 
 }
 
 const char* TileBoard::domain_of(const std::string& kind) {
-  if (kind == "light") return "light";
+  if (kind == "light" || kind == "room") return "light";
   if (kind == "switch") return "switch";
   return nullptr;
 }
@@ -140,7 +141,8 @@ std::optional<proto::Command> TileBoard::toggle(const model::WidgetSpec& widget)
   bool next_on = !slot.shown_on();
   dragging_.erase(*id);
   slot.drag.reset();
-  bool dimmer = widget.kind == "light" && (widget.wants_dimmer() || slot.marked_dimmer || slot.saw_brightness);
+  bool dimmable = widget.kind == "light" || widget.kind == "room";
+  bool dimmer = dimmable && (widget.wants_dimmer() || slot.marked_dimmer || slot.saw_brightness);
   std::optional<int> brightness;
   if (dimmer && next_on) brightness = clamp_int(slot.confirmed_brightness.value_or(kFullBrightness), 1, kFullBrightness);
   return remember(slot, *id, domain, next_on, brightness, brightness.has_value());

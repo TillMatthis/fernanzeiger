@@ -319,8 +319,8 @@ TEST_CASE("nav: idle returns home and closes the overlay") {
   PanelNav nav;
   nav.apply_template(family());
   nav.touch(0);
-  nav.open_page("licht");
-  nav.open_overlay("licht/e1");
+  nav.open_page("raeume");
+  nav.open_overlay("raeume/r_kueche");
   CHECK_FALSE(nav.idle_due(59999));
   CHECK(nav.idle_due(60000));
   CHECK(nav.go_idle());
@@ -340,14 +340,14 @@ TEST_CASE("nav: pages, overview, overlays and details") {
   CHECK(nav.page_id() == "home");
   nav.open_overview();
   CHECK(nav.overview());
-  nav.open_page("licht");
+  nav.open_page("raeume");
   CHECK_FALSE(nav.overview());
   nav.open_heat("climate.a");
   CHECK(nav.overlay_key() == "heat/climate.a");
-  nav.open_details("licht/e1");
-  CHECK(nav.details_key() == "licht/e1");
+  nav.open_details("raeume/r_kueche");
+  CHECK(nav.details_key() == "raeume/r_kueche");
   CHECK_FALSE(nav.overlay_key().has_value());
-  nav.open_overlay("licht/nope");
+  nav.open_overlay("raeume/nope");
   CHECK_FALSE(nav.overlay_key().has_value());
   // a template without the open page sends the tile home
   model::FrameTemplate small;

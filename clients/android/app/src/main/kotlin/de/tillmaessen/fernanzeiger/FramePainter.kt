@@ -96,6 +96,7 @@ internal class FramePainter(view: View) {
             val box = PanelGrid.rect(widget.col, widget.row, widget.w, widget.h)
             when (widget.kind) {
                 "light", "switch" -> drawControl(canvas, widget, box, faces[key], alpha)
+                "room" -> drawRoom(canvas, widget, box, faces[key], roomCoverFace(widget, feed), alpha)
                 "clock" -> drawClock(canvas, widget, box, nowMs, alpha)
                 "title" -> drawTitle(canvas, widget, box, alpha)
                 "weather" -> feeds.weather(canvas, widget, box, feed, nowMs, alpha)
@@ -210,7 +211,11 @@ internal class FramePainter(view: View) {
         canvas.drawCircle(close.left + close.width / 2f, close.top + close.height / 2f, 32f, fill)
         drawIcon(canvas, Icons.x, close.left + 16f, close.top + 16f, 32f, PanelTheme.text, 1f)
         style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
-        val kindWord = if (widget.kind == "switch") FrameLabels.SWITCH else FrameLabels.LIGHT
+        val kindWord = when (widget.kind) {
+            "switch" -> FrameLabels.SWITCH
+            "room" -> FrameLabels.ROOM
+            else -> FrameLabels.LIGHT
+        }
         canvas.drawText(
             FrameLabels.upper("${page.title} · $kindWord"),
             panel.left + PanelGrid.OVERLAY_PAD,
@@ -224,7 +229,82 @@ internal class FramePainter(view: View) {
             panel.top + 96f,
             text,
         )
+        if (widget.kind == "room") {
+            drawRoomSheet(canvas, widget, face)
+        } else {
+            drawDimmerSheet(canvas, widget, face)
+        }
+        canvas.restore()
+    }
+
+    private fun drawDimmerSheet(canvas: Canvas, widget: WidgetSpec, face: ControlFace?) {
         val slider = PanelHit.overlaySlider()
+        drawBrightnessSlider(canvas, slider, face)
+        val column = slider.right + 40f
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+        canvas.drawText(FrameLabels.upper(FrameLabels.BRIGHTNESS), column, slider.top + 18f, text)
+        drawBrightnessNumber(canvas, column, slider.top + 140f, face)
+        val presets = PanelHit.overlayPresets(widget)
+        val boxes = PanelHit.overlayPresetBoxes(presets.size)
+        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+        canvas.drawText(FrameLabels.upper(FrameLabels.PRESETS), column, boxes.first().top - 16f, text)
+        presets.forEachIndexed { index, value ->
+            drawPill(canvas, boxes[index], presetLabel(value), presetActive(face, value), onAmber = false, overlay = true)
+        }
+    }
+
+    private fun drawRoomSheet(canvas: Canvas, widget: WidgetSpec, face: ControlFace?) {
+        val hasColor = widget.optionBool("color")
+        val covers = PanelHit.roomCoverIds(widget).filter { !it.startsWith("TODO") }
+        val hasCover = covers.isNotEmpty()
+        val dimmer = face?.dimmer == true || widget.wantsDimmer()
+        val slider = PanelHit.overlaySlider()
+        val column = slider.right + 40f
+        if (dimmer) {
+            drawBrightnessSlider(canvas, slider, face)
+            style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+            canvas.drawText(FrameLabels.upper(FrameLabels.BRIGHTNESS), column, slider.top + 18f, text)
+            drawBrightnessNumber(canvas, column, slider.top + 140f, face)
+            val presets = PanelHit.overlayPresets(widget)
+            val boxes = PanelHit.roomBrightnessPresetBoxes(presets.size, hasColor, hasCover)
+            if (boxes.isNotEmpty()) {
+                style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+                canvas.drawText(FrameLabels.upper(FrameLabels.PRESETS), column, boxes.first().top - 16f, text)
+                presets.forEachIndexed { index, value ->
+                    drawPill(canvas, boxes[index], presetLabel(value), presetActive(face, value), onAmber = false, overlay = true)
+                }
+            }
+        } else {
+            style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+            canvas.drawText(FrameLabels.upper(FrameLabels.STATE), column, slider.top + 18f, text)
+            val state = when {
+                face?.unavailable == true -> FrameLabels.UNAVAILABLE
+                face?.on == true -> FrameLabels.ON
+                else -> FrameLabels.OFF
+            }
+            style(PanelTheme.valueXl, semi, Paint.Align.LEFT, PanelTheme.trackValue, PanelTheme.text, 1f)
+            canvas.drawText(state, column, slider.top + 140f, text)
+        }
+        if (hasColor) {
+            val boxes = PanelHit.roomColorBoxes(hasCover)
+            style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+            canvas.drawText(FrameLabels.upper(FrameLabels.COLOR), column, boxes.first().top - 16f, text)
+            PanelHit.roomColors.forEachIndexed { index, (label, _) ->
+                drawPill(canvas, boxes[index], label, active = false, onAmber = false, overlay = true)
+            }
+        }
+        if (hasCover) {
+            val boxes = PanelHit.roomCoverBoxes()
+            style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
+            canvas.drawText(FrameLabels.upper(FrameLabels.BLINDS), column, boxes.first().top - 16f, text)
+            val labels = listOf(FrameLabels.COVER_UP, FrameLabels.COVER_STOP, FrameLabels.COVER_DOWN)
+            labels.forEachIndexed { index, label ->
+                drawPill(canvas, boxes[index], label, active = false, onAmber = false, overlay = true)
+            }
+        }
+    }
+
+    private fun drawBrightnessSlider(canvas: Canvas, slider: Box, face: ControlFace?) {
         val fraction = ((face?.brightness ?: 0) / TileBoard.FULL.toFloat()).coerceIn(0f, 1f)
         round(canvas, slider, PanelGrid.RADIUS, PanelTheme.surface2, 1f)
         canvas.save()
@@ -244,27 +324,18 @@ internal class FramePainter(view: View) {
             PanelTheme.ink,
             1f,
         )
-        val column = slider.right + 40f
-        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
-        canvas.drawText(FrameLabels.upper(FrameLabels.BRIGHTNESS), column, slider.top + 18f, text)
+    }
+
+    private fun drawBrightnessNumber(canvas: Canvas, column: Float, baseline: Float, face: ControlFace?) {
         val percent = TileBoard.percent(face?.brightness ?: 0)
         style(PanelTheme.valueXl, semi, Paint.Align.LEFT, PanelTheme.trackValue, PanelTheme.text, 1f)
         val number = if (face?.unavailable == true) FrameLabels.UNAVAILABLE else percent.toString()
-        canvas.drawText(number, column, slider.top + 140f, text)
+        canvas.drawText(number, column, baseline, text)
         if (face?.unavailable != true) {
             val numberWidth = text.measureText(number)
             style(PanelTheme.unitXl, semi, Paint.Align.LEFT, 0f, PanelTheme.muted, 1f)
-            canvas.drawText("%", column + numberWidth + 8f, slider.top + 140f, text)
+            canvas.drawText("%", column + numberWidth + 8f, baseline, text)
         }
-        val presets = PanelHit.overlayPresets(widget)
-        val boxes = PanelHit.overlayPresetBoxes(presets.size)
-        style(PanelTheme.label, bold, Paint.Align.LEFT, PanelTheme.trackLabel, PanelTheme.muted, 1f)
-        canvas.drawText(FrameLabels.upper(FrameLabels.PRESETS), column, boxes.first().top - 16f, text)
-        presets.forEachIndexed { index, value ->
-            val active = presetActive(face, value)
-            drawPill(canvas, boxes[index], presetLabel(value), active, onAmber = false, overlay = true)
-        }
-        canvas.restore()
     }
 
     fun drawDetails(
@@ -338,7 +409,25 @@ internal class FramePainter(view: View) {
         canvas.restore()
     }
 
-    private fun drawControl(canvas: Canvas, widget: WidgetSpec, box: Box, face: ControlFace?, alpha: Float) {
+    private fun drawRoom(
+        canvas: Canvas,
+        widget: WidgetSpec,
+        box: Box,
+        face: ControlFace?,
+        cover: CoverFace?,
+        alpha: Float,
+    ) {
+        drawControl(canvas, widget, box, face, alpha, coverLine = if (widget.w >= 2) FrameLabels.coverLine(cover?.motion) else null)
+    }
+
+    private fun drawControl(
+        canvas: Canvas,
+        widget: WidgetSpec,
+        box: Box,
+        face: ControlFace?,
+        alpha: Float,
+        coverLine: String? = null,
+    ) {
         val unavailable = face?.unavailable == true
         val on = face?.on == true && !unavailable
         val dimmer = face?.dimmer == true
@@ -376,6 +465,7 @@ internal class FramePainter(view: View) {
         val valueSize = if (large) PanelTheme.valueL else PanelTheme.value
         val valueBaseline = when {
             large -> box.top + 150f
+            medium && coverLine != null -> box.bottom - pad - 28f
             medium && dimmer -> box.bottom - pad - 28f - (if (on) 16f else 0f)
             else -> box.bottom - pad
         }
@@ -390,7 +480,10 @@ internal class FramePainter(view: View) {
             style(valueSize, semi, Paint.Align.LEFT, PanelTheme.trackValue, ink.fg, fade)
             canvas.drawText(word, box.left + pad, valueBaseline, text)
         }
-        if (medium && dimmer) {
+        if (coverLine != null && (medium || large)) {
+            style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, ink.sub, fade)
+            canvas.drawText(fit(coverLine, box.width - pad * 2), box.left + pad, box.bottom - pad, text)
+        } else if (medium && dimmer) {
             style(PanelTheme.body, regular, Paint.Align.LEFT, 0f, ink.sub, fade)
             canvas.drawText(fit(FrameLabels.DIMMER_HINT, box.width - pad * 2), box.left + pad, box.bottom - pad - (if (on) 16f else 0f), text)
             if (on) {
@@ -585,6 +678,14 @@ internal class FramePainter(view: View) {
         if (widget.placeholder) {
             drawChip(canvas, FrameLabels.TODO, box.right - pad, box.top + 52f, alignRight = true, alpha = alpha)
         }
+    }
+
+    private fun roomCoverFace(widget: WidgetSpec, feed: PanelFeed): CoverFace? {
+        val ids = PanelHit.roomCoverIds(widget)
+        if (ids.isEmpty()) {
+            return null
+        }
+        return CoverBoard.aggregate(ids.map { feed.covers[it] })
     }
 
     private fun coverFace(widget: WidgetSpec, feed: PanelFeed): CoverFace? {

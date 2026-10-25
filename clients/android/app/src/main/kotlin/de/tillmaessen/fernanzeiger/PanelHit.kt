@@ -27,6 +27,7 @@ sealed class TileAction {
     data object Adjust : TileAction()
     data object OpenHeat : TileAction()
     data class Preset(val percent: Int) : TileAction()
+    data class Color(val rgb: List<Int>) : TileAction()
     data class Scene(val entityId: String) : TileAction()
     data class Cover(val op: CoverOp, val entityIds: List<String>) : TileAction()
 }
@@ -113,8 +114,19 @@ object PanelHit {
     }
 
     fun opensDetails(kind: String): Boolean {
-        return kind == "light" || kind == "switch" || kind == "climate" || kind == "sensor" || kind == "binary_sensor"
+        return kind == "light" || kind == "switch" || kind == "room" ||
+            kind == "climate" || kind == "sensor" || kind == "binary_sensor"
     }
+
+    /** Colour presets on a room sheet when `options.color` is set. */
+    val roomColors: List<Pair<String, List<Int>>> = listOf(
+        "Warm" to listOf(255, 180, 80),
+        "Neutral" to listOf(255, 220, 180),
+        "Kühl" to listOf(180, 210, 255),
+        "Soft" to listOf(255, 120, 160),
+    )
+
+    fun roomCoverIds(widget: WidgetSpec): List<String> = widget.coverIds()
 
     /** Habitat tile. The template kind is still open; both names are accepted. */
     fun opensAssistant(kind: String): Boolean = kind == "assistant" || kind == "habitat"
@@ -202,8 +214,13 @@ object PanelHit {
         if (!box.contains(x, y) || unavailable) {
             return TileAction.None
         }
-        if (widget.kind != "light" && widget.kind != "switch") {
+        if (widget.kind != "light" && widget.kind != "switch" && widget.kind != "room") {
             return TileAction.None
+        }
+        // A room always opens its sheet from the lower band (brightness, colour, covers).
+        if (widget.kind == "room") {
+            val adjustTop = if (widget.w >= 2) box.bottom - 112f else box.bottom - 72f
+            return if (y >= adjustTop) TileAction.Adjust else TileAction.Toggle
         }
         if (!dimmer) {
             return TileAction.Toggle
@@ -273,6 +290,40 @@ object PanelHit {
         val right = overlayPanel.right - PanelGrid.OVERLAY_PAD
         val bottom = overlayPanel.bottom - PanelGrid.OVERLAY_PAD
         val top = bottom - 64f
+        val gap = 8f
+        val width = (right - left - gap * (count - 1)) / count
+        return List(count) { index ->
+            val start = left + index * (width + gap)
+            Box(start, top, start + width, bottom)
+        }
+    }
+
+    /** Brightness presets sit above colour and cover rows on a room sheet. */
+    fun roomBrightnessPresetBoxes(count: Int, hasColor: Boolean, hasCover: Boolean): List<Box> {
+        if (count <= 0) {
+            return emptyList()
+        }
+        val rows = (if (hasColor) 1 else 0) + (if (hasCover) 1 else 0)
+        val bottom = overlayPanel.bottom - PanelGrid.OVERLAY_PAD - rows * 76f
+        return rowBoxes(count, bottom - 64f, bottom)
+    }
+
+    fun roomColorBoxes(hasCover: Boolean): List<Box> {
+        val bottom = overlayPanel.bottom - PanelGrid.OVERLAY_PAD - if (hasCover) 76f else 0f
+        return rowBoxes(roomColors.size, bottom - 64f, bottom)
+    }
+
+    fun roomCoverBoxes(): List<Box> {
+        val bottom = overlayPanel.bottom - PanelGrid.OVERLAY_PAD
+        return rowBoxes(3, bottom - 64f, bottom)
+    }
+
+    private fun rowBoxes(count: Int, top: Float, bottom: Float): List<Box> {
+        if (count <= 0) {
+            return emptyList()
+        }
+        val left = overlayPanel.left + PanelGrid.OVERLAY_PAD + 160f + 40f
+        val right = overlayPanel.right - PanelGrid.OVERLAY_PAD
         val gap = 8f
         val width = (right - left - gap * (count - 1)) / count
         return List(count) { index ->

@@ -44,6 +44,7 @@ class FrameView(context: Context) : View(context) {
 
     var onToggle: ((WidgetSpec) -> Unit)? = null
     var onPreset: ((WidgetSpec, Int) -> Unit)? = null
+    var onColor: ((String, List<Int>) -> Unit)? = null
     var onScene: ((String) -> Unit)? = null
     var onCover: ((CoverOp, List<String>) -> Unit)? = null
     var onOpenOverlay: ((String) -> Unit)? = null
@@ -232,6 +233,10 @@ class FrameView(context: Context) : View(context) {
                 onOpenAssistant?.invoke()
                 return true
             }
+            if (widget != null && widget.kind == "room") {
+                onOpenOverlay?.invoke(key)
+                return true
+            }
             if (widget != null && PanelHit.opensDetails(widget.kind)) {
                 onOpenDetails?.invoke(key)
                 return true
@@ -400,6 +405,10 @@ class FrameView(context: Context) : View(context) {
             tapKey = "overlay-dismiss"
             return
         }
+        if (widget.kind == "room") {
+            onRoomOverlayDown(widget, x, y)
+            return
+        }
         val slider = PanelHit.overlaySlider()
         if (slider.contains(x, y)) {
             val entity = widget.entity.single() ?: return
@@ -414,6 +423,48 @@ class FrameView(context: Context) : View(context) {
         if (hit >= 0) {
             tapKey = "overlay-preset"
             tapAction = TileAction.Preset(presets[hit])
+        }
+    }
+
+    private fun onRoomOverlayDown(widget: WidgetSpec, x: Float, y: Float) {
+        val hasColor = widget.optionBool("color")
+        val covers = PanelHit.roomCoverIds(widget).filter { !it.startsWith("TODO") }
+        val hasCover = covers.isNotEmpty()
+        val dimmer = picture.faces[overlayDrawn]?.dimmer == true || widget.wantsDimmer()
+        if (dimmer) {
+            val slider = PanelHit.overlaySlider()
+            if (slider.contains(x, y)) {
+                val entity = widget.entity.single() ?: return
+                sliderEntity = entity
+                cancelLongPress()
+                onDragStart?.invoke(entity)
+                onBrightness?.invoke(entity, PanelHit.brightnessAt(slider, y), false)
+                return
+            }
+            val presets = PanelHit.overlayPresets(widget)
+            val hit = PanelHit.roomBrightnessPresetBoxes(presets.size, hasColor, hasCover)
+                .indexOfFirst { it.contains(x, y) }
+            if (hit >= 0) {
+                tapKey = "overlay-preset"
+                tapAction = TileAction.Preset(presets[hit])
+                return
+            }
+        }
+        if (hasColor) {
+            val hit = PanelHit.roomColorBoxes(hasCover).indexOfFirst { it.contains(x, y) }
+            if (hit >= 0) {
+                tapKey = "overlay-color"
+                tapAction = TileAction.Color(PanelHit.roomColors[hit].second)
+                return
+            }
+        }
+        if (hasCover) {
+            val ops = listOf(CoverOp.Open, CoverOp.Stop, CoverOp.Close)
+            val hit = PanelHit.roomCoverBoxes().indexOfFirst { it.contains(x, y) }
+            if (hit >= 0) {
+                tapKey = "overlay-cover"
+                tapAction = TileAction.Cover(ops[hit], covers)
+            }
         }
     }
 
@@ -515,6 +566,18 @@ class FrameView(context: Context) : View(context) {
                 onPreset?.invoke(widget, preset.percent)
                 return
             }
+            "overlay-color" -> {
+                val color = tapAction as? TileAction.Color ?: return
+                val widget = overlayDrawn?.let { template.widget(it)?.second } ?: return
+                val id = widget.entity.single() ?: return
+                onColor?.invoke(id, color.rgb)
+                return
+            }
+            "overlay-cover" -> {
+                val cover = tapAction as? TileAction.Cover ?: return
+                onCover?.invoke(cover.op, cover.entityIds)
+                return
+            }
             "heat-preset" -> {
                 val preset = tapAction as? TileAction.Preset ?: return
                 val id = overlayDrawn?.removePrefix("heat/") ?: return
@@ -562,6 +625,7 @@ class FrameView(context: Context) : View(context) {
             TileAction.Adjust -> onOpenOverlay?.invoke(key)
             TileAction.OpenHeat -> widget.entity.single()?.let { onOpenHeat?.invoke(it) }
             is TileAction.Preset -> onPreset?.invoke(widget, action.percent)
+            is TileAction.Color -> widget.entity.single()?.let { onColor?.invoke(it, action.rgb) }
             is TileAction.Scene -> onScene?.invoke(action.entityId)
             is TileAction.Cover -> onCover?.invoke(action.op, action.entityIds)
             TileAction.None -> Unit

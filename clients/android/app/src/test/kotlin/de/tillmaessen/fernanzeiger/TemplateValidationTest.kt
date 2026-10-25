@@ -24,7 +24,10 @@ class TemplateValidationTest {
         assertTrue(habitat.optionBool("wander", true))
         assertEquals("auto", habitat.optionText("clock"))
         val homePage = family.page("home")!!
-        assertTrue(homePage.widgets.any { it.kind == "light" })
+        assertTrue(homePage.widgets.any { it.kind == "room" })
+        assertEquals(6, homePage.widgets.count { it.kind == "room" })
+        assertTrue(homePage.widgets.any { it.kind == "scene" })
+        assertTrue(homePage.widgets.none { it.kind == "scene_bar" })
         val weather = homePage.widgets.first { it.id == "wetter" }
         assertEquals(4, weather.col)
         assertEquals(0, weather.row)
@@ -37,7 +40,7 @@ class TemplateValidationTest {
         assertTrue(family.pages.flatMap { it.widgets }.none { it.kind == "climate" })
         assertEquals("Guten Morgen", homePage.widgets.first { it.id == "sz_morgen" }.optionText("label"))
         assertEquals("martina", family.calendars.first { it.id == "martina" }.color)
-        assertTrue(family.page("licht")!!.widgets.any { it.kind == "not-used" || it.kind == "switch" })
+        assertTrue(family.page("raeume")!!.widgets.any { it.kind == "room" })
 
         val home = TemplateJson.parse(template("home.json"))
         assertEquals("fernanzeiger-flur-eg", home.frameId)

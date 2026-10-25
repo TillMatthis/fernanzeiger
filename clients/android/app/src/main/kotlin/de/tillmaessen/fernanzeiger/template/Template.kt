@@ -74,14 +74,35 @@ data class WidgetSpec(
         }
     }
 
+    fun optionStrings(key: String): List<String>? {
+        when (val node = options[key]) {
+            is JsonTree.Str -> return listOf(node.value)
+            is JsonTree.Arr -> {
+                return node.items.map { item ->
+                    (item as? JsonTree.Str)?.value ?: return null
+                }
+            }
+            else -> return null
+        }
+    }
+
+    /** Cover entity ids on a `room` tile (`options.cover`). */
+    fun coverIds(): List<String> = optionStrings("cover").orEmpty()
+
     val label: String
         get() = optionText("label") ?: optionText("text") ?: kind
 
     val placeholder: Boolean
-        get() = optionBool("placeholder") || entity.all().any { it.startsWith("TODO") }
+        get() = optionBool("placeholder") ||
+            entity.all().any { it.startsWith("TODO") } ||
+            coverIds().any { it.startsWith("TODO") }
 
-    /** A light the template marks as dimmable before Home Assistant reports brightness. */
-    fun wantsDimmer(): Boolean = kind == "light" && (optionBool("dimmer") || options.containsKey("presets"))
+    /** A light or room the template marks as dimmable before Home Assistant reports brightness. */
+    fun wantsDimmer(): Boolean =
+        (kind == "light" || kind == "room") && (optionBool("dimmer") || options.containsKey("presets"))
+
+    /** Kinds whose primary entity is a light or switch the tile board tracks. */
+    fun isLightControl(): Boolean = kind == "light" || kind == "switch" || kind == "room"
 }
 
 data class PageSpec(

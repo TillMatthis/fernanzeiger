@@ -13,7 +13,8 @@ bool starts_with_todo(const std::string& id) { return id.rfind("TODO", 0) == 0; 
 }  // namespace
 
 bool opens_details(const std::string& kind) {
-  return kind == "light" || kind == "switch" || kind == "climate" || kind == "sensor" || kind == "binary_sensor";
+  return kind == "light" || kind == "switch" || kind == "room" || kind == "climate" || kind == "sensor" ||
+         kind == "binary_sensor";
 }
 bool opens_assistant(const std::string& kind) { return kind == "assistant" || kind == "habitat"; }
 
@@ -197,7 +198,11 @@ TileAction tile_action(const model::WidgetSpec& widget, const model::Rect& box, 
                        float x, float y) {
   TileAction none;
   if (!contains(box, x, y) || unavailable) return none;
-  if (widget.kind != "light" && widget.kind != "switch") return none;
+  if (widget.kind != "light" && widget.kind != "switch" && widget.kind != "room") return none;
+  if (widget.kind == "room") {
+    float adjust_top = widget.w >= 2 ? box.bottom - 112.0f : box.bottom - 72.0f;
+    return {y >= adjust_top ? TileAction::Kind::Adjust : TileAction::Kind::Toggle, 0};
+  }
   if (!dimmer) return {TileAction::Kind::Toggle, 0};
   if (widget.w >= 2 && widget.h >= 2) {
     std::vector<int> presets = large_presets(widget);

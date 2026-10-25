@@ -79,6 +79,11 @@ class FrameActivity : Activity() {
             send(board.commitBrightness(id, TileBoard.fromPercent(percent)))
             show()
         }
+        view.onColor = color@{ id, rgb ->
+            noteTouch()
+            send(board.commitColor(id, rgb))
+            show()
+        }
         view.onScene = { id ->
             noteTouch()
             send(scenes.activate(id, android.os.SystemClock.uptimeMillis()))

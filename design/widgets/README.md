@@ -7,6 +7,7 @@ Screen positions (rail, overview, sheets) come from the profile. Inside a tile, 
 | Kind | File |
 | --- | --- |
 | `light`, `switch` | [light.md](light.md) |
+| `room` | [room.md](room.md) |
 | `scene`, `scene_bar` | [scene.md](scene.md) |
 | `cover`, `cover_group` | [cover.md](cover.md) |
 | `climate` and the heating sheet | [climate.md](climate.md) |

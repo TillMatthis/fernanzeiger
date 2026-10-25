@@ -38,7 +38,7 @@ class TileBoard {
         val wanted = linkedSetOf<String>()
         for (page in template.pages) {
             for (widget in page.widgets) {
-                if (widget.kind != "light" && widget.kind != "switch") {
+                if (!widget.isLightControl()) {
                     continue
                 }
                 val id = widget.entity.single() ?: continue
@@ -108,12 +108,13 @@ class TileBoard {
     }
 
     fun face(widget: WidgetSpec): ControlFace? {
-        if (widget.kind != "light" && widget.kind != "switch") {
+        if (!widget.isLightControl()) {
             return null
         }
         val id = widget.entity.single() ?: return null
         val slot = slots[id] ?: return null
-        val dimmer = widget.kind == "light" && (widget.wantsDimmer() || slot.markedDimmer || slot.sawBrightness)
+        val dimmable = widget.kind == "light" || widget.kind == "room"
+        val dimmer = dimmable && (widget.wantsDimmer() || slot.markedDimmer || slot.sawBrightness)
         return ControlFace(
             entityId = id,
             on = slot.shownOn(),
@@ -147,13 +148,37 @@ class TileBoard {
         val nextOn = !slot.shownOn()
         dragging.remove(id)
         slot.drag = null
-        val dimmer = widget.kind == "light" && (widget.wantsDimmer() || slot.markedDimmer || slot.sawBrightness)
+        val dimmable = widget.kind == "light" || widget.kind == "room"
+        val dimmer = dimmable && (widget.wantsDimmer() || slot.markedDimmer || slot.sawBrightness)
         val brightness = if (dimmer && nextOn) {
             (slot.confirmedBrightness ?: FULL).coerceIn(1, FULL)
         } else {
             null
         }
         return remember(slot, id, domain, nextOn, brightness, includeBrightness = brightness != null)
+    }
+
+    /** Turns the light on with an RGB colour. Used by room sheet colour presets. */
+    fun commitColor(entityId: String, rgb: List<Int>): Message.Command? {
+        if (rgb.size != 3) {
+            return null
+        }
+        val slot = slots[entityId] ?: return null
+        val requestId = "tile-${++nextId}"
+        slot.entityId = entityId
+        slot.pending = Pending(requestId, on = true, brightness = slot.shownBrightness().coerceIn(1, FULL))
+        slot.confirmedOn = true
+        return Message.Command(
+            requestId = requestId,
+            name = CALL_SERVICE,
+            entityId = entityId,
+            service = "light.turn_on",
+            data = mapOf(
+                "rgb_color" to JsonValue.Arr(
+                    rgb.map { JsonValue.Num(it.coerceIn(0, 255).toLong()) },
+                ),
+            ),
+        )
     }
 
     fun beginDrag(entityId: String) {
@@ -223,7 +248,7 @@ class TileBoard {
 
     private fun domainOf(kind: String): String? {
         return when (kind) {
-            "light" -> "light"
+            "light", "room" -> "light"
             "switch" -> "switch"
             else -> null
         }

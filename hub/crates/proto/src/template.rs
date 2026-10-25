@@ -607,7 +607,16 @@ mod tests {
                 .and_then(serde_json::Value::as_str),
             Some("auto")
         );
-        assert!(home.widgets.iter().any(|widget| widget.kind == "light"));
+        assert!(home.widgets.iter().any(|widget| widget.kind == "room"));
+        assert_eq!(
+            home.widgets
+                .iter()
+                .filter(|widget| widget.kind == "room")
+                .count(),
+            6
+        );
+        assert!(home.widgets.iter().any(|widget| widget.kind == "scene"));
+        assert!(home.widgets.iter().all(|widget| widget.kind != "scene_bar"));
         let weather = home
             .widgets
             .iter()
@@ -622,6 +631,7 @@ mod tests {
             .iter()
             .flat_map(|page| page.widgets.iter())
             .all(|widget| widget.kind != "climate"));
+        assert!(family.page("raeume").is_some());
         assert_eq!(
             family
                 .calendars

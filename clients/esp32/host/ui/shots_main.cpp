@@ -158,7 +158,7 @@ void android_panel(const std::string& repo, const std::string& dir) {
   auto rail = fz::client::panel::rail(*s.app().nav().frame_template(), s.app().view().profile());
   auto rail_tap = [&](std::size_t i) { s.tap((rail[i].box.left + rail[i].box.right) / 2, (rail[i].box.top + rail[i].box.bottom) / 2); };
   rail_tap(1);
-  save(s, dir, "10in-02-licht");
+  save(s, dir, "10in-02-raeume");
   rail_tap(2);
   save(s, dir, "10in-03-kalender");
   s.tap(rail.back().box.left + 20, rail.back().box.top + 20);
