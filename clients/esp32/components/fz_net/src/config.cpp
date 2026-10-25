@@ -1,5 +1,6 @@
 #include "fz/net/config.h"
 
+#include <cstdint>
 #include <cstring>
 
 #include "esp_log.h"

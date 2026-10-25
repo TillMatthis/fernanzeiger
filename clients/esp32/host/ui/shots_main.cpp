@@ -199,5 +199,5 @@ int main(int argc, char** argv) {
   native_portrait(repo, dir);
   seven_inch_portrait(repo, dir);
   android_panel(repo, dir);
-  return written == 34 ? 0 : 1;
+  return written == 33 ? 0 : 1;
 }

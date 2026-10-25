@@ -40,3 +40,5 @@ class HubLink {
   Impl* impl_;
   std::string url_;
 };
+
+}  // namespace fz::net

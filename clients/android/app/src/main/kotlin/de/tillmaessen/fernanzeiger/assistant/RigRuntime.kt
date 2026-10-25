@@ -343,10 +343,8 @@ class RigRuntime(
         if (frozen) {
             return false
         }
-        if (sequence.playing || blink.active) {
-            return true
-        }
-        if (night && zzSince >= 0L) {
+        // Night breath (and any z) keep the loop alive; once frozen for sleep, neither runs.
+        if (night || sequence.playing || blink.active) {
             return true
         }
         if (left.swap.active || right.swap.active || now < manualUntil) {
