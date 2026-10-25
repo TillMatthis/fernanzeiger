@@ -38,3 +38,8 @@ CONFIG_LV_USE_SNAPSHOT=y
 # A UI task that stops ticking (main/main.cpp subscribes it) restarts the chip and prints its last stage.
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
+
+# Wi-Fi through the on-board ESP32-C6 (esp_wifi_remote + esp-hosted). SoftAP is unused and costs ROM.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+# Slave target defaults to C6 for P4 in esp_wifi_remote; pin it so a menuconfig drift cannot flip it.
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
