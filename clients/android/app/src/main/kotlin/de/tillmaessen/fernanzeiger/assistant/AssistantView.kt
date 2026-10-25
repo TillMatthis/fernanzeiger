@@ -355,11 +355,16 @@ class AssistantView(context: Context, attrs: AttributeSet? = null) : View(contex
             runtime.playSequence(sequence, now)
             presentUntil = now + BG_FADE_MS
         }
+        // Sleep: play sleep_close (eyes to the corner), then hold still — no breath, no z.
+        val wasFrozen = runtime.frozen
+        val resting = asleep || napping
+        val busy = dozeUntil >= 0L || runtime.sequence.playing || !runtime.settled()
+        runtime.setFrozen(resting && !busy)
         val deadline = paceDeadline(now)
         val due = deadline <= now
         val presenting = now <= presentUntil
         val first = lastDraw == 0L
-        val animating = first || presenting || due || runtime.needsFrames(now)
+        val animating = first || presenting || due || runtime.needsFrames(now) || wasFrozen != runtime.frozen
         if (!animating) {
             if (clockDirty) {
                 invalidate()

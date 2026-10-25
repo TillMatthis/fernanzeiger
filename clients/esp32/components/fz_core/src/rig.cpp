@@ -448,9 +448,22 @@ void RigRuntime::start(std::int64_t now) {
   wander.arm(now, doc_.wander);
 }
 
+void RigRuntime::set_frozen(bool on) {
+  if (frozen_ == on) return;
+  frozen_ = on;
+  if (on) {
+    snap_all();
+    zz_since_ = -1;  // static sleep: the drifting z stop with the eyes
+  }
+}
+
 void RigRuntime::step(std::int64_t now) {
   if (!started_) {
     start(now);
+    return;
+  }
+  if (frozen_) {
+    last_now_ = now;
     return;
   }
   std::int64_t from = last_now_;
@@ -658,7 +671,7 @@ std::string RigRuntime::background() const {
 }
 
 float RigRuntime::breath_scale(std::int64_t now) const {
-  if (!night) return 1.0f;
+  if (!night || frozen_) return 1.0f;
   std::int64_t period = at_least(doc_.breath.period_ms, 1);
   float phase = static_cast<float>(floor_mod(now, period)) / static_cast<float>(period);
   float swing = static_cast<float>(0.5 - 0.5 * std::cos(3.14159265358979323846 * 2.0 * static_cast<double>(phase)));
@@ -666,7 +679,10 @@ float RigRuntime::breath_scale(std::int64_t now) const {
 }
 
 bool RigRuntime::needs_frames(std::int64_t now) const {
-  if (night || blink.active() || sequence_.playing) return true;
+  if (frozen_) return false;
+  // Night used to keep the breath and the z moving every frame; once frozen, neither runs.
+  if (sequence_.playing || blink.active()) return true;
+  if (night && zz_since_ >= 0) return true;
   if (left.swap.active() || right.swap.active() || now < manual_until_) return true;
   return !settled();
 }

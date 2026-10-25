@@ -28,7 +28,7 @@ data class PanelPicture(
     val template: FrameTemplate? = null,
     val pageId: String = "home",
     val overview: Boolean = false,
-    /** The panel sleeps: black, nothing else (the assistant, a separate view, lies in the middle). */
+    /** The panel sleeps: black; the assistant (separate view) keeps its home-page tile. */
     val nightFace: Boolean = false,
     val overlayKey: String? = null,
     val detailsKey: String? = null,

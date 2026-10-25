@@ -28,13 +28,13 @@ The assistant lives in its space, the tile on the home page. It is lively while 
 | --- | --- | --- |
 | Awake | Activity in the last `idle.doze_s` | The page, as usual. Backlight 100 %. |
 | Idle (dozing) | By day, nothing for `idle.doze_s` (120 s; 0 never) | The page; the assistant plays `doest` and the clock is big again. A touch rouses it (`wach_neutral`) and counts as a tap. |
-| Asleep by day | By day, nothing for `idle.sleep_s` (300 s; 0 never) | The page stays. The assistant plays `sleep_close` and sleeps: slits, breathing, `z`, the big clock. The backlight dims to `idle.sleep_brightness` (30 %). The first touch only wakes it (no tap); a message or a cue wakes it too. |
+| Asleep by day | By day, nothing for `idle.sleep_s` (300 s; 0 never) | The page stays. The assistant plays `sleep_close` (eyes to the corner, big clock), then after a short settle holds still: no breath, no `z`. The backlight dims to `idle.sleep_brightness` (30 %). The first touch only wakes it (no tap); a message or a cue wakes it too. |
 | Asleep | Quiet hours (`night.quiet`, 22:00 to 07:00) with `night_mode` `auto`, or `night_mode` `on` | The night face. Backlight `night.brightness` (10 %). |
 | Awake at night | The first touch of a sleeping panel | The home page, backlight `night.wake_brightness` (50 %), until `idle.timeout_s` without a touch; then asleep again. |
 
 `idle.timeout_s` (60 s) sends the panel to its home page before any of this, so the assistant is on screen when it dozes and sleeps.
 
-**Night face.** A black screen with the assistant's own tile where it is on the home page, nothing moves when the panel falls asleep. The tile is in the sleeping colours (`sleep`, night): the eyes shut as slits, breathing, the three `z`, and the large clock where the habitat puts it. No rail, no page, nothing open. Falling asleep plays `sleep_close`; waking plays `wake`. A template with no assistant tile on its home page gets the tile in the middle of the grid.
+**Night face.** A black screen with the assistant's own tile where it is on the home page. Falling asleep plays `sleep_close`: the eyes move to the corner and the clock grows large. After that the pose freezes (no breath, no `z`) so sleep costs almost no CPU. No rail, no page, nothing else open. Waking plays `wake`. A template with no assistant tile on its home page gets the tile in the middle of the grid.
 
 **The waking touch** only wakes: no tap on what is under the finger, and its drag and release do not reach the page either. It also sends the panel to its home page. Waiting messages then show: a badge that came in during the night plays again as a bubble (the `message` sequence) once `wake` is done. A takeover is answered by any touch and does not wake the panel.
 

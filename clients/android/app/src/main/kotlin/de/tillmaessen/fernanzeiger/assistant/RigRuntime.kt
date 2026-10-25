@@ -35,6 +35,9 @@ class RigRuntime(
     var blinkEnabled: Boolean = true
     var saccadeEnabled: Boolean = true
     var wanderEnabled: Boolean = true
+    /** After sleep_close: hold the pose, drop the z, skip breath. Cleared on wake. */
+    var frozen: Boolean = false
+        private set
     var activePreset: String? = null
         private set
     var lockPair: Boolean = false
@@ -78,9 +81,24 @@ class RigRuntime(
         wander.arm(now, doc.wander)
     }
 
+    fun setFrozen(on: Boolean) {
+        if (frozen == on) {
+            return
+        }
+        frozen = on
+        if (on) {
+            snapAll()
+            zzSince = -1L
+        }
+    }
+
     fun step(now: Long) {
         if (!started) {
             start(now)
+            return
+        }
+        if (frozen) {
+            lastNow = now
             return
         }
         val from = lastNow
@@ -312,7 +330,7 @@ class RigRuntime(
     }
 
     fun breathScale(now: Long): Float {
-        if (!night) {
+        if (!night || frozen) {
             return 1f
         }
         val period = doc.breath.periodMs.coerceAtLeast(1L)
@@ -322,7 +340,13 @@ class RigRuntime(
     }
 
     fun needsFrames(now: Long): Boolean {
-        if (night || blink.active || sequence.playing) {
+        if (frozen) {
+            return false
+        }
+        if (sequence.playing || blink.active) {
+            return true
+        }
+        if (night && zzSince >= 0L) {
             return true
         }
         if (left.swap.active || right.swap.active || now < manualUntil) {
@@ -375,7 +399,7 @@ class RigRuntime(
             clock.settled()
     }
 
-    private fun snapAll() {
+    fun snapAll() {
         left.snap()
         right.snap()
         pairX.snap()

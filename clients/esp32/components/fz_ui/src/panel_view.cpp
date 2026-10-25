@@ -130,8 +130,7 @@ std::optional<Rect> PanelView::assistant_box() const {
 }
 
 Rect PanelView::night_box() const {
-  // The assistant keeps its own space: the night face is its tile on the home page, where it is by day,
-  // with its clock where the habitat puts it. Nothing moves when the panel falls asleep.
+  // The assistant keeps its home-page tile: eyes to the corner, big clock. Nothing else of the page.
   if (const model::FrameTemplate* t = picture_.frame_template) {
     if (const model::PageSpec* home = t->page(t->idle.home_page)) {
       for (const model::WidgetSpec& w : home->widgets) {

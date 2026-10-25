@@ -274,6 +274,10 @@ void AssistantController::tick(std::int64_t now) {
     cue.preset = *calm;
     apply_cue(cue, now);
   }
+  // Sleep: play sleep_close (or land on schlaeft), then hold the pose. No breath, no z, no idle.
+  const bool resting = asleep_ || napping_;
+  const bool busy = doze_until_ >= 0 || rig_.sequence_playing() || !rig_.settled();
+  rig_.set_frozen(resting && !busy);
   rig_.step(now);
 }
 

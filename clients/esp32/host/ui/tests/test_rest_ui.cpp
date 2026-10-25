@@ -48,10 +48,10 @@ fz::proto::MessageShow message(const std::string& id, fz::proto::MessageSurface 
 
 std::string preset(host::Stage& s) { return s.app().assistant().rig().active_preset().value_or(""); }
 
-// Asleep as the eyes show it: the sleeping tile and the z (sleep_close ends so, whatever the preset is called).
+// Asleep as the eyes show it after sleep_close: sleeping tile colours, night look, pose held (no z).
 bool sleeping_look(host::Stage& s) {
   const auto& rig = s.app().assistant().rig();
-  return rig.tile_state == "sleep" && rig.zz_since() >= 0 && rig.night;
+  return rig.tile_state == "sleep" && rig.night && s.app().assistant().rest_static();
 }
 
 struct Both {
@@ -80,18 +80,18 @@ void rail_tap(host::Stage& s, std::size_t i) {
 
 }  // namespace
 
-TEST_CASE("rest: the night face is black with the assistant asleep in its own space, the same in both renderers") {
+TEST_CASE("rest: the night face is black with the assistant asleep in its own space, then static") {
   Both b;
   b.each([](host::Stage& s) { s.settle(500); });
   b.each([](host::Stage& s) { night_mode(s, fz::proto::NightMode::On); });
-  b.each([](host::Stage& s) { s.settle(5000); });  // sleep_close, then the z
+  b.each([](host::Stage& s) { s.settle(5000); });  // sleep_close, eyes to the corner, then freeze
   const auto& night = fz::theme::builtin().night;
   for (host::Stage* s : {&b.drawn, &b.native}) {
     REQUIRE(s->app().rest().night_face());
     CHECK(s->app().assistant().asleep());
     CHECK(sleeping_look(*s));
     pngio::Image image = s->shoot();
-    // the tile is where the assistant is on the home page by day: nothing moves when the panel sleeps
+    // the tile is where the assistant is on the home page by day; nothing else of the page
     const fz::model::PageSpec* home = s->app().nav().frame_template()->page("home");
     const fz::model::WidgetSpec* tile = nullptr;
     for (const auto& w : home->widgets) {
@@ -104,23 +104,18 @@ TEST_CASE("rest: the night face is black with the assistant asleep in its own sp
     CHECK(box.top == doctest::Approx(own.top));
     CHECK(box.width() == doctest::Approx(own.width()));
     CHECK(box.height() == doctest::Approx(own.height()));
-    CHECK(image.pixel(2, 2) == night.bg);                                        // the corners are black
-    CHECK(image.pixel(300, static_cast<int>(box.bottom) + 40) == night.bg);      // so is what lay under the tile
-    CHECK(image.pixel(300, 1010) == night.bg);                                   // and the bottom: no rail
-    CHECK(image.pixel(40, static_cast<int>(box.top) + 10) != night.bg);          // the tile
+    CHECK(image.pixel(2, 2) == night.bg);                                   // the corners are black
+    CHECK(image.pixel(300, static_cast<int>(box.bottom) + 40) == night.bg); // no widgets under the tile
+    CHECK(image.pixel(300, 1010) == night.bg);                              // and the bottom: no rail
+    CHECK(image.pixel(40, static_cast<int>(box.top) + 10) != night.bg);     // the tile
   }
   CHECK(b.drawn_light.back() == 10);
   CHECK(b.native_light.back() == 10);
   b.compare("night face");
-  // The sleeping z drift up and right from the left eye (three, 800 ms apart, 2.4 s loops): the pixel
-  // comparison above is too coarse to see them (dark ink on slate), so count them on the native side
-  // and compare the picture of the drawn side with two moments of the animation.
-  CHECK(b.native.native()->sleeping_z_shown() >= 1);
-  CHECK(b.native.native()->sleeping_z_shown() <= 3);
+  CHECK(b.native.native()->sleeping_z_shown() == 0);  // frozen: no drifting z
   b.each([](host::Stage& s) { s.settle(1200); });
-  CHECK(b.native.native()->sleeping_z_shown() >= 1);
+  CHECK(b.native.native()->sleeping_z_shown() == 0);
   b.compare("night face, a moment later");
-  // a native renderer has no objects of the rail on show
   CHECK(b.native.native()->shown_page() == "__night");
 }
 
@@ -230,10 +225,11 @@ TEST_CASE("rest: after five minutes it falls asleep by day, the page stays and d
   b.each([](host::Stage& s) { s.settle(305000); });  // and the eyes close: sleep_close takes 3.6 s
   for (host::Stage* s : {&b.drawn, &b.native}) {
     CHECK(s->app().rest().state() == fz::client::RestState::DaySleep);
-    CHECK(sleeping_look(*s));
+    CHECK(sleeping_look(*s));  // static slits on the page; the clock still ticks
     CHECK_FALSE(s->app().rest().night_face());  // not the night face: the page is still there
     CHECK_FALSE(s->app().assistant().asleep());  // the night rules for messages are for the night
     CHECK(s->app().assistant().napping());
+    CHECK(s->app().assistant().rest_static());
   }
   CHECK(b.drawn_light.back() == 30);
   CHECK(b.native_light.back() == 30);
@@ -319,7 +315,7 @@ TEST_CASE("rest: in the night face the assistant ignores agent states") {
   });
   for (host::Stage* s : {&b.drawn, &b.native}) {
     CHECK(s->app().rest().night_face());
-    CHECK(sleeping_look(*s));
+    CHECK(sleeping_look(*s));  // still frozen; the cue was ignored
     CHECK(preset(*s) != "spricht");
   }
   CHECK(b.drawn_light.back() == 10);

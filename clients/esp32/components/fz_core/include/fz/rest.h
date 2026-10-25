@@ -1,8 +1,9 @@
 // When the panel rests. By day the assistant idles after a while without a touch, a cue or a message
-// (doze: the clock big again), then falls asleep and the backlight dims (day sleep, the page stays);
-// in quiet hours (or when the hub says night) the panel sleeps and shows the night face. The first
-// touch on a sleeping panel, by day or night, only wakes it. No drawing and no clock of its own:
-// the caller passes the time.
+// (doze: the clock big again), then falls asleep and the backlight dims (day sleep, the page stays,
+// eyes to the corner then freeze after sleep_close); in quiet hours (or when the hub says night)
+// the panel sleeps and shows the night face (same close, then freeze). The first touch on a
+// sleeping panel, by day or night, only wakes it. No drawing and no clock of its own: the caller
+// passes the time.
 // design/rest/conformance/rest.json runs against this and against Rest.kt.
 #pragma once
 
