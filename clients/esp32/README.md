@@ -39,7 +39,7 @@ grep -q '^CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' sdkconfig || echo 'CONFIG_SPIR
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
 
-Boot must log `Reserving pool of 128K of internal memory` (not 32K). Prefer a manual **Hub URL** in menuconfig while bringing Wi-Fi up so mDNS is not required (discovery still works when the URL is empty; mDNS is freed after the query). Keep `ALWAYSINTERNAL` at **1024** — lower values put LVGL font-cache mutexes in PSRAM and panic on Alles. The native renderer keeps only the hot page’s LVGL tree and takes overview pictures from a recycled scratch page (see `docs/esp32-rendering.md`).
+Boot must log `Reserving pool of 128K of internal memory` (not 32K). **Set a manual Hub URL** in menuconfig (`ws://<hub-lan-ip>:8787/frame`) while bringing Wi-Fi up — after the panel is up, free internal is often too thin for mDNS (the firmware skips discovery and stays on the demo template if so). Keep `ALWAYSINTERNAL` at **1024** — lower values put LVGL font-cache mutexes in PSRAM and panic on Alles. The native renderer keeps only the hot page’s LVGL tree and takes overview pictures from a recycled scratch page (see `docs/esp32-rendering.md`).
 
 ### Wi-Fi and hub (first bring-up)
 

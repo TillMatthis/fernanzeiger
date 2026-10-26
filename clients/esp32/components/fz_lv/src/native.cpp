@@ -810,7 +810,15 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
     build_rail(view);
   }
   if (!fonts_warmed_ && fonts_.complete()) {
+#if defined(ESP_PLATFORM)
+    // Prewarm creates one tiny_ttf cache (with a DRAM mutex) per face/size. Skip while the C6 SDIO
+    // pool is starving; glyphs still load on demand.
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= 64 * 1024) {
+      fonts_.prewarm(view.type());
+    }
+#else
     fonts_.prewarm(view.type());
+#endif
     fonts_warmed_ = true;
   }
   // Asleep at night: black with the assistant in its own space (eyes to the corner, big clock).

@@ -37,11 +37,9 @@ void lv_mem_remove_pool(lv_mem_pool_t pool) { LV_UNUSED(pool); }
 
 void* lv_malloc_core(size_t size) {
   if (size == 0) return nullptr;
-  if (size <= kInternalMax) {
-    void* p = heap_caps_malloc(size, kInternal);
-    if (p != nullptr) return p;
-    return heap_caps_malloc(size, kPsram);
-  }
+  // Never put OSAL mutex / font-cache locks in PSRAM: FreeRTOS asserts in
+  // xQueueTakeMutexRecursive. Prefer a failed LVGL alloc over a reboot loop.
+  if (size <= kInternalMax) return heap_caps_malloc(size, kInternal);
   return heap_caps_malloc_prefer(size, 2, kPsram, kInternal);
 }
 
@@ -51,11 +49,7 @@ void* lv_realloc_core(void* p, size_t new_size) {
     heap_caps_free(p);
     return nullptr;
   }
-  if (new_size <= kInternalMax) {
-    void* n = heap_caps_realloc(p, new_size, kInternal);
-    if (n != nullptr) return n;
-    return heap_caps_realloc_prefer(p, new_size, 2, kInternal, kPsram);
-  }
+  if (new_size <= kInternalMax) return heap_caps_realloc(p, new_size, kInternal);
   return heap_caps_realloc_prefer(p, new_size, 2, kPsram, kInternal);
 }
 

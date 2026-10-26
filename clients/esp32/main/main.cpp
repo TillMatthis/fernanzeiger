@@ -14,6 +14,8 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
@@ -384,10 +386,16 @@ extern "C" void app_main(void) {
   panel.timer = lv_timer_create(on_tick, 16, nullptr);
   bsp_display_unlock();
 
-  fz::net::start(net_cfg);
-
-  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer, net %s | free internal %u KB (DMA largest %u)",
+  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer | free internal %u KB (DMA largest %u)",
            frame_id, kProfile, profile->width, profile->height, panel.native != nullptr ? "native" : "canvas",
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
+
+  // First UI ticks need DRAM for tiny_ttf cache locks. Starting hub discovery (mDNS) in the same
+  // window put those locks in a starved heap and asserted in xQueueTakeMutexRecursive.
+  vTaskDelay(pdMS_TO_TICKS(750));
+  fz::net::start(net_cfg);
+  ESP_LOGI(TAG, "net %s | free internal %u KB (DMA largest %u)",
            net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only",
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
