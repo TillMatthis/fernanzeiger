@@ -6,6 +6,7 @@
 #include "esp_websocket_client.h"
 #include "freertos/FreeRTOS.h"
 #include "fz/hub_address.h"
+#include "fz/net/psram_string.h"
 
 namespace fz::net {
 namespace {
@@ -18,7 +19,7 @@ struct HubLink::Impl {
   esp_websocket_client_handle_t client = nullptr;
   std::mutex mutex;
   std::deque<Heard> heard;
-  std::string assemble;
+  PsramAssemble assemble;
   std::uint32_t assemble_expected = 0;
   bool open = false;
 
@@ -71,13 +72,22 @@ esp_err_t HubLink::dial(const std::string& ws_url) {
         if (data->payload_offset == 0) {
           self->impl_->assemble.clear();
           self->impl_->assemble_expected = static_cast<std::uint32_t>(data->payload_len);
-          self->impl_->assemble.reserve(self->impl_->assemble_expected);
+          if (!self->impl_->assemble.reserve(self->impl_->assemble_expected)) {
+            ESP_LOGE(TAG, "PSRAM assemble reserve failed (%u B)", self->impl_->assemble_expected);
+            self->impl_->assemble_expected = 0;
+            break;
+          }
         }
-        self->impl_->assemble.append(static_cast<const char*>(data->data_ptr),
-                                     static_cast<std::size_t>(data->data_len));
-        if (data->payload_offset + data->data_len >= data->payload_len) {
-          self->impl_->push({Heard::Kind::Text, std::move(self->impl_->assemble)});
+        if (self->impl_->assemble_expected == 0 && data->payload_offset > 0) break;
+        if (!self->impl_->assemble.append(static_cast<const char*>(data->data_ptr),
+                                          static_cast<std::size_t>(data->data_len))) {
+          ESP_LOGE(TAG, "PSRAM assemble append failed");
           self->impl_->assemble.clear();
+          self->impl_->assemble_expected = 0;
+          break;
+        }
+        if (data->payload_offset + data->data_len >= data->payload_len) {
+          self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string()});
           self->impl_->assemble_expected = 0;
         }
         break;
@@ -112,13 +122,16 @@ void HubLink::send(const std::string& text) {
 }
 
 void HubLink::hang_up() {
-  if (impl_->client == nullptr) return;
-  if (esp_websocket_client_is_connected(impl_->client)) {
-    esp_websocket_client_close(impl_->client, pdMS_TO_TICKS(1000));
+  if (impl_->client != nullptr) {
+    if (esp_websocket_client_is_connected(impl_->client)) {
+      esp_websocket_client_close(impl_->client, pdMS_TO_TICKS(1000));
+    }
+    esp_websocket_client_destroy(impl_->client);
+    impl_->client = nullptr;
   }
-  esp_websocket_client_destroy(impl_->client);
-  impl_->client = nullptr;
   impl_->open = false;
+  impl_->assemble.clear();
+  impl_->assemble_expected = 0;
 }
 
 std::deque<HubLink::Heard> HubLink::take() {

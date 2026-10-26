@@ -13,7 +13,8 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 # Allocations above 1 KB go to the 32 MB PSRAM first. The default (16 KB) fills the internal RAM with font
-# caches as pages are visited: 97 KB free at start, 13 KB after four pages.
+# caches as pages are visited: 97 KB free at start, 13 KB after four pages. LVGL's custom malloc uses the
+# same 1 KB cutoff so FreeRTOS mutexes inside small LVGL OSAL objects stay in internal RAM.
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
 CONFIG_CACHE_L2_CACHE_256KB=y
 CONFIG_CACHE_L2_CACHE_LINE_128B=y
@@ -22,7 +23,8 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 
 # LVGL 9.5 as the BSP's esp_lvgl_adapter wants it, with what fz_ui needs: TrueType fonts from
-# memory (tiny_ttf), no demos. LVGL's memory comes from the PSRAM (main/lv_mem_psram.cpp).
+# memory (tiny_ttf), no demos. LVGL malloc: ≤1 KB internal (OSAL mutex / cache locks), larger in
+# PSRAM (main/lv_mem_psram.cpp). Hub WS snapshots assemble in PSRAM (fz_net/psram_string.h).
 CONFIG_LV_USE_CUSTOM_MALLOC=y
 CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
