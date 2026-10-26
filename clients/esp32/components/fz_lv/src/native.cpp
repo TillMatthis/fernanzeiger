@@ -44,6 +44,7 @@ TextStyle style(Face face, float size, Align align, float tracking, Color color,
 // An object with no theme style, no scrolling and no touch: the app's touch layer takes the touches.
 lv_obj_t* plain(lv_obj_t* parent) {
   lv_obj_t* o = lv_obj_create(parent);
+  if (o == nullptr) return nullptr;  // DRAM pool exhausted — caller must soft-fail
   lv_obj_remove_style_all(o);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -145,9 +146,10 @@ struct Text {
   // it differs, so LVGL redraws it only when something changed.
   void put(Label& l, lv_obj_t* parent, const std::string& text, float x, float baseline, const TextStyle& st) const {
     const lv_font_t* f = font(st);
-    if (f == nullptr) return;
+    if (f == nullptr || parent == nullptr) return;
     if (l.obj == nullptr) {
       l.obj = lv_label_create(parent);
+      if (l.obj == nullptr) return;
       lv_obj_remove_style_all(l.obj);
       lv_obj_remove_flag(l.obj, LV_OBJ_FLAG_CLICKABLE);
 #if LVGL_VERSION_MAJOR > 9 || (LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR >= 3)
@@ -187,6 +189,7 @@ struct Text {
 void put_box(Box& b, lv_obj_t* parent, const Rect& r, float radius, Color color, float alpha = 1.0f) {
   if (b.obj == nullptr) {
     b.obj = plain(parent);
+    if (b.obj == nullptr) return;
     lv_obj_set_style_bg_opa(b.obj, LV_OPA_COVER, 0);
     b.opa = LV_OPA_COVER;
     lv_obj_set_style_bg_color(b.obj, lv_color_hex(color), 0);
@@ -223,6 +226,7 @@ void put_icon(Icon& i, ui::IconCache& cache, lv_obj_t* parent, const icons::Icon
   const lv_image_dsc_t* src = cache.get(*icon, side, set.view_box(), set.stroke());
   if (i.obj == nullptr) {
     i.obj = lv_image_create(parent);
+    if (i.obj == nullptr) return;
     lv_obj_remove_style_all(i.obj);
     lv_obj_remove_flag(i.obj, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_image_recolor_opa(i.obj, LV_OPA_COVER, 0);
@@ -777,6 +781,7 @@ void Native::build_page_tree(ui::PanelView& view, const model::PageSpec& spec, P
   pg = Page();
   pg.fresh = true;
   pg.obj = plain(root_);
+  if (pg.obj == nullptr) return;
   lv_obj_set_size(pg.obj, lv_pct(100), lv_pct(100));
   show(pg.obj, false);  // shown by sync when it is the page; overview scratch stays hidden
   if (rail_ != nullptr) lv_obj_move_foreground(rail_);
