@@ -4,10 +4,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cmath>
+#include <set>
 #include <string_view>
 
 #if defined(ESP_PLATFORM)
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #endif
 
 #include "fz/boards.h"
@@ -581,16 +583,71 @@ void Native::build(lv_obj_t* parent) {
   lv_obj_set_style_bg_color(root_, lv_color_hex(theme::builtin().day.bg), 0);
 }
 
-void Native::clear() {
+void Native::destroy_page_tree(Page& pg) {
   if (worker_ != nullptr) worker_->wait();  // a job may still paint into a tile about to go
-  for (auto& [id, page] : pages_) {
-    for (auto& t : page.tiles) {
-      lv_image_cache_drop(&t->eyes_dsc);
-      t->todo.drop();
-    }
-    if (page.obj != nullptr) lv_obj_delete(page.obj);
+  for (auto& t : pg.tiles) {
+    if (assistant_ == t.get()) assistant_ = nullptr;
+    lv_image_cache_drop(&t->eyes_dsc);
+    t->todo.drop();
   }
-  pages_.clear();
+  if (pg.obj != nullptr) lv_obj_delete(pg.obj);
+  pg = Page();
+}
+
+void Native::drop_page(const std::string& id) {
+  auto it = pages_.find(id);
+  if (it == pages_.end()) return;
+  destroy_page_tree(it->second);
+  pages_.erase(it);
+}
+
+void Native::retain_hot(const std::string* keep_id) {
+  for (auto it = pages_.begin(); it != pages_.end();) {
+    if (keep_id != nullptr && it->first == *keep_id) {
+      ++it;
+      continue;
+    }
+    destroy_page_tree(it->second);
+    it = pages_.erase(it);
+  }
+}
+
+void Native::mark_overview_dirty(const std::string& page_id) {
+  overview_dirty_[page_id] = true;
+  if (template_ == nullptr) return;
+  const model::PageSpec* src = template_->page(page_id);
+  if (src == nullptr) return;
+  std::set<std::string> entities;
+  for (const model::WidgetSpec& w : src->widgets) {
+    for (const std::string& id : w.entity.all()) entities.insert(id);
+  }
+  if (entities.empty()) return;
+  for (const model::PageSpec& pg : template_->pages) {
+    if (pg.id == page_id) continue;
+    for (const model::WidgetSpec& w : pg.widgets) {
+      bool shared = false;
+      for (const std::string& id : w.entity.all()) {
+        if (entities.count(id)) {
+          shared = true;
+          break;
+        }
+      }
+      if (shared) {
+        overview_dirty_[pg.id] = true;
+        break;
+      }
+    }
+  }
+}
+
+bool Native::overview_needs_picture(const std::string& page_id, bool ready) const {
+  if (!ready) return true;
+  auto it = overview_dirty_.find(page_id);
+  return it != overview_dirty_.end() && it->second;
+}
+
+void Native::clear() {
+  retain_hot(nullptr);
   if (rail_ != nullptr) lv_obj_delete(rail_);
   rail_ = nullptr;
   if (sheet_->layer != nullptr) lv_obj_delete(sheet_->layer);
@@ -611,6 +668,8 @@ void Native::clear() {
   link_dot_ = {};
   assistant_ = nullptr;
   shown_.clear();
+  overview_dirty_.clear();
+  fonts_warmed_ = false;
 }
 
 void Native::build_rail(ui::PanelView& view) {
@@ -679,13 +738,12 @@ void Native::sync_rail(ui::PanelView& view) {
   }
 }
 
-Native::Page& Native::page(ui::PanelView& view, const model::PageSpec& spec) {
-  auto found = pages_.find(spec.id);
-  if (found != pages_.end()) return found->second;
-  Page& pg = pages_[spec.id];
+void Native::build_page_tree(ui::PanelView& view, const model::PageSpec& spec, Page& pg) {
+  pg = Page();
+  pg.fresh = true;
   pg.obj = plain(root_);
   lv_obj_set_size(pg.obj, lv_pct(100), lv_pct(100));
-  show(pg.obj, false);  // shown by sync when it is the page; the overview only takes its picture
+  show(pg.obj, false);  // shown by sync when it is the page; overview scratch stays hidden
   if (rail_ != nullptr) lv_obj_move_foreground(rail_);
   for (const model::WidgetSpec& w : spec.widgets) {
     auto t = std::make_unique<Tile>();
@@ -696,6 +754,13 @@ Native::Page& Native::page(ui::PanelView& view, const model::PageSpec& spec) {
     t->box = view.profile().rect(w.col, w.row, w.w, w.h);
     pg.tiles.push_back(std::move(t));
   }
+}
+
+Native::Page& Native::page(ui::PanelView& view, const model::PageSpec& spec) {
+  auto found = pages_.find(spec.id);
+  if (found != pages_.end()) return found->second;
+  Page& pg = pages_[spec.id];
+  build_page_tree(view, spec, pg);
   return pg;
 }
 
@@ -708,6 +773,10 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
     template_ = pic.frame_template;
     profile_ = &view.profile();
     build_rail(view);
+  }
+  if (!fonts_warmed_ && fonts_.complete()) {
+    fonts_.prewarm(view.type());
+    fonts_warmed_ = true;
   }
   // Asleep at night: black with the assistant in its own space (eyes to the corner, big clock).
   // After sleep_close the pose freezes: no breath, no z. No rail, no other widgets.
@@ -723,9 +792,18 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
                                       : template_ != nullptr && !pic.overview ? template_->page(pic.page_id) : nullptr;
   std::string want = night ? std::string("__night")
                            : pic.overview ? std::string("overview") : spec != nullptr ? spec->id : std::string();
-  Page* shown = spec != nullptr ? &page(view, *spec) : nullptr;
-  if (night && shown != nullptr && !shown->tiles.empty()) shown->tiles[0]->box = view.night_box();
-  for (auto& [id, pg] : pages_) show(pg.obj, &pg == shown);
+  // One hot page only: overview keeps none (pictures come from a scratch tree in overview_step).
+  Page* shown = nullptr;
+  if (spec == nullptr) {
+    retain_hot(nullptr);
+  } else {
+    Page& hot = page(view, *spec);
+    if (night && !hot.tiles.empty()) hot.tiles[0]->box = view.night_box();
+    retain_hot(&spec->id);
+    for (auto& [id, pg] : pages_) show(pg.obj, id == spec->id);
+    auto it = pages_.find(spec->id);
+    if (it != pages_.end()) shown = &it->second;
+  }
   bool entered = pic.overview && shown_ != want;
   shown_ = want;
   wall_offset_ = wall - now;
@@ -740,7 +818,9 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
       sync_tile(view, *t, pressed, now, wall, false);
       if (client::panel::opens_assistant(t->spec->kind)) assistant_ = t.get();
     }
-    if (g_changes != before) shown->dirty = true;  // its overview picture is old
+    // Fresh builds always "change" (objects appear); that is not content vs the last overview picture.
+    if (g_changes != before && !shown->fresh) mark_overview_dirty(spec->id);
+    shown->fresh = false;
   }
   ui::breadcrumb("native:sheets");
   sync_sheet(view);
@@ -1234,8 +1314,9 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
     return;
   }
   const theme::Theme& th = view.theme();
-  // The next page whose picture is old: synced as a miniature (no press, no eyes) and drawn into the
-  // buffer, on this tick; made small on the next. A page that has not changed keeps its picture.
+  // The next page whose picture is old: built as a scratch tree (no press, no eyes), drawn into the
+  // buffer on this tick, made small on the next, then torn down. A page that has not changed keeps
+  // its picture (overview_dirty_). Full quality always — no DRAM skip.
   while (ov.next < ov.cards.size()) {
     Overview::Card& c = *ov.cards[ov.next];
     const model::PageSpec* spec = template_->page(c.page);
@@ -1243,38 +1324,36 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
       ++ov.next;
       continue;
     }
-    auto started = std::chrono::steady_clock::now();
-    ui::breadcrumb("overview:sync-tiles");
-    Page& pg = page(view, *spec);
-    std::uint32_t before = g_changes;
-    for (auto& t : pg.tiles) sync_tile(view, *t, std::nullopt, now, now + wall_offset_, true);
-    if (g_changes != before) pg.dirty = true;
-    if (c.ready && !pg.dirty) {
+    if (!overview_needs_picture(c.page, c.ready)) {
       ++ov.next;
       ++overview_stats_.kept;
       continue;
     }
+    auto started = std::chrono::steady_clock::now();
+    ui::breadcrumb("overview:sync-tiles");
+    Page scratch;
+    build_page_tree(view, *spec, scratch);
+    for (auto& t : scratch.tiles) sync_tile(view, *t, std::nullopt, now, now + wall_offset_, true);
     // RGB565 over the page background: half the bytes of ARGB, and nothing to blend when made small.
-    // Skip new snapshots when DRAM is thin: sync_tile + tiny_ttf cache locks need internal RAM, and
-    // with Wi-Fi the C6 SDIO pool shares that heap (0 KB free → xQueueTakeMutexRecursive / mDNS OOM).
+    lv_obj_set_style_bg_color(scratch.obj, lv_color_hex(th.day.bg), 0);
+    lv_obj_set_style_bg_opa(scratch.obj, LV_OPA_COVER, 0);
+    if (ov.snap == nullptr) ov.snap = lv_snapshot_create_draw_buf(scratch.obj, LV_COLOR_FORMAT_RGB565);
+    ui::breadcrumb("overview:snapshot");
+    bool taken =
+        ov.snap != nullptr && lv_snapshot_take_to_draw_buf(scratch.obj, LV_COLOR_FORMAT_RGB565, ov.snap) == LV_RESULT_OK;
+    destroy_page_tree(scratch);
 #if defined(ESP_PLATFORM)
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 48 * 1024) {
-      ++ov.next;
-      return;
+    if (!taken) {
+      ESP_LOGW("fz_lv", "overview snapshot failed for %s (internal free %u KB)", c.page.c_str(),
+               static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     }
 #endif
-    lv_obj_set_style_bg_color(pg.obj, lv_color_hex(th.day.bg), 0);
-    lv_obj_set_style_bg_opa(pg.obj, LV_OPA_COVER, 0);
-    if (ov.snap == nullptr) ov.snap = lv_snapshot_create_draw_buf(pg.obj, LV_COLOR_FORMAT_RGB565);
-    ui::breadcrumb("overview:snapshot");
-    bool taken = ov.snap != nullptr && lv_snapshot_take_to_draw_buf(pg.obj, LV_COLOR_FORMAT_RGB565, ov.snap) == LV_RESULT_OK;
-    lv_obj_set_style_bg_opa(pg.obj, LV_OPA_TRANSP, 0);
     overview_stats_.snapshots.add(started);
     if (!taken) {
       ++ov.next;
       return;
     }
-    pg.dirty = false;
+    overview_dirty_[c.page] = false;
     ov.shrinking = true;
     return;
   }
@@ -1371,16 +1450,12 @@ void Native::eyes(ui::PanelView& view, std::int64_t now, bool moving) {
   if (assistant_ != nullptr) {
     std::uint32_t before = g_changes;
     sync_assistant(view, *assistant_, now, now + wall_offset_);
-    if (g_changes != before) {
-      auto pg = pages_.find(assistant_->page->id);
-      if (pg != pages_.end()) pg->second.dirty = true;
-    }
-  }
-  if (assistant_ != nullptr) {
     bool paint = moving || eyes_force_;
     ui::breadcrumb("native:draw-eyes");
     draw_eyes(view, *assistant_, now, paint);
     if (paint && assistant_->painting) eyes_force_ = false;
+    // Live assistant chrome is not in the overview miniature; any change dirties that page's picture.
+    if (g_changes != before && assistant_->page != nullptr) mark_overview_dirty(assistant_->page->id);
   }
 }
 

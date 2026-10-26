@@ -1,11 +1,15 @@
 #include "fz/ui/fonts.h"
 
+#include "fz/ui/lvgl_private.h"
+
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace fz::ui {
 
 namespace {
-// Glyphs kept per font. The panel uses a few dozen characters per size.
+// Glyphs kept per font. The panel uses a few dozen characters per size; prewarm fills the common set.
 constexpr std::size_t kGlyphCache = 96;
 
 // LVGL 9.2's stb_truetype reads past the end of Libre Franklin's GPOS table when it looks for
@@ -48,6 +52,33 @@ const lv_font_t* Fonts::get(theme::Face face, int px) {
   lv_font_t* font = lv_tiny_ttf_create_data_ex(file.data(), file.size(), px, LV_FONT_KERNING_NONE, kGlyphCache);
   if (font != nullptr) cache_[key] = font;
   return font;
+}
+
+void Fonts::prewarm(const theme::TypeScale& type) {
+  // Digits and punctuation for clocks / values; Latin + German for labels. Measuring pulls glyph
+  // bitmaps into the tiny_ttf cache (large → PSRAM via lv_mem_psram).
+  static constexpr const char* kDigits = "0123456789:.,-+/%\xC2\xB0";
+  static constexpr const char* kText =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+      "\xC3\x84\xC3\x96\xC3\x9C\xC3\xA4\xC3\xB6\xC3\xBC\xC3\x9F ";
+  auto warm = [&](theme::Face face, float size, const char* sample) {
+    int px = std::max(1, static_cast<int>(std::lround(size)));
+    const lv_font_t* font = get(face, px);
+    if (font == nullptr || sample == nullptr) return;
+    (void)text_width(sample, static_cast<std::uint32_t>(std::strlen(sample)), font, 0);
+  };
+  warm(theme::Face::Display, type.clock, kDigits);
+  warm(theme::Face::Display, type.clock_night, kDigits);
+  warm(theme::Face::Display, type.clock_l, kDigits);
+  warm(theme::Face::Mono, type.clock_m, kDigits);
+  warm(theme::Face::Display, type.title, kText);
+  warm(theme::Face::Regular, type.body, kText);
+  warm(theme::Face::Regular, type.value, kDigits);
+  warm(theme::Face::Semi, type.name, kText);
+  warm(theme::Face::Semi, type.overview_name, kText);
+  warm(theme::Face::Bold, type.label, kText);
+  warm(theme::Face::Bold, type.rail_label, kText);
+  warm(theme::Face::Bold, type.button, kText);
 }
 
 }  // namespace fz::ui

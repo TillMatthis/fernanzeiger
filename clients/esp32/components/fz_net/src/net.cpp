@@ -45,7 +45,7 @@ std::string resolve_hub_url() {
     if (!fz::hub::is_manual_url(manual)) {
       ESP_LOGW(TAG, "hub_url must be ws:// or wss://; ignoring %s", manual.c_str());
     } else {
-      ESP_LOGI(TAG, "using configured hub %s", manual.c_str());
+      ESP_LOGI(TAG, "using configured hub %s (skipping mDNS)", manual.c_str());
       return manual;
     }
   }
