@@ -20,6 +20,13 @@ object FrameLabels {
     const val COVER_DOWN = "Zu"
     const val BRIGHTNESS = "Helligkeit"
     const val PRESETS = "Voreinstellungen"
+    const val COLOR = "Farbe"
+    const val BLINDS = "Rollo"
+    const val ROOM = "Raum"
+    const val COVER_LINE_OPEN = "Rollo offen"
+    const val COVER_LINE_CLOSED = "Rollo zu"
+    const val COVER_LINE_OPENING = "Rollo öffnet"
+    const val COVER_LINE_CLOSING = "Rollo schließt"
     const val OVERVIEW = "Alles"
     const val HIDDEN = "Versteckt"
     const val TODO = "TODO"
@@ -75,7 +82,18 @@ object FrameLabels {
             "clock" -> "Uhr"
             "light" -> LIGHT
             "switch" -> SWITCH
+            "room" -> ROOM
             else -> kind
+        }
+    }
+
+    fun coverLine(motion: CoverMotion?): String {
+        return when (motion) {
+            CoverMotion.Open -> COVER_LINE_OPEN
+            CoverMotion.Closed -> COVER_LINE_CLOSED
+            CoverMotion.Opening -> COVER_LINE_OPENING
+            CoverMotion.Closing -> COVER_LINE_CLOSING
+            CoverMotion.Unavailable, null -> UNAVAILABLE
         }
     }
 

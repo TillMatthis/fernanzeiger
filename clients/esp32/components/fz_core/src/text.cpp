@@ -320,6 +320,7 @@ std::string kind_title(std::string_view kind) {
   if (kind == "sensor" || kind == "binary_sensor") return "Sensor";
   if (kind == "clock") return "Uhr";
   if (kind == "light") return "Licht";
+  if (kind == "room") return "Raum";
   if (kind == "switch") return "Schalter";
   return std::string(kind);
 }

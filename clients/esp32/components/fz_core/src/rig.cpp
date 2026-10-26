@@ -680,9 +680,8 @@ float RigRuntime::breath_scale(std::int64_t now) const {
 
 bool RigRuntime::needs_frames(std::int64_t now) const {
   if (frozen_) return false;
-  // Night used to keep the breath and the z moving every frame; once frozen, neither runs.
-  if (sequence_.playing || blink.active()) return true;
-  if (night && zz_since_ >= 0) return true;
+  // Night breath (and any z) keep the loop alive; once frozen for sleep, neither runs.
+  if (night || sequence_.playing || blink.active()) return true;
   if (left.swap.active() || right.swap.active() || now < manual_until_) return true;
   return !settled();
 }

@@ -151,7 +151,7 @@ void PanelView::draw_page(Painter& p, const model::PageSpec& page, const Picture
     Rect box = tile_box(w);
     if (!p.visible(box, 16.0f)) continue;  // not in the slice LVGL is drawing now
     const std::string& k = w.kind;
-    if (k == "light" || k == "switch") {
+    if (k == "light" || k == "switch" || k == "room") {
       auto face = shot.faces.find(key);
       draw_control(p, w, box, face == shot.faces.end() ? nullptr : &face->second, alpha);
     } else if (k == "clock") {

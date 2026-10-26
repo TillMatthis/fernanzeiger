@@ -48,14 +48,16 @@ TEST_CASE("assistant rest: dozing, sleeping and waking") {
   c.on_rest(RestEvent::Sleep, 2000);
   CHECK(c.asleep());
   CHECK(c.rig().night);
-  run_to(c, 2000, 8000);  // sleep_close: the slit, the sleeping pose, the z
-  CHECK(c.rig().zz_since() >= 0);
+  run_to(c, 2000, 8000);  // sleep_close, then freeze: hold the pose, no drifting z
+  CHECK(c.rig().frozen());
+  CHECK(c.rig().zz_since() < 0);
   CHECK(c.rig().tile_state == "sleep");
   c.on_rest(RestEvent::Wake, 9000);
   CHECK_FALSE(c.asleep());
   CHECK_FALSE(c.rig().night);
   run_to(c, 9000, 10500);  // wake ends neutral, and the z are gone
   CHECK(preset(c) == "wach_neutral");
+  CHECK_FALSE(c.rig().frozen());
   CHECK(c.rig().zz_since() < 0);
   CHECK(c.rig().tile_state == "default");
 }
@@ -67,7 +69,9 @@ TEST_CASE("assistant rest: the panel that starts in quiet hours is asleep at onc
   CHECK(c.asleep());
   CHECK(c.rig().night);
   CHECK(preset(c) == "schlaeft");
-  CHECK(c.rig().zz_since() >= 0);
+  run_to(c, 0, 5000);  // preset transitions settle, then freeze clears the z
+  CHECK(c.rig().frozen());
+  CHECK(c.rig().zz_since() < 0);
 }
 
 TEST_CASE("assistant rest: at night a normal message waits as a badge and leaves the eyes shut") {

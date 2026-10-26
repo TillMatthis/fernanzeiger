@@ -92,6 +92,33 @@ class TileBoardTest {
     }
 
     @Test
+    fun aRoomTracksAsALightAndSendsColour() {
+        val room = WidgetSpec(
+            "essen",
+            "room",
+            EntityRef.One("light.esszimmer"),
+            0,
+            0,
+            1,
+            1,
+            mapOf(
+                "dimmer" to de.tillmaessen.fernanzeiger.template.JsonTree.Bool(true),
+                "color" to de.tillmaessen.fernanzeiger.template.JsonTree.Bool(true),
+                "cover" to de.tillmaessen.fernanzeiger.template.JsonTree.Str("cover.esstisch"),
+            ),
+        )
+        val board = TileBoard().also { it.applyTemplate(template(room)) }
+        board.applySnapshot(listOf(entity("light.esszimmer", "off", null)))
+        assertTrue(board.toggle(room)!!.service == "light.turn_on")
+        assertTrue(board.face(room)!!.on)
+        val color = board.commitColor("light.esszimmer", listOf(255, 180, 80))!!
+        assertEquals("light.turn_on", color.service)
+        val rgb = color.data["rgb_color"] as JsonValue.Arr
+        assertEquals(3, rgb.items.size)
+        assertEquals(listOf("cover.esstisch"), room.coverIds())
+    }
+
+    @Test
     fun zeroBrightnessTurnsTheDimmerOff() {
         val board = dining()
         board.applySnapshot(listOf(entity("light.dining", "on", 200)))

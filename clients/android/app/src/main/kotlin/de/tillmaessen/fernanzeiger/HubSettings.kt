@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
  * (`_fernanzeiger._tcp`) or from the manual address saved in [HubPrefs].
  */
 object HubSettings {
-    const val FRAME_ID = "frame-1"
+    const val FRAME_ID = "kueche-flur"
     const val APP_VERSION = "0.1.0"
     const val PING_INTERVAL_SECONDS = 20L
     const val SCREEN_WIDTH = 1280

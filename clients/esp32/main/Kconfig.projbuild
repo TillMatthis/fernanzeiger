@@ -54,4 +54,45 @@ menu "Fernanzeiger"
             render times, eye frames, internal RAM) against the budgets, and for a minute the panel
             changes pages by itself. Off by default; turn it on to measure a change.
 
+    menu "Network (Wi-Fi and hub)"
+        config FZ_NET_ENABLE
+            bool "Connect to Wi-Fi and the hub"
+            default y
+            help
+                When on, the board joins Wi-Fi (ESP32-C6 via esp-hosted) and opens a WebSocket to
+                the Fernanzeiger hub. When off, or when the SSID is empty, or when Wi-Fi/hub fails,
+                the panel keeps the embedded demo template so it still boots.
+
+        config FZ_WIFI_SSID
+            string "WiFi SSID (2.4 GHz)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Empty: stay on the demo template. NVS key fz/wifi_ssid overrides this after first
+                write. The C6 is 2.4 GHz only.
+
+        config FZ_WIFI_PASSWORD
+            string "WiFi password"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                NVS key fz/wifi_pass overrides this.
+
+        config FZ_HUB_URL
+            string "Hub WebSocket URL (empty = mDNS)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Example: ws://192.168.1.20:8787/frame. Empty browses _fernanzeiger._tcp on the LAN.
+                NVS key fz/hub_url overrides this.
+
+        config FZ_FRAME_ID
+            string "Frame id in hello"
+            default "wand-7zoll-hochkant"
+            depends on FZ_NET_ENABLE
+            help
+                Must match a template the hub knows (protocol/templates/<id>.json). NVS key
+                fz/frame_id overrides this.
+    endmenu
+
 endmenu

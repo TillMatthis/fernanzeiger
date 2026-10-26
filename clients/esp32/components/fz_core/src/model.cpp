@@ -366,7 +366,7 @@ bool WidgetSpec::placeholder() const {
 }
 
 bool WidgetSpec::wants_dimmer() const {
-  return kind == "light" && (option_bool("dimmer") || options.has("presets"));
+  return (kind == "light" || kind == "room") && (option_bool("dimmer") || options.has("presets"));
 }
 
 const PageSpec* FrameTemplate::page(std::string_view id) const {

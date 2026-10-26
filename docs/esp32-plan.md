@@ -22,9 +22,9 @@ The first board is the ESP32-P4-WIFI6 7 inch panel. Every later ESP32 board, inc
 | `design/widgets/`: one spec per widget kind | E3 | Done. |
 | `hello.features` and `config.profile` in the hub (H1) | H1 | Done. |
 
-First firmware (`clients/esp32/main`, built in CI, not yet run on the board): the ESP-IDF project for the board with the vendor BSP, `fz_ui` at 270° with the portrait template and demo data, and the frame rate in the log. It is step S, and a first slice of E1 without Wi-Fi, SNTP, OTA slots and the assets partition. Its result is the first real frame-rate and touch numbers.
+First firmware (`clients/esp32/main`, built in CI): the ESP-IDF project for the board with the vendor BSP, `fz_ui` at 270° with the portrait template, and `fz_net` for Wi-Fi (C6 / esp-hosted), mDNS, and the `/frame` WebSocket into `fz::client::Session`. Without an SSID or when Wi-Fi/hub fails it keeps the embedded demo template. SNTP starts after association. Not yet on the board end-to-end: OTA slots, the assets partition, Improv provisioning, audio.
 
-Not done, because it needs the board: the board layer (display, touch, backlight), `esp_lvgl_port`, Wi-Fi and the WebSocket on the chip, the assets partition, OTA, audio.
+Not done, because it needs the board (or more firmware): confirming C6 / esp-hosted on hardware, OTA, assets, Improv, audio.
 
 ## Decisions
 
@@ -152,11 +152,11 @@ Done: the results table is filled in.
 
 - `clients/esp32/` as above, ESP-IDF pinned to the bring-up version.
 - Board layer for the 7 inch: display, touch, backlight, from the vendor's BSP.
-- Wi-Fi through the C6, credentials from Improv or NVS. Time from SNTP, kept by the RTC.
-- Partition table, OTA slots, the assets partition with the motion file and fonts.
+- Wi-Fi through the C6, credentials from Kconfig / NVS (Improv still open). Time from SNTP after join.
+- Partition table still single-slot; OTA slots and the assets partition come with E6.
 - CI: host build and tests, the ESP-IDF build in the official IDF container, the merged image as an artifact.
-- The screen shows the clock in Gravitas and the status dot.
-Done: you flash the CI image once, enter Wi-Fi, and the clock runs.
+- The screen shows the panel (demo or hub template) with the clock in Gravitas and the status dot.
+Done on the host/CI side for networking code; on-device: flash, set SSID in menuconfig, confirm `/api/v1/frames` lists the panel.
 
 ### S. Spike: the eyes at speed
 
@@ -172,9 +172,9 @@ Result (October 2026): the first firmware drew the eyes at 1–2 fps, 20–30 fp
 ### E2. Session and model
 
 - Strict v1 parser and builder in `fz_core/proto`; every file in `protocol/fixtures/` passes on the host.
-- mDNS discovery, manual URL, `hello` with `features: ["layout_profile"]`, `snapshot`, `config`, `entity_delta`, `ack`, `error`, `SeqGate`, backoff, stop on version errors.
-- Cache of template, profile and entities in `assets`; drawn at boot before the hub answers.
-Done: the board connects to your hub, the hub lists it under `/api/v1/frames`, and it survives a hub restart and a router restart.
+- mDNS discovery, manual URL, `hello` with features (`layout_profile`, `rest`, `entity_units`), `snapshot`, `config`, `entity_delta`, `ack`, `error`, `SeqGate`, backoff, stop on version errors. Board transport is `fz_net` + the existing session.
+- Cache of template, profile and entities in `assets` still open; boot draws the embedded demo until the hub answers.
+Done on the host (session + `fz_e2e`); on the board: connect, appear under `/api/v1/frames`, survive hub/router restart (checklist).
 
 ### E3. Layout and the first widgets
 

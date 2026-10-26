@@ -1,17 +1,20 @@
-// The first firmware: the panel of the 7 inch board in portrait, with the portrait wall template
-// and demo data in place of the hub. It answers one question before the rest is built (step S in
-// docs/esp32-plan.md): how fast the assistant tile moves on the board. It logs the frame rate and
-// the free memory once a second. No Wi-Fi yet.
+// Panel firmware for the 7 inch board: portrait UI, then Wi-Fi + hub when configured.
+// Without SSID / on Wi-Fi or hub failure the embedded demo template stays so the panel still boots
+// (docs/esp32-plan.md E1/E2).
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <ctime>
 #include <functional>
+#include <optional>
 #include <string>
+#include <sys/time.h>
 #include <vector>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs_flash.h"
 #include "sdkconfig.h"
 
 #include "bsp/display.h"
@@ -27,6 +30,9 @@
 #include "fz/lv/native.h"
 #include "fz/model.h"
 #include "fz/motion_doc.h"
+#include "fz/net/config.h"
+#include "fz/net/net.h"
+#include "fz/session.h"
 #include "fz/theme.h"
 #include "fz/time.h"
 #include "fz/ui/app.h"
@@ -53,7 +59,6 @@ FZ_ASSET(wand_7zoll_hochkant_json);
 #define FZ_TEXT(symbol) std::string(reinterpret_cast<const char*>(_binary_##symbol##_start), \
                                     static_cast<std::size_t>(_binary_##symbol##_end - _binary_##symbol##_start))
 
-// A bool option that is off is not defined at all.
 #ifdef CONFIG_FZ_TOUCH_SWAP_XY
 constexpr bool kTouchSwapXy = true;
 #else
@@ -70,41 +75,45 @@ constexpr bool kTouchMirrorY = true;
 constexpr bool kTouchMirrorY = false;
 #endif
 
-constexpr const char* kFrameId = "wand-7zoll-hochkant";
+constexpr const char* kDefaultFrameId = "wand-7zoll-hochkant";
 constexpr const char* kProfile = "wall-600x1024";
 
-// What the loop shares: the app, the demo's clock, and the frame counter.
 struct Panel {
   fz::client::Session* session = nullptr;
   fz::ui::App* app = nullptr;
   lv_timer_t* timer = nullptr;
   std::int64_t wall_at_boot = 0;
+  bool use_system_time = false;
+  bool using_demo = true;
+  bool hub_session_started = false;
+  std::optional<std::int64_t> dial_at;
   std::uint32_t frames = 0;
   std::int64_t log_at = 0;
   std::uint32_t ticks = 0;
-  // LVGL's own rendering of a frame (RENDER_START to RENDER_READY): count, total and slowest, in us.
   std::int64_t render_from = 0;
   std::uint32_t renders = 0;
   std::uint64_t render_us = 0;
   std::uint32_t render_max_us = 0;
   demo::Hub* hub = nullptr;
   fz::proto::NightMode demo_night = fz::proto::NightMode::Auto;
-  bench::Bench* bench = nullptr;  // null when the bench is off
-  fz::lv::Native* native = nullptr;  // null with the canvas renderer
+  bench::Bench* bench = nullptr;
+  fz::lv::Native* native = nullptr;
 };
 Panel panel;
 
-// The app compares the time of its touches (LVGL's tick) with the time of its loop, so both use LVGL's.
 std::int64_t now_ms() { return static_cast<std::int64_t>(lv_tick_get()); }
 
-// The wall clock of the demo data (Thursday, 15 October 2026, 11:07, Berlin) plus the uptime, so
-// the clock on the tile moves.
-std::int64_t wall_ms() { return panel.wall_at_boot + now_ms(); }
+std::int64_t wall_ms() {
+  if (panel.use_system_time) {
+    timeval tv{};
+    gettimeofday(&tv, nullptr);
+    return static_cast<std::int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+  }
+  return panel.wall_at_boot + now_ms();
+}
 
 void on_frame(lv_event_t*) { ++panel.frames; }
 
-// There is no hub and no network time yet, so the panel never reaches quiet hours. A long press on the
-// rail background plays the hub's part: it sends a `config` with the next `night_mode`, on, off, auto.
 void cycle_night_mode() {
   using fz::proto::NightMode;
   panel.demo_night = panel.demo_night == NightMode::Auto ? NightMode::On
@@ -113,11 +122,12 @@ void cycle_night_mode() {
   fz::proto::Config config;
   config.night_mode = panel.demo_night;
   config.profile = kProfile;
-  panel.session->on_text(panel.hub->text(config));
+  if (panel.using_demo && panel.hub != nullptr) {
+    panel.session->on_text(panel.hub->text(config));
+  }
   ESP_LOGI(TAG, "night_mode: %s (long press on the rail: on, off, auto)", fz::proto::wire(panel.demo_night));
 }
 
-// The backlight follows the rest state: dim asleep, half bright when touched awake at night.
 void set_backlight(int percent) {
   bsp_display_brightness_set(percent);
   ESP_LOGI(TAG, "backlight %d%%", percent);
@@ -128,9 +138,6 @@ void on_render_start(lv_event_t*) {
   panel.render_from = esp_timer_get_time();
 }
 
-// Inside a render LVGL hands each part to the display (the adapter rotates it with the PPA and copies
-// it to a frame buffer). A stall there reads `lvgl:flush`, or `lvgl:flush-wait` while LVGL waits for the
-// display; a stall in drawing reads `lvgl:render`.
 void on_flush_start(lv_event_t*) { fz::ui::breadcrumb("lvgl:flush"); }
 void on_flush_wait_start(lv_event_t*) { fz::ui::breadcrumb("lvgl:flush-wait"); }
 void on_back_to_render(lv_event_t*) { fz::ui::breadcrumb("lvgl:render"); }
@@ -144,26 +151,71 @@ void on_render_ready(lv_event_t*) {
   if (panel.bench != nullptr) panel.bench->rendered(us);
 }
 
-// The UI task is watched: when it stops ticking for the watchdog's timeout (a hang in our code, in
-// LVGL, or waiting for the display), the chip prints where it was and restarts, instead of a frozen
-// screen. Called from the watchdog's interrupt: the ROM printf only.
 extern "C" void esp_task_wdt_isr_user_handler(void) {
   esp_rom_printf("\nUI task stopped; the last stage was: %s\n", static_cast<const char*>(fz::ui::breadcrumb_slot()));
+}
+
+void apply_session_actions(std::int64_t now) {
+  for (const fz::client::Action& action : panel.session->take_actions()) {
+    if (panel.using_demo) continue;
+    if (action.kind == fz::client::Action::Kind::Send) {
+      fz::net::send_text(action.text);
+    } else if (action.kind == fz::client::Action::Kind::Close) {
+      fz::net::hang_up();
+    } else {
+      panel.dial_at = now + action.delay_ms;
+    }
+  }
+}
+
+void pump_hub(std::int64_t now) {
+  for (fz::net::NetEvent& ev : fz::net::take_events()) {
+    if (ev.kind == fz::net::NetEvent::Kind::TimeSynced) {
+      panel.use_system_time = true;
+      ESP_LOGI(TAG, "clock: using network time");
+      continue;
+    }
+    if (ev.kind == fz::net::NetEvent::Kind::Phase) {
+      if (ev.phase == fz::net::Phase::WifiFailed || ev.phase == fz::net::Phase::Idle) {
+        ESP_LOGI(TAG, "hub: staying on the demo template");
+      }
+      continue;
+    }
+    if (ev.kind == fz::net::NetEvent::Kind::HubOpened) {
+      panel.using_demo = false;
+      panel.hub_session_started = true;
+      panel.session->begin_connect();
+      panel.session->connection_opened();
+      ESP_LOGI(TAG, "hub: session hello");
+    } else if (ev.kind == fz::net::NetEvent::Kind::HubText) {
+      panel.session->on_text(ev.text);
+    } else if (ev.kind == fz::net::NetEvent::Kind::HubClosed) {
+      if (panel.hub_session_started) panel.session->connection_closed();
+    }
+  }
+  apply_session_actions(now);
+  if (panel.dial_at && now >= *panel.dial_at) {
+    panel.dial_at.reset();
+    if (!panel.using_demo) {
+      panel.session->begin_connect();
+      fz::net::dial_now();
+    }
+  }
 }
 
 void on_tick(lv_timer_t* timer) {
   static bool watched = false;
   if (!watched) {
     watched = true;
-    esp_task_wdt_add(nullptr);  // the LVGL task, which runs this timer
+    esp_task_wdt_add(nullptr);
   }
   esp_task_wdt_reset();
   fz::ui::breadcrumb("main:tick");
   std::int64_t now = now_ms();
   if (panel.bench != nullptr) panel.bench->tick(now);
+  pump_hub(now);
   std::int64_t wait = panel.app->tick(now, wall_ms());
   ++panel.ticks;
-  panel.session->take_actions();  // there is no hub to answer yet
   lv_timer_set_period(timer, static_cast<std::uint32_t>(std::clamp<std::int64_t>(wait, 2, 33)));
   if (now - panel.log_at >= 1000) {
     float seconds = static_cast<float>(now - panel.log_at) / 1000.0f;
@@ -193,7 +245,6 @@ void on_tick(lv_timer_t* timer) {
     }
     fz::ui::DrawProfile& draw = fz::ui::draw_profile();
     if (draw.passes > 0) {
-      // Our drawing callback per pass, then what each kind of call cost in total, as "calls/ms".
       char kinds[160];
       int used = 0;
       for (int k = 0; k < fz::ui::DrawProfile::kKinds && used < static_cast<int>(sizeof(kinds)) - 24; ++k) {
@@ -223,9 +274,22 @@ void on_touch_log(lv_event_t* e) {
            lv_event_get_code(e) == LV_EVENT_PRESSED ? "down" : "up");
 }
 
+void init_nvs() {
+  esp_err_t err = nvs_flash_init();
+  if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    ESP_ERROR_CHECK(nvs_flash_erase());
+    err = nvs_flash_init();
+  }
+  ESP_ERROR_CHECK(err);
+}
+
 }  // namespace
 
 extern "C" void app_main(void) {
+  init_nvs();
+  fz::net::DeviceConfig net_cfg = fz::net::load_config();
+  const char* frame_id = net_cfg.frame_id.empty() ? kDefaultFrameId : net_cfg.frame_id.c_str();
+
   bsp_display_cfg_t cfg = {
       .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
       .rotation = ESP_LV_ADAPTER_ROTATE_270,
@@ -252,12 +316,11 @@ extern "C" void app_main(void) {
     return;
   }
 
-  // Everything below is built once and kept for as long as the firmware runs.
   std::vector<std::uint8_t> files[5] = {FZ_BYTES(GravitasOne_Regular_ttf), FZ_BYTES(LibreFranklin_Regular_ttf),
                                          FZ_BYTES(LibreFranklin_SemiBold_ttf), FZ_BYTES(LibreFranklin_Bold_ttf),
                                          FZ_BYTES(SourceCodePro_Bold_ttf)};
   auto* fonts = new fz::ui::Fonts(files);
-  auto* session = new fz::client::Session(demo::panel(kFrameId, profile->width, profile->height));
+  auto* session = new fz::client::Session(demo::panel(frame_id, profile->width, profile->height));
   auto* app = new fz::ui::App(*session, *fonts, fz::motion::load_motion(FZ_TEXT(assistant_motion_json)),
                               fz::time::Zone::central_europe());
   demo::Hub* hub = new demo::Hub();
@@ -283,6 +346,7 @@ extern "C" void app_main(void) {
   app->set_on_backlight(set_backlight);
   app->attach(screen);
   demo::greet(*session, *hub, FZ_TEXT(wand_7zoll_hochkant_json), kProfile);
+  panel.using_demo = true;
   lv_display_add_event_cb(display, on_frame, LV_EVENT_REFR_READY, nullptr);
   lv_display_add_event_cb(display, on_render_start, LV_EVENT_RENDER_START, nullptr);
   lv_display_add_event_cb(display, on_render_ready, LV_EVENT_RENDER_READY, nullptr);
@@ -305,6 +369,10 @@ extern "C" void app_main(void) {
 #endif
   panel.timer = lv_timer_create(on_tick, 16, nullptr);
   bsp_display_unlock();
-  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer", kFrameId, kProfile, profile->width, profile->height,
-           panel.native != nullptr ? "native" : "canvas");
+
+  fz::net::start(net_cfg);
+
+  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer, net %s", frame_id, kProfile, profile->width, profile->height,
+           panel.native != nullptr ? "native" : "canvas",
+           net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only");
 }

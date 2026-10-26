@@ -135,9 +135,9 @@ TEST_CASE("pictures: the Android panel's template on the 10 inch profile") {
   host::Stage s(repo(), repo() + "/protocol/templates/kueche-flur.json", "kueche-flur", "wall-1280x800");
   pngio::Image home = s.shoot();
   golden(crop(home, s.rect(4, 0, 2, 2)), "10in-weather-2x2-climate");
-  golden(crop(home, s.rect(0, 2, 1, 1)), "10in-light-1x1-dimmed");
-  golden(crop(home, s.rect(4, 2, 2, 2)), "10in-calendar-2x2");
-  golden(crop(home, s.rect(0, 3, 1, 1)), "10in-scene-1x1-todo");
+  golden(crop(home, s.rect(0, 2, 1, 1)), "10in-room-1x1");
+  golden(crop(home, s.rect(4, 3, 2, 1)), "10in-calendar-2x1-next");
+  golden(crop(home, s.rect(0, 3, 1, 1)), "10in-scene-1x1");
 }
 
 TEST_CASE("the tiles have their colours: on is amber, off is the surface") {

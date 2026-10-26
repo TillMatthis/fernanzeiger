@@ -607,7 +607,16 @@ mod tests {
                 .and_then(serde_json::Value::as_str),
             Some("auto")
         );
-        assert!(home.widgets.iter().any(|widget| widget.kind == "light"));
+        assert!(home.widgets.iter().any(|widget| widget.kind == "room"));
+        assert_eq!(
+            home.widgets
+                .iter()
+                .filter(|widget| widget.kind == "room")
+                .count(),
+            6
+        );
+        assert!(home.widgets.iter().any(|widget| widget.kind == "scene"));
+        assert!(home.widgets.iter().all(|widget| widget.kind != "scene_bar"));
         let weather = home
             .widgets
             .iter()
@@ -622,6 +631,7 @@ mod tests {
             .iter()
             .flat_map(|page| page.widgets.iter())
             .all(|widget| widget.kind != "climate"));
+        assert!(family.page("raeume").is_some());
         assert_eq!(
             family
                 .calendars
@@ -654,6 +664,47 @@ mod tests {
         let sample = load("home.json");
         assert_eq!(sample.frame_id, "fernanzeiger-flur-eg");
         assert!(sample.pages.iter().any(|page| page.widgets.is_empty()));
+    }
+
+    #[test]
+    fn wand_7zoll_hochkant_eg_template_validates() {
+        let wall = load("wand-7zoll-hochkant.json");
+        assert_eq!(wall.frame_id, "wand-7zoll-hochkant");
+        assert_eq!(wall.profile_id(), "wall-600x1024");
+        let home = wall.page("home").unwrap();
+        let habitat = home
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "assistent")
+            .unwrap();
+        assert_eq!(
+            (habitat.col, habitat.row, habitat.w, habitat.h),
+            (0, 0, 3, 2)
+        );
+        assert_eq!(
+            home.widgets
+                .iter()
+                .filter(|widget| widget.kind == "room")
+                .count(),
+            6
+        );
+        assert!(home.widgets.iter().any(|widget| widget.kind == "weather"));
+        assert!(home.widgets.iter().any(|widget| widget.kind == "calendar"));
+        assert!(home.widgets.iter().all(|widget| widget.kind != "scene_bar"));
+        let raeume = wall.page("raeume").unwrap();
+        assert_eq!(
+            raeume
+                .widgets
+                .iter()
+                .filter(|widget| widget.kind == "scene")
+                .count(),
+            5
+        );
+        assert!(wall.page("kalender").is_some());
+        assert!(wall
+            .pages
+            .iter()
+            .any(|page| page.hidden && page.id == "diagnose"));
     }
 
     #[test]

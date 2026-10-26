@@ -49,7 +49,7 @@ class IconsContractTest {
         for (kind in defaults.keys()) {
             assertEquals(kind, Icons.get(defaults.getString(kind)), Icons.forKind(kind, null))
         }
-        for (kind in listOf("light", "switch", "cover", "cover_group", "weather", "calendar", "scene", "scene_bar")) {
+        for (kind in listOf("light", "switch", "room", "cover", "cover_group", "weather", "calendar", "scene", "scene_bar")) {
             assertEquals(kind, true, defaults.has(kind))
         }
     }

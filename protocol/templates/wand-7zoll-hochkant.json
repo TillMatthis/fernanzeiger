@@ -45,119 +45,300 @@
           }
         },
         {
-          "id": "wetter",
-          "kind": "weather",
-          "entity_id": "weather.forecast_home",
+          "id": "raum_flur",
+          "kind": "room",
+          "entity_id": "light.flur",
           "col": 0,
           "row": 2,
           "w": 1,
           "h": 1,
           "options": {
-            "tint": "indigo"
+            "label": "Flur",
+            "icon": "door-open",
+            "cover": "cover.flur",
+            "dimmer": true
           }
         },
         {
-          "id": "spots",
-          "kind": "light",
-          "entity_id": "light.essentials_gu10_7",
+          "id": "raum_auffahrt",
+          "kind": "room",
+          "entity_id": "light.auffahrt",
           "col": 1,
           "row": 2,
           "w": 1,
           "h": 1,
           "options": {
-            "label": "Küche Spots"
+            "label": "Auffahrt",
+            "icon": "activity",
+            "cover": "cover.auffahrt",
+            "dimmer": true
           }
         },
         {
-          "id": "szenen",
-          "kind": "scene_bar",
-          "entity_id": [
-            "scene.morgen",
-            "scene.essen",
-            "scene.film",
-            "scene.alles_aus",
-            "scene.nacht"
-          ],
-          "col": 0,
-          "row": 3,
-          "w": 3,
+          "id": "raum_wohnen",
+          "kind": "room",
+          "entity_id": "light.wohnzimmer",
+          "col": 2,
+          "row": 2,
+          "w": 1,
           "h": 1,
           "options": {
-            "label": "Szenen"
+            "label": "Wohnen",
+            "icon": "sofa",
+            "cover": "cover.wohnen_links",
+            "dimmer": true
+          }
+        },
+        {
+          "id": "raum_essen",
+          "kind": "room",
+          "entity_id": "light.esszimmer",
+          "col": 0,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Essen",
+            "icon": "utensils",
+            "cover": "cover.esstisch",
+            "color": true,
+            "dimmer": true
+          }
+        },
+        {
+          "id": "raum_kueche",
+          "kind": "room",
+          "entity_id": "light.kueche",
+          "col": 1,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche",
+            "icon": "utensils",
+            "cover": "cover.kuche",
+            "dimmer": true
+          }
+        },
+        {
+          "id": "raum_buero",
+          "kind": "room",
+          "entity_id": "light.buero",
+          "col": 2,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Büro",
+            "icon": "activity",
+            "cover": "cover.buero",
+            "dimmer": true
+          }
+        },
+        {
+          "id": "wetter",
+          "kind": "weather",
+          "entity_id": "weather.forecast_home",
+          "col": 0,
+          "row": 4,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "tint": "indigo",
+            "climate": "climate.zuhause_zone_1_circuit_0_climate",
+            "label": "Wetter"
+          }
+        },
+        {
+          "id": "termine",
+          "kind": "calendar",
+          "entity_id": [
+            "calendar.familie",
+            "calendar.stundenplan",
+            "calendar.martina_arbeit"
+          ],
+          "col": 1,
+          "row": 4,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "mode": "next",
+            "label": "Nächster Termin",
+            "calendars": [
+              "familie",
+              "schule",
+              "martina"
+            ]
           }
         }
       ]
     },
     {
-      "id": "licht",
-      "title": "Licht",
+      "id": "raeume",
+      "title": "Räume",
       "hidden": false,
       "type": "grid",
       "widgets": [
         {
-          "id": "esstisch",
-          "kind": "light",
-          "entity_id": "light.itius_e27_rgbw",
+          "id": "rall",
+          "kind": "cover_group",
+          "entity_id": [
+            "cover.flur",
+            "cover.auffahrt",
+            "cover.wohnen_links",
+            "cover.esstisch",
+            "cover.kuche",
+            "cover.buero"
+          ],
           "col": 0,
           "row": 0,
           "w": 2,
-          "h": 2,
+          "h": 1,
           "options": {
-            "label": "Esstisch"
+            "label": "Alle Rollos",
+            "buttons": [
+              "open",
+              "close"
+            ]
           }
         },
         {
-          "id": "decke",
-          "kind": "switch",
-          "entity_id": "switch.kueche_decke",
+          "id": "sz_aus",
+          "kind": "scene",
+          "entity_id": "scene.eg_alles_aus",
           "col": 2,
           "row": 0,
           "w": 1,
           "h": 1,
           "options": {
-            "label": "Küche Decke"
+            "label": "Alles aus",
+            "icon": "zap",
+            "tint": "khaki"
           }
         },
         {
-          "id": "flur",
-          "kind": "light",
-          "entity_id": "TODO.flur_licht",
+          "id": "r_flur",
+          "kind": "room",
+          "entity_id": "light.flur",
+          "col": 0,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Flur",
+            "icon": "door-open",
+            "cover": "cover.flur",
+            "dimmer": true
+          }
+        },
+        {
+          "id": "r_auffahrt",
+          "kind": "room",
+          "entity_id": "light.auffahrt",
+          "col": 1,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Auffahrt",
+            "icon": "activity",
+            "cover": "cover.auffahrt",
+            "dimmer": true
+          }
+        },
+        {
+          "id": "r_wohnen",
+          "kind": "room",
+          "entity_id": "light.wohnzimmer",
           "col": 2,
           "row": 1,
           "w": 1,
           "h": 1,
           "options": {
-            "label": "Flur"
+            "label": "Wohnzimmer",
+            "icon": "sofa",
+            "cover": "cover.wohnen_links",
+            "dimmer": true
           }
         },
         {
-          "id": "rollo_kueche",
-          "kind": "cover",
-          "entity_id": "cover.kuche",
+          "id": "r_essen",
+          "kind": "room",
+          "entity_id": "light.esszimmer",
+          "col": 0,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Esszimmer",
+            "icon": "utensils",
+            "cover": "cover.esstisch",
+            "color": true,
+            "dimmer": true
+          }
+        },
+        {
+          "id": "r_kueche",
+          "kind": "room",
+          "entity_id": "light.kueche",
+          "col": 1,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche",
+            "icon": "utensils",
+            "cover": "cover.kuche",
+            "dimmer": true
+          }
+        },
+        {
+          "id": "r_buero",
+          "kind": "room",
+          "entity_id": "light.buero",
           "col": 2,
           "row": 2,
           "w": 1,
           "h": 1,
           "options": {
-            "label": "Rollo Küche"
+            "label": "Büro",
+            "icon": "activity",
+            "cover": "cover.buero",
+            "dimmer": true
           }
         },
         {
-          "id": "stehlampe",
-          "kind": "light",
-          "entity_id": "light.essentials_gu10_8",
+          "id": "sz_morgen",
+          "kind": "scene",
+          "entity_id": "scene.eg_morgen",
           "col": 0,
-          "row": 2,
-          "w": 2,
+          "row": 3,
+          "w": 1,
           "h": 1,
           "options": {
-            "label": "Stehlampe"
+            "label": "Guten Morgen",
+            "icon": "sun",
+            "tint": "khaki"
           }
         },
         {
-          "id": "film",
+          "id": "sz_essen",
           "kind": "scene",
-          "entity_id": "scene.film",
+          "entity_id": "scene.eg_essen",
+          "col": 1,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Essen",
+            "icon": "utensils",
+            "tint": "khaki"
+          }
+        },
+        {
+          "id": "sz_film",
+          "kind": "scene",
+          "entity_id": "scene.eg_film",
           "col": 2,
           "row": 3,
           "w": 1,
@@ -168,133 +349,44 @@
           }
         },
         {
-          "id": "rollo_ess",
-          "kind": "cover",
-          "entity_id": "cover.esstisch",
+          "id": "sz_nacht",
+          "kind": "scene",
+          "entity_id": "scene.eg_nacht",
           "col": 0,
-          "row": 3,
+          "row": 4,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Nacht",
+            "icon": "moon"
+          }
+        },
+        {
+          "id": "termine2",
+          "kind": "calendar",
+          "entity_id": [
+            "calendar.familie",
+            "calendar.stundenplan",
+            "calendar.martina_arbeit"
+          ],
+          "col": 1,
+          "row": 4,
           "w": 2,
           "h": 1,
           "options": {
-            "label": "Rollo Esszimmer",
-            "buttons": [
-              "open",
-              "stop",
-              "close"
+            "mode": "next",
+            "label": "Nächster Termin",
+            "calendars": [
+              "familie",
+              "schule",
+              "martina"
             ]
           }
-        },
-        {
-          "id": "rollos",
-          "kind": "cover_group",
-          "entity_id": [
-            "cover.kuche",
-            "cover.esstisch",
-            "cover.wohnen_links"
-          ],
-          "col": 0,
-          "row": 4,
-          "w": 2,
-          "h": 1,
-          "options": {
-            "label": "Alle Rollos"
-          }
-        },
-        {
-          "id": "essen",
-          "kind": "scene",
-          "entity_id": "scene.essen",
-          "col": 2,
-          "row": 4,
-          "w": 1,
-          "h": 1,
-          "options": {
-            "label": "Essen",
-            "icon": "utensils",
-            "tint": "khaki"
-          }
         }
       ]
     },
     {
-      "id": "klima",
-      "title": "Klima & Termine",
-      "hidden": false,
-      "type": "grid",
-      "widgets": [
-        {
-          "id": "wetter_gross",
-          "kind": "weather",
-          "entity_id": "weather.forecast_home",
-          "col": 0,
-          "row": 0,
-          "w": 2,
-          "h": 2,
-          "options": {
-            "tint": "indigo",
-            "climate": "climate.zuhause"
-          }
-        },
-        {
-          "id": "heizung",
-          "kind": "climate",
-          "entity_id": "climate.zuhause",
-          "col": 0,
-          "row": 2,
-          "w": 2,
-          "h": 2,
-          "options": {
-            "label": "Heizung"
-          }
-        },
-        {
-          "id": "uhr",
-          "kind": "clock",
-          "entity_id": null,
-          "col": 2,
-          "row": 0,
-          "w": 1,
-          "h": 1,
-          "options": {}
-        },
-        {
-          "id": "heute",
-          "kind": "calendar",
-          "entity_id": [
-            "calendar.familie",
-            "calendar.stundenplan",
-            "calendar.martina_arbeit"
-          ],
-          "col": 2,
-          "row": 1,
-          "w": 1,
-          "h": 1,
-          "options": {
-            "mode": "today",
-            "label": "Heute"
-          }
-        },
-        {
-          "id": "naechster",
-          "kind": "calendar",
-          "entity_id": [
-            "calendar.familie",
-            "calendar.stundenplan",
-            "calendar.martina_arbeit"
-          ],
-          "col": 0,
-          "row": 4,
-          "w": 3,
-          "h": 1,
-          "options": {
-            "mode": "today",
-            "label": "Als Nächstes"
-          }
-        }
-      ]
-    },
-    {
-      "id": "woche",
+      "id": "kalender",
       "title": "Familienkalender",
       "hidden": false,
       "type": "grid",
@@ -345,6 +437,11 @@
             "hours": [
               7,
               21
+            ],
+            "calendars": [
+              "familie",
+              "schule",
+              "martina"
             ]
           }
         }
@@ -372,12 +469,65 @@
           "id": "ha",
           "kind": "diag",
           "entity_id": null,
-          "col": 0,
-          "row": 1,
-          "w": 2,
+          "col": 2,
+          "row": 0,
+          "w": 1,
           "h": 1,
           "options": {
-            "label": "Home Assistant"
+            "label": "Home Assistant",
+            "metric": "ws_connected"
+          }
+        },
+        {
+          "id": "net",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 0,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "WLAN",
+            "metric": "rssi"
+          }
+        },
+        {
+          "id": "ver",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 1,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "App / Template",
+            "metric": "version"
+          }
+        },
+        {
+          "id": "mem",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 2,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Speicher",
+            "metric": "heap"
+          }
+        },
+        {
+          "id": "ents",
+          "kind": "diag_list",
+          "entity_id": null,
+          "col": 0,
+          "row": 2,
+          "w": 3,
+          "h": 2,
+          "options": {
+            "label": "Offene Platzhalter",
+            "metric": "unresolved_entities"
           }
         }
       ]
@@ -390,19 +540,14 @@
       "label": "Home"
     },
     {
-      "page": "licht",
-      "icon": "lightbulb",
-      "label": "Licht"
+      "page": "raeume",
+      "icon": "layout-grid",
+      "label": "Räume"
     },
     {
-      "page": "klima",
-      "icon": "sun",
-      "label": "Klima"
-    },
-    {
-      "page": "woche",
+      "page": "kalender",
       "icon": "calendar",
-      "label": "Woche"
+      "label": "Kalender"
     },
     {
       "page": "__overview",

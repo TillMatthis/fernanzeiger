@@ -1488,7 +1488,7 @@ void Native::sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::st
   };
   const std::string& k = w.kind;
 
-  if (k == "light" || k == "switch") {
+  if (k == "light" || k == "switch" || k == "room") {
     auto found = pic.faces.find(t.key);
     const client::ControlFace* face = found == pic.faces.end() ? nullptr : &found->second;
     bool unavailable = face != nullptr && face->unavailable;

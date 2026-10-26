@@ -14,8 +14,8 @@ class PanelNavTest {
         val nav = PanelNav()
         nav.applyTemplate(family())
         nav.touch(0L)
-        nav.openPage("licht")
-        nav.openOverlay("licht/e1")
+        nav.openPage("raeume")
+        nav.openOverlay("raeume/r_kueche")
         assertFalse(nav.idleDue(59_999L))
         assertTrue(nav.idleDue(60_000L))
         assertTrue(nav.goIdle())
@@ -40,16 +40,36 @@ class PanelNavTest {
     }
 
     @Test
-    fun aDimmerValueOpensTheOverlayAndASwitchDoesNot() {
+    fun aRoomTileTogglesAboveAndOpensTheSheetBelow() {
         val template = family()
-        val spots = template.page("home")!!.widgets.first { it.id == "licht_kueche" }
-        val value = PanelHit.tileAction(spots, dimmer = true, unavailable = false, x = 128f + 40f, y = PanelGrid.y(2) + 160f)
+        val kitchen = template.page("home")!!.widgets.first { it.id == "raum_kueche" }
+        val box = PanelGrid.rect(kitchen.col, kitchen.row, kitchen.w, kitchen.h)
+        val value = PanelHit.tileAction(
+            kitchen,
+            dimmer = true,
+            unavailable = false,
+            x = box.left + 40f,
+            y = box.bottom - 20f,
+        )
         assertEquals(TileAction.Adjust, value)
-        val header = PanelHit.tileAction(spots, dimmer = true, unavailable = false, x = 128f + 40f, y = PanelGrid.y(2) + 30f)
+        val header = PanelHit.tileAction(
+            kitchen,
+            dimmer = true,
+            unavailable = false,
+            x = box.left + 40f,
+            y = box.top + 30f,
+        )
         assertEquals(TileAction.Toggle, header)
-        val deck = template.page("licht")!!.widgets.first { it.id == "k1" }
-        val anywhere = PanelHit.tileAction(deck, dimmer = false, unavailable = false, x = deck.col * 192f + 160f, y = 40f)
-        assertEquals(TileAction.Toggle, anywhere)
+        val wide = template.page("raeume")!!.widgets.first { it.id == "r_wohnen" }
+        val wideBox = PanelGrid.rect(wide.col, wide.row, wide.w, wide.h)
+        val open = PanelHit.tileAction(
+            wide,
+            dimmer = true,
+            unavailable = false,
+            x = wideBox.left + 40f,
+            y = wideBox.bottom - 20f,
+        )
+        assertEquals(TileAction.Adjust, open)
     }
 
     private fun family() = TemplateJson.parse(

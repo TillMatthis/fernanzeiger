@@ -14,7 +14,8 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 
 | Path | What |
 | --- | --- |
-| `components/fz_core/` | Portable core. One `CMakeLists.txt` serves the host build and, later, the ESP-IDF component build. |
+| `components/fz_core/` | Portable core. One `CMakeLists.txt` serves the host build and the ESP-IDF component build. Includes `fz/hub_address.h` (URL / mDNS helpers). |
+| `components/fz_net/` | ESP-IDF only: Wi-Fi (C6), mDNS, WebSocket to `/frame`, NVS config. |
 | `components/fz_ui/` | The panel in LVGL: `App` (the wiring, port of `FrameActivity.kt`), `PanelView` (state, touch and drawing, port of `FrameView.kt`, `FramePainter.kt`, `FeedPainter.kt`), `Painter` (Canvas-like drawing over LVGL's draw API), `Fonts` (TrueType at run time). |
 | `host/` | Host build and tests (doctest, vendored in `host/third_party/`). The tests read `protocol/` and `design/` from the repository. |
 | `host/ui/` | The demo hub and the 7 inch demo template, the headless display, `fz_shots`, the image tests (`ui/tests/`) and their pictures (`ui/golden/`). |
@@ -22,20 +23,37 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 
 ## The firmware (the board)
 
-`CMakeLists.txt`, `main/`, `sdkconfig.defaults` and `partitions.csv` here are the ESP-IDF project for the ESP32-P4 7 inch board, pinned to ESP-IDF v5.5.5, the vendor BSP `waveshare/esp32_p4_wifi6_touch_lcd_7b` 3.0.1 and LVGL 9.5.0 (`main/idf_component.yml`). `fz_core` and `fz_ui` are the same sources the host build compiles. The first version is the spike of `docs/esp32-plan.md` (step S): the panel in portrait at 270° with the portrait wall template and the demo data of the host tools, no Wi-Fi and no hub yet. It logs the frame rate and the free memory once a second.
+`CMakeLists.txt`, `main/`, `sdkconfig.defaults` and `partitions.csv` here are the ESP-IDF project for the ESP32-P4 7 inch board, pinned to ESP-IDF v5.5.5, the vendor BSP `waveshare/esp32_p4_wifi6_touch_lcd_7b` 3.0.1 and LVGL 9.5.0 (`main/idf_component.yml`). `fz_core` and `fz_ui` are the same sources the host build compiles. `fz_net` joins Wi-Fi through the on-board C6 (`esp_wifi_remote` / `esp-hosted`) and opens `/frame` to the hub. With no SSID (or if Wi-Fi/hub fails) the panel keeps the embedded demo template so it still boots.
 
 ```bash
 cd clients/esp32
 . ~/esp/esp-idf/export.sh                  # once per terminal
 patches/apply-idf-patches.sh               # once per ESP-IDF checkout: the display freezes without it
 idf.py set-target esp32p4                  # once
+idf.py menuconfig                          # Fernanzeiger > Network: SSID, password, optional hub URL
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
 
-Flash through the "USB TO UART" port. The log shows `panel up: wand-7zoll-hochkant on wall-600x1024, 600 x 1024` and then, every second, `NN.N fps, NN ticks/s | free: ... KB internal, ... KB PSRAM`. Leave the monitor with `Ctrl+T`, `Ctrl+X`. What to look at on the board:
+### Wi-Fi and hub (first bring-up)
 
-- The Home page of `protocol/templates/wand-7zoll-hochkant.json` with the eyes moving, the clock running, and the rail along the bottom.
-- The fps while the eyes move and while they rest. The plan wants 20 or more, steady, with no tearing.
+1. In `idf.py menuconfig` → **Fernanzeiger → Network (Wi-Fi and hub)**:
+   - **WiFi SSID** / **WiFi password**: your 2.4 GHz network (the C6 has no 5 GHz).
+   - **Hub WebSocket URL**: leave empty to browse `_fernanzeiger._tcp`, or set e.g. `ws://192.168.1.20:8787/frame`.
+   - **Frame id**: default `wand-7zoll-hochkant` (must match a hub template).
+2. Flash through the "USB TO UART" port. NVS keys under namespace `fz` (`wifi_ssid`, `wifi_pass`, `hub_url`, `frame_id`) override Kconfig after you write them; empty SSID → demo only.
+3. On the hub host: run the hub so `/health` answers and mDNS announces (or use a manual URL). Confirm the frame under `GET /api/v1/frames`.
+
+Monitor lines to expect:
+
+- `panel up: wand-7zoll-hochkant on wall-600x1024, … net starting` (or `demo-only` if no SSID).
+- `fz_wifi: got ip …` then either `fz_mdns: found hub at ws://…` or `using configured hub …`.
+- `fz_ws: connected to …` and `hub: session hello`.
+- Every second: `NN.N fps, …`. Leave the monitor with `Ctrl+T`, `Ctrl+X`.
+
+If Wi-Fi or the hub is missing, the log says it is staying on the demo template; the Home page of the embedded `wand-7zoll-hochkant` JSON still runs. What to look at on the board:
+
+- Against a hub: live entities for that frame; the hub lists the panel in `/api/v1/frames` with features `layout_profile`, `rest`, `entity_units`.
+- Demo fallback: eyes moving, clock, rail along the bottom.
 - Touch: tap a rail item, then the light tile. Each point is logged as `touch x y (down|up)` in the 600 × 1024 picture. If it lands elsewhere, change `Fernanzeiger > Touch` in `idf.py menuconfig` (swap, mirror x, mirror y; the defaults are swap and mirror x, as measured on the board at 270°).
 
 **The renderer.** `Fernanzeiger > Renderer` in `idf.py menuconfig` picks how the panel is drawn: native (LVGL objects per tile, `components/fz_lv`, the default) or canvas (one object that draws everything, `components/fz_ui`). What the native one covers so far is in `docs/esp32-rendering.md`.
