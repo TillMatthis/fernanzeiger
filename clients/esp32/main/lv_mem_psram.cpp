@@ -1,13 +1,14 @@
 // LVGL's memory (CONFIG_LV_USE_CUSTOM_MALLOC).
 //
-// Large pieces (glyph bitmaps, snapshot buffers, long label texts) prefer the 32 MB PSRAM so
-// visiting pages does not fill the internal heap (~50 KB per page through the C library's malloc
-// used to, until FreeRTOS could not make a mutex).
+// Most LVGL traffic goes to the 32 MB PSRAM. The C6 SDIO RX path (esp-hosted) needs contiguous
+// DMA-capable *internal* blocks (~4 KB); if every small LVGL object stays in DRAM, free internal
+// falls to 0 KB after the panel comes up and `sdio_rx_get_buffer` / mDNS assert.
 //
-// Small pieces stay in internal RAM. LVGL's FreeRTOS OSAL keeps recursive mutex storage inside
+// Tiny pieces stay in internal RAM. LVGL's FreeRTOS OSAL keeps recursive mutex storage inside
 // structures allocated here (font / tiny_ttf cache locks). FreeRTOS mutexes must not live in
 // PSRAM: taking one asserts in xQueueTakeMutexRecursive (seen on the board while measuring
-// calendar text such as "Friseur Till"). The threshold matches CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL.
+// calendar text such as "Friseur Till"). 256 B fits those locks; 1024 B was packing too many
+// widget/style objects into DRAM. Matches CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL.
 #include <cstddef>
 #include <cstdint>
 
@@ -18,7 +19,7 @@ namespace {
 constexpr std::uint32_t kPsram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr std::uint32_t kInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 // Keep OSAL mutexes / cache lock objects in DRAM. Same cutoff as sdkconfig.defaults.
-constexpr std::size_t kInternalMax = 1024;
+constexpr std::size_t kInternalMax = 256;
 }  // namespace
 
 extern "C" {

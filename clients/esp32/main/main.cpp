@@ -384,7 +384,9 @@ extern "C" void app_main(void) {
 
   fz::net::start(net_cfg);
 
-  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer, net %s", frame_id, kProfile, profile->width, profile->height,
-           panel.native != nullptr ? "native" : "canvas",
-           net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only");
+  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer, net %s | free internal %u KB (DMA largest %u)",
+           frame_id, kProfile, profile->width, profile->height, panel.native != nullptr ? "native" : "canvas",
+           net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only",
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
 }

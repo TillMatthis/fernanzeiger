@@ -32,8 +32,14 @@ cd clients/esp32
 patches/apply-idf-patches.sh               # once per ESP-IDF checkout: the display freezes without it
 idf.py set-target esp32p4                  # once
 idf.py menuconfig                          # Fernanzeiger > Network: SSID, password, optional hub URL
+# If you already had an sdkconfig from before Wi-Fi, force the DMA reserve (defaults do not override):
+sed -i '' 's/^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=.*/CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072/' sdkconfig
+sed -i '' 's/^CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=.*/CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256/' sdkconfig
+grep -q '^CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' sdkconfig || echo 'CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' >> sdkconfig
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
+
+Boot must log `Reserving pool of 128K of internal memory` (not 32K). Prefer a manual **Hub URL** in menuconfig while bringing Wi-Fi up so mDNS is not required.
 
 ### Wi-Fi and hub (first bring-up)
 
