@@ -220,8 +220,10 @@ void on_tick(lv_timer_t* timer) {
   lv_timer_set_period(timer, static_cast<std::uint32_t>(std::clamp<std::int64_t>(wait, 2, 33)));
   if (now - panel.log_at >= 1000) {
     float seconds = static_cast<float>(now - panel.log_at) / 1000.0f;
-    ESP_LOGI(TAG, "%.1f fps, %.0f ticks/s | free: %u KB internal, %u KB PSRAM", static_cast<double>(panel.frames) / seconds,
-             static_cast<double>(panel.ticks) / seconds, static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+    ESP_LOGI(TAG, "%.1f fps, %.0f ticks/s | free: %u KB internal (DMA largest %u), %u KB PSRAM",
+             static_cast<double>(panel.frames) / seconds, static_cast<double>(panel.ticks) / seconds,
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     fz::ui::PanelView::EyeStats eyes =
         panel.native != nullptr ? panel.native->take_eye_stats() : panel.app->view().take_eye_stats();
