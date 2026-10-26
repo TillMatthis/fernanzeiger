@@ -1,6 +1,6 @@
 # Voice
 
-Status: concept. It answers the open questions of `docs/esp32-client.md` (Voice) and step E7 of `docs/esp32-plan.md`: the engines, the agent bridge, the wake word, and the voice. Nothing here is built. Numbers marked *(estimate)* are measured in spike V0 before anything depends on them.
+Status: concept, with a V0 runbook in `deploy/voice/` (compose + measure script). It answers the open questions of `docs/esp32-client.md` (Voice) and step E7 of `docs/esp32-plan.md`: the engines, the agent bridge, the wake word, and the voice. Hub `/audio` and the panel codec path are not built yet. Numbers marked *(estimate)* are measured in spike V0 before anything depends on them.
 
 ## What it has to do
 
@@ -116,7 +116,11 @@ What keeps it fast:
 
 | Step | What | Done when |
 | --- | --- | --- |
-| V0 | Spike on the Zotac, no panel: Speech-to-Phrase and Piper as containers, connected to Home Assistant; a script plays recorded German commands and measures. xAI STT with the same recordings. | Times and hit rates in this doc, against the budget above. |
+| V0 | Spike on the Zotac, no panel: Speech-to-Phrase and Piper as containers, connected to Home Assistant; a script plays recorded German commands and measures. xAI STT with the same recordings. Runbook: `deploy/voice/` (`compose.yaml` + `measure.py`). | Times and hit rates filled in below, against the budget above. |
+
+### V0 results
+
+Not run yet on the Zotac. After `deploy/voice/measure.py --wav …`, paste the `=== V0 measure ===` block here (STT ms, HA ms, Piper first-audio ms, hit/miss per sample).
 | V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. `fz_sim` on a laptop with its microphone as the panel. | A command spoken into the laptop switches a light and the answer plays. |
 | V2 | Panel: codec in and out, ESP-SR front end, tap to talk, playback, the three presets, the microphone mark. | The same on the board. |
 | V3 | Grok mode: entry phrase and tile, xAI STT and chat, the follow-up window, the external mark. | A short conversation with Grok from the panel. |
