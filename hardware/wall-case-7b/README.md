@@ -2,7 +2,7 @@
 
 The 3D-printed wall case for the Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, portrait, USB edge down. The design decisions are in `docs/esp32-board-7b.md` (section "Wall case"); this is the model.
 
-Status: first full bezel and back cover printed. Mechanical fit is good. Default front is **symmetric** (equal white rim; the board sits slightly off-centre in the cavity so the pixels are centred). The outer shell grows a few mm if needed so every side keeps at least 2.4 mm of solid wall — symmetry does not thin a wall. An **asymmetric** front variant is kept for comparison (~104.6 × 177.7 mm; symmetric ~109.3 × 178.2 mm).
+Status: cover↔bezel is **rabbet + snap tongues** (no shell screws) — rabbet for side impact, ten stiff tongues with a deep catch for pull-apart, tuned for stability / rare service. Bump flanks are ~45° for FDM. An older tongue-only snapshot is under `archive/v1-snap-tongues/`. Default front is **symmetric** (equal white rim; the board sits slightly off-centre in the cavity so the pixels are centred). The outer shell grows if needed so every side keeps at least 2.4 mm of solid wall and the rabbet still leaves a solid skin outside the pocket. An **asymmetric** front variant is kept for comparison.
 
 ## What to print
 
@@ -30,18 +30,18 @@ Example for centred symmetric double boxes: print `bezel.stl`, `plate.stl`, and 
 
 1. Speaker into the clips on the **back cover**.
 2. Board onto the cover (4× M2.5 countersunk into the standoffs).
-3. Snap cover+board into the **bezel** (glass under the lip).
+3. Snap cover+board into the **bezel** (glass under the lip): flange into the rabbet, tongues into the grooves. Firm push; meant to stay put, not for frequent opening.
 4. **Plate** on the wall over the Unterputzdose(n). Hang the unit on the plate pegs through the keyholes in the back cover (lift, push on, drop 6 mm).
 
 ## Parts (geometry)
 
 | Part | What it does | Print position |
 | --- | --- | --- |
-| `bezel` | Front: window on the active area (~0.4 mm even black reveal). Symmetric = equal white rim + board shift in the cavity; asymmetric = board fixed, uneven white rim | front face down |
-| `back_cover` | On the board standoffs, speaker clips, snap tongues, keyholes | outer face down |
+| `bezel` | Front: window on the active area (~0.4 mm even black reveal). Symmetric = equal white rim + board shift in the cavity; asymmetric = board fixed, uneven white rim. Rabbet pocket + snap grooves | front face down |
+| `back_cover` | On the board standoffs, speaker clips, rabbet flange, snap tongues, keyholes | outer face down |
 | `plate` | On the flush box; four pegs | wall side down |
 
-From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, then the board to the glass. About 25.1 mm from the wall, 104.6 × 177.7 mm; back edge 3.5 mm off the wall. Bottom wall is wider for the USB-C plug (placeholder 8 mm).
+From the wall: plate 2.5 mm, shadow gap 1.0, back cover 2.4, then the board to the glass. Bottom wall is wider for the USB-C plug (placeholder 8 mm).
 
 ## Run
 
@@ -63,11 +63,11 @@ All sizes are in `P` at the top of `case.py`. `board_7b.json` has STEP-derived n
 - **USB-C plug room** (`bottom_extra`, 8 mm): measure a real flat 90° cable.
 - **Speaker** 3525 or 3020: membrane toward the cover; wire to `SPK` not routed.
 - **Flush boxes**: double = 71 mm centres; ears above/below (`box_axis` v). Ears left/right need more offset (`--box-u`).
-- **Fit**: `clearance` 0.3, `cover_clear` 0.2, `lip_gap` 0.2; peg/keyhole clearances are tight for FDM — try `stl/tests/` first.
+- **Fit**: `clearance` 0.3, `cover_clear` 0.2, `lip_gap` 0.2, `rabbet_clear` 0.2; peg/keyhole clearances are tight for FDM — try `stl/tests/` first.
+- **Snap feel**: ten stiff tongues / 1.0 mm bump above the rabbet shelf — confirm assembly force and that a side bump does not pop the bezel off.
 
 ## Not in the model yet
 
 - Microphone ducts and gaskets (only pinholes).
-- A lock against lifting the unit off the pegs.
 - Access to the ON/OFF lever.
 - Power via the CAN header instead of USB-C (untested).
