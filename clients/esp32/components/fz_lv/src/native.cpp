@@ -6,6 +6,10 @@
 #include <cmath>
 #include <string_view>
 
+#if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
+#endif
+
 #include "fz/boards.h"
 #include "fz/calendar.h"
 #include "fz/time.h"
@@ -1250,7 +1254,15 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
       ++overview_stats_.kept;
       continue;
     }
-    // RGB565 over the page background: half the bytes of ARGB, and nothing to blend when made small
+    // RGB565 over the page background: half the bytes of ARGB, and nothing to blend when made small.
+    // Skip new snapshots when DRAM is thin: sync_tile + tiny_ttf cache locks need internal RAM, and
+    // with Wi-Fi the C6 SDIO pool shares that heap (0 KB free → xQueueTakeMutexRecursive / mDNS OOM).
+#if defined(ESP_PLATFORM)
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 48 * 1024) {
+      ++ov.next;
+      return;
+    }
+#endif
     lv_obj_set_style_bg_color(pg.obj, lv_color_hex(th.day.bg), 0);
     lv_obj_set_style_bg_opa(pg.obj, LV_OPA_COVER, 0);
     if (ov.snap == nullptr) ov.snap = lv_snapshot_create_draw_buf(pg.obj, LV_COLOR_FORMAT_RGB565);

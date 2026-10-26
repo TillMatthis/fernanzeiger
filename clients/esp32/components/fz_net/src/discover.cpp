@@ -51,15 +51,22 @@ std::string discover_hub(std::int32_t timeout_ms) {
     return {};
   }
 
+  // Tear down mDNS when we leave: its RX path keeps allocating small internal buffers and fights
+  // the C6 SDIO DMA pool once the panel is up (mdns_networking: Cannot allocate memory).
+  auto finish = [](std::string url) {
+    mdns_free();
+    return url;
+  };
+
   mdns_result_t* results = nullptr;
   err = mdns_query_ptr("_fernanzeiger", "_tcp", timeout_ms > 0 ? timeout_ms : 5000, 8, &results);
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "query failed: %s", esp_err_to_name(err));
-    return {};
+    return finish({});
   }
   if (results == nullptr) {
     ESP_LOGW(TAG, "no _fernanzeiger._tcp on the LAN");
-    return {};
+    return finish({});
   }
 
   std::string url;
@@ -71,7 +78,7 @@ std::string discover_hub(std::int32_t timeout_ms) {
     }
   }
   mdns_query_results_free(results);
-  return url;
+  return finish(std::move(url));
 }
 
 }  // namespace fz::net

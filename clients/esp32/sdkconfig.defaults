@@ -12,10 +12,10 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
-# Allocations above 256 B prefer PSRAM. LVGL's custom malloc uses the same cutoff (main/lv_mem_psram.cpp)
-# so FreeRTOS mutexes inside tiny OSAL objects stay in DRAM, while widget/style objects do not fill it.
-# A 1 KB cutoff left 0 KB free internal once Wi-Fi + the panel were up (SDIO RX / mDNS then panic).
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+# Allocations above 1 KB prefer PSRAM. LVGL uses the same cutoff (main/lv_mem_psram.cpp) so font-cache
+# OSAL mutexes stay in DRAM (a 256 B cutoff put them in PSRAM and panicked on Alles). Do not lower this
+# without re-checking xQueueTakeMutexRecursive on the board.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
 # esp-hosted SDIO (C6) needs DMA-capable internal buffers for RX (~4 KB). Reserve a fat DMA pool.
 # NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — CMakeLists.txt refuses to
 # configure if this is still the IDF default (32 KB). Wi-Fi also starts before the display in main.cpp.
