@@ -47,6 +47,10 @@ Checks before the first line of firmware (`docs/esp32-bringup.md` is the list to
 
 The 7 inch board is a wall panel. It is mounted in portrait (decided after the rotation benchmark in `docs/esp32-board-7b.md`), so it runs the `wall-600x1024` profile: 3×5 cells of 168 px with the rail along the bottom (see `docs/layout-system.md`). The landscape `wall-1024x600` profile, 5×3 cells with the side rail, stays for a board mounted the other way. The client asks for nothing else: `hello.screen` is the logical size after rotation, 600×1024, and the hub answers with `config.profile` and the template written for this frame. That template is the home template for 3×5, with the same pages and overview as the Android frame; `clients/esp32/host/ui/demo-hochkant.json` is a first version for the host renderer. The room satellites come later with their own profile: no rail, one front page with the assistant tile and the room's controls, and "Alles" as a small tile.
 
+### Device settings (Einstellungen)
+
+Entry is on **Alles**, not a rail destination and not a template page. **Einstellungen is not a view:** it must not appear as another overview card (no page miniature). On Alles it sits visually apart from the screen cards — a separate control under them — and opens a device sheet (Wi‑Fi, hub URL, `frame_id`, brightness, Wi‑Fi reset). Long-press may remain as recovery only.
+
 ## Voice
 
 The path is device, hub, device:

@@ -201,7 +201,7 @@ Done: everything `kueche-flur` uses works on a 5×3 template.
 
 - OTA from the hub (`ota` feature) and asset updates (`assets` feature), with the hub side for both.
 - Crash dump and the last log lines sent to the hub after a crash; visible in `/api/v1/frames`.
-- On-device settings on long-press: hub URL, `frame_id`, brightness, Wi-Fi reset.
+- On-device settings: entry on **Alles**, not as a page/view card. A separate control below the overview screen cards opens **Einstellungen** (hub URL, `frame_id`, brightness, Wi-Fi reset). It must not look like a view miniature. Long-press may stay as recovery only.
 - Night mode from the clock or a Home Assistant sensor if the board has no light sensor.
 Done: a firmware and a motion change reach the board without a cable.
 
