@@ -32,6 +32,7 @@
 #include "fz/motion_doc.h"
 #include "fz/net/config.h"
 #include "fz/net/net.h"
+#include "fz/net/wifi.h"
 #include "fz/session.h"
 #include "fz/theme.h"
 #include "fz/time.h"
@@ -289,6 +290,17 @@ extern "C" void app_main(void) {
   init_nvs();
   fz::net::DeviceConfig net_cfg = fz::net::load_config();
   const char* frame_id = net_cfg.frame_id.empty() ? kDefaultFrameId : net_cfg.frame_id.c_str();
+
+  // C6 SDIO (esp-hosted) allocates DMA buffers from internal RAM. Do that while the heap is still
+  // large — after MIPI + LVGL, free internal drops to ~29 KB and sdmmc_card_init panics the board.
+  if (net_cfg.net_enabled && !net_cfg.wifi_ssid.empty()) {
+    ESP_LOGI(TAG, "Wi-Fi before display (C6 SDIO needs internal DMA); free internal %u KB",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    esp_err_t wifi_err = fz::net::wifi_start_sta(net_cfg.wifi_ssid, net_cfg.wifi_password, 30000);
+    if (wifi_err != ESP_OK) {
+      ESP_LOGW(TAG, "early Wi-Fi failed (%s); panel continues on the demo template", esp_err_to_name(wifi_err));
+    }
+  }
 
   bsp_display_cfg_t cfg = {
       .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),

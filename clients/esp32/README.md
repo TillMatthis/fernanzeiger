@@ -46,8 +46,9 @@ idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 
 Monitor lines to expect:
 
+- `Wi-Fi before display (C6 SDIO needs internal DMA); free internal …` then `fz_wifi: got ip …` **before** the panel UI comes up (SSID set). Bringing the C6 up after the MIPI display starves DMA RAM and reboots in a loop.
 - `panel up: wand-7zoll-hochkant on wall-600x1024, … net starting` (or `demo-only` if no SSID).
-- `fz_wifi: got ip …` then either `fz_mdns: found hub at ws://…` or `using configured hub …`.
+- Then either `fz_mdns: found hub at ws://…` or `using configured hub …`.
 - `fz_ws: connected to …` and `hub: session hello`.
 - Every second: `NN.N fps, …`. Leave the monitor with `Ctrl+T`, `Ctrl+X`.
 

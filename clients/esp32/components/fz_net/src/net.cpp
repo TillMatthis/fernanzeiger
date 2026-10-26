@@ -84,7 +84,12 @@ void drain_link() {
 
 void net_task(void*) {
   set_phase(Phase::WifiConnecting);
-  esp_err_t err = wifi_start_sta(g->config.wifi_ssid, g->config.wifi_password, 30000);
+  esp_err_t err = ESP_OK;
+  if (wifi_sta_up()) {
+    ESP_LOGI(TAG, "Wi-Fi already up from early bring-up");
+  } else {
+    err = wifi_start_sta(g->config.wifi_ssid, g->config.wifi_password, 30000);
+  }
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "Wi-Fi failed (%s); keeping the demo template", esp_err_to_name(err));
     set_phase(Phase::WifiFailed);

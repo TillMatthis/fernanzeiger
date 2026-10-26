@@ -17,9 +17,14 @@ struct WifiStatus {
 
 // Starts netif, the event loop and STA. Blocks until connected or `timeout_ms` elapses.
 // ESP_OK on IP, ESP_ERR_TIMEOUT on give-up, other errors from the stack.
+// Call this *before* the MIPI display when possible: esp-hosted SDIO needs DMA-capable internal
+// RAM that the panel otherwise spends first.
 esp_err_t wifi_start_sta(const std::string& ssid, const std::string& password, std::int32_t timeout_ms = 30000);
 
 WifiStatus wifi_status();
+
+// True after a successful wifi_start_sta (got an IP). The net task skips a second bring-up then.
+bool wifi_sta_up();
 
 // Starts SNTP (pool.ntp.org) once. Safe to call more than once.
 void sntp_start();
