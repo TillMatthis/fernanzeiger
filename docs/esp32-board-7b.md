@@ -112,8 +112,8 @@ What follows from it: the profile `wall-600x1024` in `protocol/profiles/`, 3×5 
 First model in `hardware/wall-case-7b/` (parametric CadQuery, checked against the STEP model, not printed yet; see its README). Settled so far:
 
 - Portrait, USB edge at the bottom (above). Cable, speaker slots and vents point down; the microphones end up on one side edge.
-- Three parts. A bezel with a thin lip over the glass, printed face down. A back cover that screws onto the board's four standoffs and snaps into the bezel with six printed tongues. A wall plate screwed to the flush box, with four pegs that the unit hangs on through keyholes in the back cover (slide down 6 mm). Bezel, board and back cover lift off the plate as one unit. Three parts because of the parts that stand out of the glass outline (touch tail, ON/OFF lever): a flush glass in a two-part shell would need visible gaps.
-- Clean and reduced: a thin rim, large edge radii, no visible screws, the unit's back edge stands 3.5 mm off the wall (plate 2.5 mm, gap 1.0 mm). The glass sits 0.2 mm behind the lip. The panel's black border is uneven (landscape glass in portrait: about 4.0 / 8.7 / 3.1 / 6.6 mm left / right / bottom / top), so the lip is asymmetric and the window follows the active area with a small even reveal (~0.4 mm). The outer white rim is then thicker on the thick-border sides; the pixels look centred. Wider at the bottom for the USB-C plug (placeholder 8 mm more).
+- Three parts. A bezel with a thin lip over the glass, printed face down. A back cover that screws onto the board's four standoffs and joins the bezel screwlessly: continuous rabbet (side impact) plus snap tongues with a deep catch (pull-apart), tuned for stability / rare service — the cover hangs on the wall and carries board + glass + frame. An older tongue-only snapshot is under `hardware/wall-case-7b/archive/v1-snap-tongues/`. A wall plate screwed to the flush box, with four pegs that the unit hangs on through keyholes in the back cover (slide down 6 mm). Bezel, board and back cover lift off the plate as one unit. Three parts because of the parts that stand out of the glass outline (touch tail, ON/OFF lever): a flush glass in a two-part shell would need visible gaps.
+- Clean and reduced: a thin rim, large edge radii, no shell screws on the cover↔bezel join, the unit's back edge stands 3.5 mm off the wall (plate 2.5 mm, gap 1.0 mm). The glass sits 0.2 mm behind the lip. The panel's black border is uneven (landscape glass in portrait: about 4.0 / 8.7 / 3.1 / 6.6 mm left / right / bottom / top). Default front is symmetric: equal white rim, board shifted so the pixels sit in the opening (reveal ~0.4 mm). An asymmetric-lip variant is kept for comparison. Wider at the bottom for the USB-C plug (placeholder 8 mm more).
 - Power: a 230 V to USB-C PD supply in the box (ZQ-P3020C, 30 W); it fits the boxes. It feeds the "USB TO UART" port. The native "USB" port stays free for flashing and logs. The mains side is connected by an electrician.
 - The cable leaves the board edge through a flat USB-C FPC extension with a 90° bend, folded behind the PCB, so the case does not grow by the length of a plug. Flat 90° USB-C cables with a 1.5 mm ribbon exist (USB 2.0, 5 V, 2 to 3 A); none of the listings gives the plug's length past the edge.
 - Speaker: the supplied one is 21 mm tall and does not fit. Till picked a 3525 (35 × 25 mm) or 3020 (30 × 20 mm) rectangular speaker, at most 6 mm thick; the model takes either (`--speaker`). Four corner clips in the back cover hold it on the bare PCB area. It is a flat rectangular speaker with the membrane on the top face, which faces the back cover: the sound goes through a 3.0 mm air gap above the membrane to slots in the bottom edge, centred on the speaker, which also vent the case.
@@ -127,7 +127,7 @@ Open for the case:
 - The USB-C plug's length past the edge (the bottom rim). Measure a real flat 90° cable. The alternative, 5 V into the CAN header, is undocumented (see the electrical table) and needs a bench test first.
 - Whether the 3 mm gap above the speaker, 2.7 mm over the USB-A socket, is a good enough way out for the sound (listen to it on the first print), and whether the speaker's back is sealed.
 - Microphone ducts and gaskets.
-- A lock against lifting the unit off the pegs, and access to the ON/OFF lever.
+- Access to the ON/OFF lever.
 - The real flush box positions for each location.
 
 ## Bring-up results
@@ -142,7 +142,7 @@ Now, with the board (you):
 
 Without the board (me):
 
-1. Done: the portrait EG wall template (`protocol/templates/wand-7zoll-hochkant.json`: Home / Räume / Kalender with the same room groups and `scene.eg_*` ids as `kueche-flur`; see `docs/panel-eg.md`), and the portrait layouts of the week view's filter row and the overview (three columns).
+1. Done: the portrait template for the wall (`protocol/templates/wand-7zoll-hochkant.json`, the demo's pages and real entity ids until each frame gets its own content), and the portrait layouts of the week view's filter row and the overview (three columns).
 2. Done: the parametric model of the bezel, the back cover and the plate (`hardware/wall-case-7b/`).
 3. Pick the flat USB-C extension and measure its plug; then the test prints (the plate, and the top right corner of the bezel and the back cover), then the full parts.
 4. E1 from `docs/esp32-plan.md` on BSP 3.0.1, ESP-IDF v5.5.5 and the `rev3_x` profile, rotated to 270°.

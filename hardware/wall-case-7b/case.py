@@ -8,8 +8,11 @@ Three parts, all in the "unit frame" (millimetres):
 
 The board sits at u 0..97, v 0..164 (the board's own frame is in board_7b.json). Parts:
   bezel       front face with a thin lip over the glass, walls around the board; printed face down
-  back_cover  seats on the four board standoffs, snaps into the bezel; printed outer face down
+  back_cover  seats on the four board standoffs, rabbet + snap tongues into the bezel; printed outer face down
   plate       screwed to the flush box; four pegs hang the unit through keyholes in the back cover
+
+Cover↔bezel is screwless: continuous rabbet (side impact) + snap tongues (pull-apart), tuned for
+stability / rare service. An older tongue-only snapshot is under archive/v1-snap-tongues/.
 
 Run `python case.py --help`. `python case.py --check` also tests every part against the board
 (keep-out boxes from the STEP model) and against the speaker and the USB-C plug.
@@ -39,14 +42,17 @@ P = dict(
     glass_v=(-0.14, 164.14),
     glass_front_w=8.8,
     # Active (pixel) area in the unit frame. The glass has uneven black borders (portrait, USB down):
-    # about 4.0 left, 8.7 right, 3.1 bottom, 6.6 top. The window tracks this, not the glass outline.
+    # about 4.0 left, 8.7 right, 3.1 bottom, 6.6 top.
     active_u=(3.43, 89.86),
     active_v=(2.92, 157.5),
     # Bezel.
     clearance=0.3,  # cavity wall to glass
     wall=2.4,
-    # How much black glass stays visible around the pixels, even on every side. The lip then covers
-    # the rest of the asymmetric border so the opening looks centred. 0 = lip to the active edge.
+    # Front window vs the uneven glass border:
+    #   symmetric (default) — equal white rim; board shifts so the pixels sit in the opening
+    #   asymmetric — window on the active area without shifting the board (uneven white rim; kept as a variant)
+    front="symmetric",
+    # How much black glass stays visible around the pixels (even). 0 = lip to the active edge.
     # Keep a little for the ±0.2 mm active-area tolerance on the panel.
     active_reveal=0.4,
     lip_t=1.2,
@@ -63,14 +69,24 @@ P = dict(
     standoff_top_w=-6.0,
     screw_hole_d=2.8,  # M2.5 clearance
     screw_csk_d=5.4,  # countersunk M2.5 (DIN 7991) head 5.0 mm
-    # Snap tongues: where on which edge. (side, position along the edge)
-    tongues=[("L", 40.0), ("L", 120.0), ("R", 40.0), ("R", 120.0), ("B", 40.0), ("T", 60.0)],
-    tongue_len=14.0,
-    tongue_w=2.0,  # the flexing dimension; keep thin
+    # Cover ↔ bezel: continuous rabbet (side impact) + snap tongues (pull-apart). No shell screws.
+    # Stability-first (service rare): stiff tongues, deep catch; bump flanks ~45° for FDM.
+    rabbet_h=2.0,  # step depth along w from the back face
+    rabbet_w=1.5,  # flange width outward from the cover's edge into the wall
+    rabbet_clear=0.2,  # flange to the wide pocket
+    rabbet_min_skin=1.4,  # solid wall left outside the wide pocket; outer shell grows if needed
+    tongues=[
+        ("L", 35.0), ("L", 80.0), ("L", 125.0),
+        ("R", 35.0), ("R", 80.0), ("R", 125.0),
+        ("B", 35.0), ("B", 70.0),
+        ("T", 50.0), ("T", 85.0),
+    ],
+    tongue_len=18.0,
+    tongue_w=2.5,  # stiffer than the first prints; still snaps for rare service
     slit=1.0,
-    bump=0.7,  # how far the bump stands out of the cover's edge
-    bump_flat=0.2,
-    bump_w0=0.3,  # bump starts this far above the cover's back face
+    bump=1.0,  # deep catch in the bezel groove
+    bump_flat=0.35,
+    bump_w0=0.3,  # bump starts this far above the rabbet shelf (not the bare back face)
     # Plate and pegs. Peg positions are where the pegs sit when the unit hangs.
     plate_gap=1.0,  # cover back face to plate front face; the unit stands plate_t + plate_gap off the wall
     plate_t=2.5,
@@ -123,24 +139,118 @@ P = dict(
 )
 
 
+def _shift_pair(pair, du, dv=None):
+    """Shift a (lo, hi) span. One delta shifts both ends; pass dv to shift a point (u, v)."""
+    if dv is None:
+        return (pair[0] + du, pair[1] + du)
+    return (pair[0] + du, pair[1] + dv)
+
+
+def place_board(p, du, dv):
+    """Copy of p with every board-fixed u/v moved by (du, dv). Pegs and flush boxes stay."""
+    p = dict(p)
+    if du == 0.0 and dv == 0.0:
+        return p
+    p["glass_u"] = _shift_pair(p["glass_u"], du)
+    p["glass_v"] = _shift_pair(p["glass_v"], dv)
+    p["active_u"] = _shift_pair(p["active_u"], du)
+    p["active_v"] = _shift_pair(p["active_v"], dv)
+    p["speaker_centre"] = _shift_pair(p["speaker_centre"], du, dv)
+    p["mic_v"] = tuple(v + dv for v in p["mic_v"])
+    p["plug_u"] = p["plug_u"] + du
+    p["plug_v"] = _shift_pair(p["plug_v"], dv)
+    p["tongues"] = [
+        (side, pos + (dv if side in ("L", "R") else du)) for side, pos in p["tongues"]
+    ]
+    return p
+
+
 def derived(p):
-    """Values computed from P."""
-    d = {}
-    d["cav_u"] = (p["glass_u"][0] - p["clearance"], p["glass_u"][1] + p["clearance"])
-    d["cav_v"] = (p["glass_v"][0] - p["clearance"] - p["bottom_extra"], p["glass_v"][1] + p["clearance"])
-    d["out_u"] = (d["cav_u"][0] - p["wall"], d["cav_u"][1] + p["wall"])
-    d["out_v"] = (d["cav_v"][0] - p["wall"], d["cav_v"][1] + p["wall"])
-    # Window: active area grown by a uniform reveal. Lip over glass is then asymmetric.
+    """Values computed from P.
+
+    front=symmetric: equal white rim; board shifts so the pixels sit in the opening. The outer
+    shell grows just enough (evenly) that every side keeps at least `wall` mm of solid — symmetry
+    must not thin a wall to paper.
+    front=asymmetric: window on the active area, board unshifted (uneven white rim).
+    """
+    c, wall, extra = p["clearance"], p["wall"], p["bottom_extra"]
     r = p["active_reveal"]
-    d["win_u"] = (p["active_u"][0] - r, p["active_u"][1] + r)
-    d["win_v"] = (p["active_v"][0] - r, p["active_v"][1] + r)
-    d["lip_u"] = (d["win_u"][0] - p["glass_u"][0], p["glass_u"][1] - d["win_u"][1])  # left, right
-    d["lip_v"] = (d["win_v"][0] - p["glass_v"][0], p["glass_v"][1] - d["win_v"][1])  # bottom, top
-    d["lip_bottom_w"] = p["glass_front_w"] + p["lip_gap"]
+    gu0, gu1 = p["glass_u"]
+    gv0, gv1 = p["glass_v"]
+    au0, au1 = p["active_u"]
+    av0, av1 = p["active_v"]
+
+    # Nominal cavity / outer from the glass as mounted on the PCB (no board shift).
+    cav_nom_u = (gu0 - c, gu1 + c)
+    cav_nom_v = (gv0 - c - extra, gv1 + c)
+    out_u = (cav_nom_u[0] - wall, cav_nom_u[1] + wall)
+    out_v = (cav_nom_v[0] - wall, cav_nom_v[1] + wall)
+
+    front = p.get("front", "symmetric")
+    if front == "asymmetric":
+        du = dv = 0.0
+        win_u = (au0 - r, au1 + r)
+        win_v = (av0 - r, av1 + r)
+        cav_u, cav_v = cav_nom_u, cav_nom_v
+    else:
+        # Equal rim left/right; top rim matches the side rim; bottom keeps the USB chin.
+        win_w = (au1 - au0) + 2 * r
+        win_h = (av1 - av0) + 2 * r
+        side_rim = (out_u[1] - out_u[0] - win_w) / 2
+        win_u = (out_u[0] + side_rim, out_u[1] - side_rim)
+        win_v1 = out_v[1] - side_rim
+        win_v = (win_v1 - win_h, win_v1)
+        du = win_u[0] - (au0 - r)
+        dv = win_v[0] - (av0 - r)
+        gu = _shift_pair(p["glass_u"], du)
+        gv = _shift_pair(p["glass_v"], dv)
+        cav_u = (gu[0] - c, gu[1] + c)
+        cav_v = (gv[0] - c - extra, gv[1] + c)
+        # Grow the outer shell evenly so the shifted cavity never leaves a side thinner than `wall`.
+        grow_u = max(0.0, (cav_u[1] + wall) - out_u[1], out_u[0] - (cav_u[0] - wall))
+        grow_v = max(0.0, (cav_v[1] + wall) - out_v[1], out_v[0] - (cav_v[0] - wall))
+        out_u = (out_u[0] - grow_u, out_u[1] + grow_u)
+        out_v = (out_v[0] - grow_v, out_v[1] + grow_v)
+
+    d = {
+        "front": front,
+        "board_du": du,
+        "board_dv": dv,
+        "cav_u": cav_u,
+        "cav_v": cav_v,
+        "out_u": out_u,
+        "out_v": out_v,
+        "win_u": win_u,
+        "win_v": win_v,
+        "wall_u": (cav_u[0] - out_u[0], out_u[1] - cav_u[1]),
+        "wall_v": (cav_v[0] - out_v[0], out_v[1] - cav_v[1]),
+        "lip_u": (win_u[0] - (gu0 + du), (gu1 + du) - win_u[1]),
+        "lip_v": (win_v[0] - (gv0 + dv), (gv1 + dv) - win_v[1]),
+        "rim_u": (win_u[0] - out_u[0], out_u[1] - win_u[1]),
+        "rim_v": (win_v[0] - out_v[0], out_v[1] - win_v[1]),
+        "lip_bottom_w": p["glass_front_w"] + p["lip_gap"],
+    }
     d["front_w"] = d["lip_bottom_w"] + p["lip_t"]
     d["back_w"] = p["cover_inner_w"] - p["cover_t"]
-    d["cover_u"] = (d["cav_u"][0] + p["cover_clear"], d["cav_u"][1] - p["cover_clear"])
-    d["cover_v"] = (d["cav_v"][0] + p["cover_clear"], d["cav_v"][1] - p["cover_clear"])
+    d["cover_u"] = (cav_u[0] + p["cover_clear"], cav_u[1] - p["cover_clear"])
+    d["cover_v"] = (cav_v[0] + p["cover_clear"], cav_v[1] - p["cover_clear"])
+    # Rabbet: wide pocket at the back for the cover flange; keep a solid skin outside it.
+    rw, rc, skin = p["rabbet_w"], p["rabbet_clear"], p["rabbet_min_skin"]
+    d["flange_u"] = (d["cover_u"][0] - rw, d["cover_u"][1] + rw)
+    d["flange_v"] = (d["cover_v"][0] - rw, d["cover_v"][1] + rw)
+    d["wide_u"] = (d["flange_u"][0] - rc, d["flange_u"][1] + rc)
+    d["wide_v"] = (d["flange_v"][0] - rc, d["flange_v"][1] + rc)
+    grow_u = max(0.0, (out_u[0] + skin) - d["wide_u"][0], d["wide_u"][1] - (out_u[1] - skin))
+    grow_v = max(0.0, (out_v[0] + skin) - d["wide_v"][0], d["wide_v"][1] - (out_v[1] - skin))
+    if grow_u or grow_v:
+        out_u = (out_u[0] - grow_u, out_u[1] + grow_u)
+        out_v = (out_v[0] - grow_v, out_v[1] + grow_v)
+        d["out_u"], d["out_v"] = out_u, out_v
+        d["wall_u"] = (cav_u[0] - out_u[0], out_u[1] - cav_u[1])
+        d["wall_v"] = (cav_v[0] - out_v[0], out_v[1] - cav_v[1])
+        d["rim_u"] = (win_u[0] - out_u[0], out_u[1] - win_u[1])
+        d["rim_v"] = (win_v[0] - out_v[0], out_v[1] - win_v[1])
+    d["rabbet_w1"] = d["back_w"] + p["rabbet_h"]  # end of the wide pocket / flange along w
     d["plate_front_w"] = d["back_w"] - p["plate_gap"]
     d["plate_back_w"] = d["plate_front_w"] - p["plate_t"]
     return d
@@ -209,17 +319,15 @@ def tongue_anchor(side, pos, d):
     return {"R": (cu[1], pos), "L": (cu[0], pos), "T": (pos, cv[1]), "B": (pos, cv[0])}[side]
 
 
-# Bump profile (a, w), a = outward from the cover's edge: a ridge with a 45 degree ramp on each
-# flank (the underside prints without support) and a short flat. The groove in the bezel's wall
-# is the same ridge, 0.2 deeper and 0.15 wider on each flank. Both are cut at the cover's back
-# face = the bezel's back edge, so w is counted from there.
+# Bump profile (a, w): ~45° ramps (prints without support, cover outer-face down) and a short flat.
+# Seated above the rabbet shelf so the flange takes shear and the bump takes pull-apart.
 def bump_points(p, d):
-    b, f, w0 = p["bump"], p["bump_flat"], d["back_w"] + p["bump_w0"]
+    b, f, w0 = p["bump"], p["bump_flat"], d["rabbet_w1"] + p["bump_w0"]
     return [(-0.1, w0), (b, w0 + b + 0.1), (b, w0 + b + 0.1 + f), (-0.1, w0 + 2 * (b + 0.1) + f)]
 
 
 def groove_points(p, d):
-    b, f, w0 = p["bump"], p["bump_flat"], d["back_w"] + p["bump_w0"]
+    b, f, w0 = p["bump"], p["bump_flat"], d["rabbet_w1"] + p["bump_w0"]
     return [
         (-0.1, w0 - 0.15),
         (b + 0.2, w0 + b + 0.15),
@@ -285,7 +393,16 @@ def apply_layout(p, name, box_u=None, axis=None, box_align="left"):
             u0 = d["out_u"][0] + BOX_MOUTH_D / 2
         p["boxes"] = [(u0, mid_v - BOX_PITCH_COMBINATION / 2), (u0, mid_v + BOX_PITCH_COMBINATION / 2)]
         p["wall_plugs"] = False
-        p["pegs"] = [(9.0, 70.0), (9.0, 142.0), (80.0, 70.0), (80.0, 142.0)]
+        # Pegs centred on the unit horizontally (71 mm apart). Vertically they stay clear of the
+        # box openings: same v as the boxes would collide on a left-aligned plate.
+        peg_du = 35.5
+        peg_v0, peg_v1 = mid_v - 15.0, mid_v + 57.0  # was 70 / 142 for mid_v ≈ 85
+        p["pegs"] = [
+            (mid_u - peg_du, peg_v0),
+            (mid_u - peg_du, peg_v1),
+            (mid_u + peg_du, peg_v0),
+            (mid_u + peg_du, peg_v1),
+        ]
         p["plate_u"] = p["plate_v"] = None
         p["cable_window"] = (u0, p["boxes"][0][1], 16.0, 6.0)  # over the lower box, where the PSU sits
     elif box_u is not None:
@@ -293,6 +410,14 @@ def apply_layout(p, name, box_u=None, axis=None, box_align="left"):
         p["plate_u"] = p["plate_v"] = None
     if axis:
         p["box_axis"] = axis
+        p["plate_u"] = p["plate_v"] = None
+    # Single (and any unset plate): centre the stock pegs on the unit mid-u.
+    if name == "single" and box_u is None and not axis:
+        d = derived(p)
+        mid_u = (d["out_u"][0] + d["out_u"][1]) / 2
+        half = (max(u for u, _ in p["pegs"]) - min(u for u, _ in p["pegs"])) / 2
+        vs = sorted({v for _, v in p["pegs"]})
+        p["pegs"] = [(mid_u - half, vs[0]), (mid_u + half, vs[0]), (mid_u - half, vs[1]), (mid_u + half, vs[1])]
         p["plate_u"] = p["plate_v"] = None
     if p["plate_u"] is None or p["plate_v"] is None:
         p["plate_u"], p["plate_v"] = plate_extent(p)
@@ -313,27 +438,37 @@ def make_bezel(p, d):
     cav = box(*d["cav_u"], *d["cav_v"], d["back_w"] - 1.0, d["lip_bottom_w"], 0.3)
     body = body.cut(cav)
 
-    # Window: centred on the active area (asymmetric lip over the glass's uneven black border).
+    # Window: active area (+ reveal). Symmetric front: equal white rim. Asymmetric: board unshifted.
     win = box(
         d["win_u"][0], d["win_u"][1], d["win_v"][0], d["win_v"][1],
         d["lip_bottom_w"] - 0.1, d["front_w"] + 1.0, 1.5,
     )
     body = body.cut(win)
 
-    # Lead-in chamfer on the inner back edge of the wall.
+    # Wide pocket at the back for the cover's rabbet flange (skipped when rabbet_h is 0).
+    if p["rabbet_h"] > 0.1:
+        body = body.cut(box(*d["wide_u"], *d["wide_v"], d["back_w"] - 1.0, d["rabbet_w1"]))
+
+    # Lead-in chamfer on the inner back edge of the wide pocket (or the cavity if no rabbet).
     try:
+        u0, u1 = (d["wide_u"] if p["rabbet_h"] > 0.1 else d["cav_u"])
+        v0, v1 = (d["wide_v"] if p["rabbet_h"] > 0.1 else d["cav_v"])
         body = body.faces("<Z").edges(cq.selectors.BoxSelector(
-            (d["cav_u"][0] - 0.01, d["cav_v"][0] - 0.01, d["back_w"] - 0.01),
-            (d["cav_u"][1] + 0.01, d["cav_v"][1] + 0.01, d["back_w"] + 0.01))).chamfer(0.5)
+            (u0 - 0.01, v0 - 0.01, d["back_w"] - 0.01),
+            (u1 + 0.01, v1 + 0.01, d["back_w"] + 0.01))).chamfer(0.5)
     except Exception:
         pass
 
-    # Relief for the touch FPC tail, which reaches 1 mm past the glass edge on the right.
-    tail_v = (164.0 - 27.16 - 0.5, 164.0 - 8.86 + 0.5)
-    tail_u_end = BOARD_U + 2.59 + 0.3
-    body = body.cut(box(d["cav_u"][1] - 0.1, tail_u_end, tail_v[0], tail_v[1], 3.2, d["lip_bottom_w"] + 0.1))
+    # Relief for the touch FPC tail (past the glass on the right). Pocket into the side wall from
+    # the cavity, but leave a solid outer skin (do not punch a hole through the shell).
+    du, dv = d["board_du"], d["board_dv"]
+    tail_v = (164.0 - 27.16 - 0.5 + dv, 164.0 - 8.86 + 0.5 + dv)
+    min_skin = 1.2
+    tail_u_end = min(BOARD_U + 2.59 + 0.3 + du, d["out_u"][1] - min_skin)
+    if tail_u_end > d["cav_u"][1]:
+        body = body.cut(box(d["cav_u"][1] - 0.1, tail_u_end, tail_v[0], tail_v[1], 3.2, d["lip_bottom_w"] + 0.1))
 
-    # Snap grooves for the cover's tongues. Local a = 0 is the cover's edge; the cavity wall is
+    # Snap grooves above the rabbet shelf. Local a = 0 is the cover's edge; the cavity wall is
     # cover_clear further out, so the groove starts at the wall.
     for side, pos in p["tongues"]:
         a = tongue_anchor(side, pos, d)
@@ -348,11 +483,11 @@ def make_bezel(p, d):
         )
 
     # Vents and speaker outlet, bottom wall.
-    w0, w1 = p["vent_w_range"]
+    vw0, vw1 = p["vent_w_range"]
     vent_u0 = p["speaker_centre"][0] - ((p["vent_n"] - 1) * p["vent_pitch"] + p["vent_w"]) / 2
     for i in range(p["vent_n"]):
         u = vent_u0 + i * p["vent_pitch"]
-        body = body.cut(box(u, u + p["vent_w"], d["out_v"][0] - 0.5, d["cav_v"][0] + 0.5, w0, w1))
+        body = body.cut(box(u, u + p["vent_w"], d["out_v"][0] - 0.5, d["cav_v"][0] + 0.5, vw0, vw1))
     return body
 
 
@@ -364,14 +499,15 @@ def speaker_dims(p):
 def make_cover(p, d):
     cu, cv = d["cover_u"], d["cover_v"]
     plate = box(*cu, *cv, d["back_w"], p["cover_inner_w"], 0.5)
+    du, dv = d["board_du"], d["board_dv"]
 
     # Standoff pads and countersunk screw holes.
     stand = json.loads((HERE / "board_7b.json").read_text())["standoffs"]["centres"]
     for x, y in stand:
-        u, v = BOARD_U - y, BOARD_V - x
+        u, v = BOARD_U - y + du, BOARD_V - x + dv
         plate = plate.union(cyl(u, v, p["cover_inner_w"] - 0.01, p["standoff_top_w"], p["pad_d"]))
     for x, y in stand:
-        u, v = BOARD_U - y, BOARD_V - x
+        u, v = BOARD_U - y + du, BOARD_V - x + dv
         plate = plate.cut(cyl(u, v, d["back_w"] - 0.1, p["standoff_top_w"] + 0.1, p["screw_hole_d"]))
         csk_h = (p["screw_csk_d"] - p["screw_hole_d"]) / 2
         plate = plate.cut(cone(u, v, d["back_w"] - 0.01, p["screw_csk_d"], p["screw_hole_d"], csk_h + 0.01))
@@ -403,7 +539,14 @@ def make_cover(p, d):
     cwu, cwv, sw, sh = p["cable_window"]
     plate = plate.cut(box(cwu - sw / 2, cwu + sw / 2, cwv - sh / 2, cwv + sh / 2, d["back_w"] - 0.1, p["cover_inner_w"] + 0.1, 1.5))
 
-    # Snap tongues: an L-shaped slit frees a strip along the edge; a bump on its free end.
+    # Rabbet flange: outer ring only (a solid slab would refill the keyholes). Slightly short along w.
+    if p["rabbet_h"] > 0.1:
+        flange = box(*d["flange_u"], *d["flange_v"], d["back_w"], d["rabbet_w1"] - 0.15).cut(
+            box(cu[0], cu[1], cv[0], cv[1], d["back_w"] - 0.1, d["rabbet_w1"] + 0.1)
+        )
+        plate = plate.union(flange)
+
+    # Snap tongues: an L-shaped slit frees a strip along the edge; a ~45° bump above the rabbet shelf.
     L, tw, sl = p["tongue_len"], p["tongue_w"], p["slit"]
     for side, pos in p["tongues"]:
         a = tongue_anchor(side, pos, d)
@@ -455,17 +598,19 @@ def board_to_unit(b):
 
 
 def make_board(p, d):
+    du, dv = d["board_du"], d["board_dv"]
     data = json.loads((HERE / "board_7b.json").read_text())
     solids = []
     for b in data["keepout_boxes"]["boxes"]:
         u0, u1, v0, v1, w0, w1 = board_to_unit(b)
+        u0, u1, v0, v1 = u0 + du, u1 + du, v0 + dv, v1 + dv
         if w1 - w0 > 0.05 and u1 - u0 > 0.05 and v1 - v0 > 0.05:
             solids.append(box(u0, u1, v0, v1, w0, w1))
     # PCB plus the LCD module and the glass in front of it, then the touch tail.
-    solids.append(box(0.0, BOARD_U, 0.0, BOARD_V, 0.0, 1.6))
-    solids.append(box(-0.05, BOARD_U + 0.85, 0.0, BOARD_V, 1.6, 8.2))
+    solids.append(box(0.0 + du, BOARD_U + du, 0.0 + dv, BOARD_V + dv, 0.0, 1.6))
+    solids.append(box(-0.05 + du, BOARD_U + 0.85 + du, 0.0 + dv, BOARD_V + dv, 1.6, 8.2))
     solids.append(box(p["glass_u"][0], p["glass_u"][1], p["glass_v"][0], p["glass_v"][1], 8.2, p["glass_front_w"]))
-    solids.append(box(BOARD_U + 0.0, BOARD_U + 2.59, 164.0 - 27.16, 164.0 - 8.86, 5.7, 8.3))
+    solids.append(box(BOARD_U + du, BOARD_U + 2.59 + du, 164.0 - 27.16 + dv, 164.0 - 8.86 + dv, 5.7, 8.3))
     out = solids[0]
     for s in solids[1:]:
         out = out.union(s, clean=False)
@@ -564,9 +709,28 @@ def run_checks(parts, p, d):
     print(f"            membrane to cover: {gap:.1f} mm of air")
     expect_zero("USB-C plug / board", plug, board)
 
-    # The tongues must really stand out of the cover's edge, one per listed tongue, so the
-    # zero overlap with the bezel above means they sit in their grooves.
+    # Rabbet flange must stand outside the cover's edge (into the bezel's wide pocket).
     cu, cv = d["cover_u"], d["cover_v"]
+    fu, fv = d["flange_u"], d["flange_v"]
+    flange_zone = box(fu[0], fu[1], fv[0], fv[1], d["back_w"] - 0.1, d["rabbet_w1"]).cut(
+        box(cu[0] - 0.05, cu[1] + 0.05, cv[0] - 0.05, cv[1] + 0.05, d["back_w"] - 1, d["rabbet_w1"] + 1)
+    )
+    v = overlap(parts["back_cover"], flange_zone)
+    status = "ok" if v > 10.0 else "WRONG"
+    if status == "WRONG":
+        ok = False
+    print(f"  {status:9s} rabbet flange outside the cover edge: {v:.1f} mm3")
+
+    skin = min(
+        d["wide_u"][0] - d["out_u"][0], d["out_u"][1] - d["wide_u"][1],
+        d["wide_v"][0] - d["out_v"][0], d["out_v"][1] - d["wide_v"][1],
+    )
+    status = "ok" if skin >= p["rabbet_min_skin"] - 0.01 else "WRONG"
+    if status == "WRONG":
+        ok = False
+    print(f"  {status:9s} solid skin outside the rabbet pocket: {skin:.2f} mm (min {p['rabbet_min_skin']})")
+
+    # Tongues must stand out of the cover's edge so zero cover/bezel overlap means they sit in grooves.
     big = 50.0
     zones = {
         "R": box(cu[1] + 0.05, cu[1] + big, cv[0] - big, cv[1] + big, d["back_w"] - 1, 5),
@@ -598,9 +762,9 @@ def run_checks(parts, p, d):
     v = overlap(parts["bezel"], moved)
     print(f"  control   bezel / board moved 1.5 mm: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
-    plain = make_bezel(dict(p, tongues=[]), d)
+    plain = make_bezel(dict(p, tongues=[], rabbet_h=0.0), d)
     v = overlap(plain, parts["back_cover"])
-    print(f"  control   cover / bezel without grooves: overlap {v:.2f} mm3 (must be > 0)")
+    print(f"  control   cover / bezel without rabbet or grooves: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
     v = overlap(parts["plate"].translate((2.5, 0, 0)), parts["back_cover"])
     print(f"  control   pegs / cover with the plate moved 2.5 mm sideways: overlap {v:.2f} mm3 (must be > 0)")
@@ -628,14 +792,111 @@ def corner_cut(shape, d, size=60.0):
     return shape.intersect(b)
 
 
-def export(shape, path):
-    cq.exporters.export(shape, str(path) + ".step")
+def export(shape, path, step=True):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if step:
+        cq.exporters.export(shape, str(path) + ".step")
     cq.exporters.export(shape, str(path) + ".stl", tolerance=0.02, angularTolerance=0.1)
+
+
+def variant_dirname(front, boxes, box_align):
+    """One folder per printable kit: only the parts for that choice."""
+    if boxes == "single":
+        return f"{front}_single"
+    align = "centered" if box_align == "center" else box_align
+    return f"{front}_double_{align}"
+
+
+def part_basename(n, speaker):
+    """Short names inside a variant folder (folder already encodes the layout)."""
+    if n == "back_cover":
+        return f"back_cover_{speaker}"
+    return n
+
+
+def build_parts(front, boxes, box_align, speaker, box_u=None, box_axis=None):
+    p = apply_layout(dict(P, speaker=speaker, front=front), boxes, box_u, box_axis, box_align)
+    d = derived(p)
+    p = place_board(p, d["board_du"], d["board_dv"])
+    parts = {"bezel": make_bezel(p, d), "back_cover": make_cover(p, d), "plate": make_plate(p, d)}
+    return p, d, parts
+
+
+def print_summary(p, d, parts):
+    out_u, out_v = d["out_u"], d["out_v"]
+    depth = d["front_w"] - d["plate_back_w"]
+    print(f"unit {out_u[1] - out_u[0]:.1f} x {out_v[1] - out_v[0]:.1f} mm, {depth:.1f} mm from the wall "
+          f"(plate {p['plate_t']}, gap {p['plate_gap']}, case {d['front_w'] - d['back_w']:.1f})")
+    print(f"  front {d['front']}: board shift u/v {d['board_du']:+.2f}/{d['board_dv']:+.2f} mm")
+    print(f"  solid wall L/R {d['wall_u'][0]:.2f}/{d['wall_u'][1]:.2f} mm, "
+          f"B/T {d['wall_v'][0]:.2f}/{d['wall_v'][1]:.2f} mm (min {p['wall']})")
+    print(f"  white rim L/R {d['rim_u'][0]:.2f}/{d['rim_u'][1]:.2f} mm, "
+          f"B/T {d['rim_v'][0]:.2f}/{d['rim_v'][1]:.2f} mm")
+    print(f"  lip over glass L/R {d['lip_u'][0]:.2f}/{d['lip_u'][1]:.2f} mm, "
+          f"B/T {d['lip_v'][0]:.2f}/{d['lip_v'][1]:.2f} mm (reveal {p['active_reveal']:.2f})")
+    for n, s in parts.items():
+        bb = s.val().BoundingBox()
+        print(f"  {n:11s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm, {s.val().Volume() / 1000:.1f} cm3")
+
+
+def pack_stl(stldir, check=False):
+    """Write stl/<variant>/ with only the parts for that kit (both speaker covers in each)."""
+    import shutil
+
+    stldir = Path(stldir)
+    if stldir.exists():
+        shutil.rmtree(stldir)
+    stldir.mkdir(parents=True)
+    layouts = [
+        ("single", "left"),
+        ("double", "left"),
+        ("double", "center"),
+    ]
+    ok = True
+    for front in ("symmetric", "asymmetric"):
+        for boxes, align in layouts:
+            name = variant_dirname(front, boxes, align)
+            outdir = stldir / name
+            print(f"\n=== {name} ===")
+            # Bezel and plate do not depend on the speaker; build once, then each cover.
+            p, d, parts = build_parts(front, boxes, align, "3525")
+            print_summary(p, d, parts)
+            if check:
+                ok = run_checks(parts, p, d) and ok
+            export(to_print_pose("bezel", parts["bezel"], d), outdir / "bezel", step=False)
+            export(to_print_pose("plate", parts["plate"], d), outdir / "plate", step=False)
+            export(to_print_pose("back_cover", parts["back_cover"], d), outdir / "back_cover_3525", step=False)
+            p3020, d3020, parts3020 = build_parts(front, boxes, align, "3020")
+            export(to_print_pose("back_cover", parts3020["back_cover"], d3020), outdir / "back_cover_3020", step=False)
+            print(f"  written {outdir.relative_to(stldir.parent)}")
+    # Corner test pieces (symmetric single is enough to check rabbet / tongues / pegs).
+    tests = stldir / "tests"
+    p, d, parts = build_parts("symmetric", "single", "left", "3525")
+    export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), tests / "test_bezel_corner", step=False)
+    export(to_print_pose("back_cover", corner_cut(parts["back_cover"], d), d), tests / "test_cover_corner", step=False)
+    (stldir / "README.md").write_text(
+        "# Print kits\n\n"
+        "Each folder is one complete set. Print **bezel**, **plate**, and **one** `back_cover_*` "
+        "(3525 or 3020 for your speaker).\n\n"
+        "| Folder | Front | Flush boxes |\n"
+        "| --- | --- | --- |\n"
+        "| `symmetric_single` | equal white rim | one box |\n"
+        "| `symmetric_double_left` | equal white rim | two boxes, unit left edge with the boxes |\n"
+        "| `symmetric_double_centered` | equal white rim | two boxes, centered on the unit |\n"
+        "| `asymmetric_*` | uneven white rim (variant) | same box options |\n"
+        "| `tests` | corner fit checks | — |\n"
+    )
+    print(f"\npacked into {stldir}")
+    return ok
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--speaker", choices=sorted(SPEAKERS), default=P["speaker"])
+    ap.add_argument("--front", choices=("symmetric", "asymmetric"), default=P["front"],
+                    help="symmetric: equal white rim, board shifts to centre the pixels; "
+                         "asymmetric: window on the active area, uneven white rim (variant)")
     ap.add_argument("--boxes", choices=("single", "double"), default="single",
                     help="flush boxes: one, or two one above the other (replacing two vertical switches)")
     ap.add_argument("--box-u", type=float, help="u of the box centres (overrides --box-align)")
@@ -646,21 +907,15 @@ def main():
     ap.add_argument("--check", action="store_true", help="fit checks against the board, speaker and plug")
     ap.add_argument("--no-export", action="store_true")
     ap.add_argument("--tests", action="store_true", help="also write the test prints: top right corner of bezel and cover")
+    ap.add_argument("--pack-stl", action="store_true",
+                    help="rebuild stl/ as one folder per variant (only the parts for that kit)")
     args = ap.parse_args()
 
-    p = apply_layout(dict(P, speaker=args.speaker), args.boxes, args.box_u, args.box_axis, args.box_align)
-    d = derived(p)
-    parts = {"bezel": make_bezel(p, d), "back_cover": make_cover(p, d), "plate": make_plate(p, d)}
+    if args.pack_stl:
+        return 0 if pack_stl(HERE / "stl", check=args.check) else 1
 
-    out_u, out_v = d["out_u"], d["out_v"]
-    depth = d["front_w"] - d["plate_back_w"]
-    print(f"unit {out_u[1] - out_u[0]:.1f} x {out_v[1] - out_v[0]:.1f} mm, {depth:.1f} mm from the wall "
-          f"(plate {p['plate_t']}, gap {p['plate_gap']}, case {d['front_w'] - d['back_w']:.1f})")
-    print(f"  lip over glass L/R {d['lip_u'][0]:.2f}/{d['lip_u'][1]:.2f} mm, "
-          f"B/T {d['lip_v'][0]:.2f}/{d['lip_v'][1]:.2f} mm (reveal {p['active_reveal']:.2f})")
-    for n, s in parts.items():
-        bb = s.val().BoundingBox()
-        print(f"  {n:11s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm, {s.val().Volume() / 1000:.1f} cm3")
+    p, d, parts = build_parts(args.front, args.boxes, args.box_align, args.speaker, args.box_u, args.box_axis)
+    print_summary(p, d, parts)
 
     ok = True
     if args.check:
@@ -668,33 +923,16 @@ def main():
 
     if not args.no_export:
         outdir = Path(args.out)
+        if outdir.resolve() == (HERE / "stl").resolve():
+            outdir = outdir / variant_dirname(args.front, args.boxes, args.box_align)
         outdir.mkdir(parents=True, exist_ok=True)
         for n, s in parts.items():
-            export(to_print_pose(n, s, d), outdir / part_export_name(n, args, p))
+            export(to_print_pose(n, s, d), outdir / part_basename(n, args.speaker))
         if args.tests:
             export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), outdir / "test_bezel_corner")
             export(to_print_pose("back_cover", corner_cut(parts["back_cover"], d), d), outdir / "test_cover_corner")
         print(f"written to {outdir}")
     return 0 if ok else 1
-
-
-def part_export_name(n, args, p):
-    """STL/STEP basename for a part under the chosen layout."""
-    if n == "back_cover":
-        name = f"back_cover_{args.speaker}"
-        if args.boxes != "single":
-            name += f"_{args.boxes}"
-            if p.get("box_align") == "center":
-                name += "_centered"
-        return name
-    if n == "plate":
-        if (args.boxes, p["box_axis"]) == ("single", "v"):
-            return "plate"
-        name = f"plate_{args.boxes}_ears-{p['box_axis']}"
-        if args.boxes == "double" and p.get("box_align") == "center":
-            name += "_centered"
-        return name
-    return n
 
 
 if __name__ == "__main__":
