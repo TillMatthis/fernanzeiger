@@ -115,7 +115,7 @@ A house-wide sound path, separate from the message queue but used by it.
 - Assistant sequences can name a sound on a keyframe (`sound` in `assistant-motion.json`). A looping sequence does not retrigger that sound every cycle unless the key says so.
 - HTTP and MCP gain `play_sound` with a frame target, a sound id, and a priority that obeys quiet hours.
 
-No samples or mixer are chosen yet. The TTS engine and the `speak` route are proposed in `docs/voice-concept.md`.
+Samples and the one-shot mixer are started: `design/sounds/` (`tick`, `listen`, `soft`, `chime`, `alarm` at PCM 16 kHz mono) and `clients/esp32/components/fz_audio` (host-tested mixer with quiet-hours mute except `alarm`). Codec playback on the board, `play_sound` on the hub, and TTS announcements are still open. The TTS engine and the `speak` route are proposed in `docs/voice-concept.md`.
 
 ## Open questions
 

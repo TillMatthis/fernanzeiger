@@ -89,7 +89,7 @@ Indicative; fixed in step E1.
 | --- | --- | --- |
 | `net` | 0 | Wi-Fi, mDNS, WebSocket, the protocol session. Parses on its own task. |
 | `ui` | 1 | LVGL, the model (entities, template, profile), the rig. The only task that touches LVGL. |
-| `audio` | 0 | Later. Capture, front end, playback, `/audio`. |
+| `audio` | 0 | Later for capture and `/audio`. One-shot UI/alert playback uses `fz_audio` (mixer ready on the host; codec out on the board still open). |
 
 `net` and `ui` talk through two queues of parsed messages and intents, never through shared objects.
 
@@ -109,7 +109,7 @@ clients/esp32/
       raster/             eye rasterizer
     fz_ui/                LVGL: grid from profile, rail, overview, one builder per widget kind, habitat
     fz_net/               Wi-Fi, mDNS, WebSocket, OTA, asset fetch
-    fz_audio/             later
+    fz_audio/             one-shot mixer + built-in samples (codec /audio later)
     boards/
       p4_wifi6_7in/       display, touch, backlight, codec for this board
       <satellite>/        later

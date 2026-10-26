@@ -15,6 +15,7 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 | Path | What |
 | --- | --- |
 | `components/fz_core/` | Portable core. One `CMakeLists.txt` serves the host build and the ESP-IDF component build. Includes `fz/hub_address.h` (URL / mDNS helpers). |
+| `components/fz_audio/` | Portable one-shot mixer and built-in UI/alert samples from `design/sounds/` (PCM 16 kHz). Codec playback and `/audio` come later. |
 | `components/fz_net/` | ESP-IDF only: Wi-Fi (C6), mDNS, WebSocket to `/frame`, NVS config. |
 | `components/fz_ui/` | The panel in LVGL: `App` (the wiring, port of `FrameActivity.kt`), `PanelView` (state, touch and drawing, port of `FrameView.kt`, `FramePainter.kt`, `FeedPainter.kt`), `Painter` (Canvas-like drawing over LVGL's draw API), `Fonts` (TrueType at run time). |
 | `host/` | Host build and tests (doctest, vendored in `host/third_party/`). The tests read `protocol/` and `design/` from the repository. |
@@ -109,6 +110,13 @@ What is in `fz_core`:
 | `fz/theme.h` | `design/tokens.json` (embedded at build time): colours, tints, the calendar palette, font files, the type scale, the shape constants. |
 | `fz/icons.h` | `design/icons/lucide/icons.json` (embedded): the SVG path subset Lucide uses, and a stroke rasterizer to an anti-aliased mask. |
 | `fz/raster.h` | The reference renderer for the eyes: anti-aliased, no GPU, every shape, the rounded fill, the ring. Set `FZ_RENDER_DIR` and run the tests to get `presets.png`, all 24 presets on a sheet. |
+
+What is in `fz_audio`:
+
+| Part | What |
+| --- | --- |
+| `fz/audio/sound.h` | Sound ids (`tick`, `listen`, `soft`, `chime`, `alarm`), message-priority defaults, and the embedded PCM samples from `design/sounds/`. |
+| `fz/audio/mixer.h` | One-shot mixer: volume, quiet hours (mute all but `alarm`), priority preemption, pull `render()` into a PCM buffer. |
 
 Code rules (`docs/esp32-plan.md`): C++17, no exceptions, no RTTI, no `iostream`. Errors are return values.
 

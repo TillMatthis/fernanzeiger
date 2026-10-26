@@ -66,7 +66,7 @@ The engines, the agent bridge, the wake word and the voice are in `docs/voice-co
 
 Security: `/frame` has no login by design, and `/audio` carries the microphone of a room. `/audio` therefore needs a per-device token from the start. That is the first piece of the per-client tokens that `docs/system-api-plan.md` lists as open. The microphone streams only between a start and an end, and the screen shows a mark while it does.
 
-Sound from `docs/system-api-plan.md` (UI ticks, alert stingers, announcements) uses the same speaker. Ticks and stingers can be samples in flash; announcements are the downstream of `/audio`.
+Sound from `docs/system-api-plan.md` (UI ticks, alert stingers, announcements) uses the same speaker. Ticks and stingers are the built-in samples in `design/sounds/` played by `fz_audio` (host-tested; codec out on the board still open); announcements are the downstream of `/audio`.
 
 ## The headers
 

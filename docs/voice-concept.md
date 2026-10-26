@@ -120,6 +120,7 @@ What keeps it fast:
 | V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. `fz_sim` on a laptop with its microphone as the panel. | A command spoken into the laptop switches a light and the answer plays. |
 | V2 | Panel: codec in and out, ESP-SR front end, tap to talk, playback, the three presets, the microphone mark. | The same on the board. |
 | V3 | Grok mode: entry phrase and tile, xAI STT and chat, the follow-up window, the external mark. | A short conversation with Grok from the panel. |
+| S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |
 | V4 | `speak` and the announcement sounds. | An agent makes the panel speak. |
 | V5 | Wake word: stock WakeNet, then the microWakeWord spike and the character name. | The panel wakes on the name, also while it plays audio. |
 | V6 | The character voice into Piper. | Every answer in the character voice. |
