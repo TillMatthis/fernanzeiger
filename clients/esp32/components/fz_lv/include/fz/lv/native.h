@@ -159,9 +159,10 @@ class Native : public ui::Renderer {
   void drop_page(const std::string& id);
   // Drop every page tree except `keep_id` (null: drop all). Overview holds none.
   void retain_hot(const std::string* keep_id);
-  // Mark `page_id` and every other template page that shares an entity with it.
+  // Mark `page_id`'s overview picture stale (the hot page changed while shown).
   void mark_overview_dirty(const std::string& page_id);
-  bool overview_needs_picture(const std::string& page_id, bool ready) const;
+  // Hub-facing content of a page (faces, covers, calendar, …) for overview keep/skip.
+  static std::uint64_t page_content_sig(ui::PanelView& view, const model::PageSpec& spec);
   // `miniature`: for the overview's snapshot of a page (no press, no eyes).
   void sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::string>& pressed, std::int64_t now, std::int64_t wall,
                  bool miniature);

@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstdio>
 #include <cmath>
-#include <set>
 #include <string_view>
 
 #if defined(ESP_PLATFORM)
@@ -433,6 +432,7 @@ struct Native::Overview {
     Picture picture, chip;
     Label name, chip_label;
     bool ready = false;  // the picture is there
+    std::uint64_t content_sig = 0;  // hub-facing content when the picture was taken
   };
   lv_obj_t* layer = nullptr;  // in panel coordinates, like a page
   Label title, caption;
@@ -612,38 +612,73 @@ void Native::retain_hot(const std::string* keep_id) {
   }
 }
 
-void Native::mark_overview_dirty(const std::string& page_id) {
-  overview_dirty_[page_id] = true;
-  if (template_ == nullptr) return;
-  const model::PageSpec* src = template_->page(page_id);
-  if (src == nullptr) return;
-  std::set<std::string> entities;
-  for (const model::WidgetSpec& w : src->widgets) {
-    for (const std::string& id : w.entity.all()) entities.insert(id);
-  }
-  if (entities.empty()) return;
-  for (const model::PageSpec& pg : template_->pages) {
-    if (pg.id == page_id) continue;
-    for (const model::WidgetSpec& w : pg.widgets) {
-      bool shared = false;
-      for (const std::string& id : w.entity.all()) {
-        if (entities.count(id)) {
-          shared = true;
-          break;
+void Native::mark_overview_dirty(const std::string& page_id) { overview_dirty_[page_id] = true; }
+
+std::uint64_t Native::page_content_sig(ui::PanelView& view, const model::PageSpec& spec) {
+  const ui::Picture& pic = view.picture();
+  auto mix = [](std::uint64_t h, std::uint64_t v) {
+    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    return h;
+  };
+  auto mix_str = [&](std::uint64_t h, const std::string& s) {
+    for (unsigned char c : s) h = mix(h, c);
+    return mix(h, s.size());
+  };
+  std::uint64_t h = 0xcbf29ce484222325ull;
+  h = mix_str(h, spec.id);
+  for (const model::WidgetSpec& w : spec.widgets) {
+    h = mix_str(h, w.id);
+    h = mix_str(h, w.kind);
+    std::string key = model::widget_key(spec.id, w.id);
+    if (auto it = pic.faces.find(key); it != pic.faces.end()) {
+      const client::ControlFace& f = it->second;
+      h = mix(h, f.on);
+      h = mix(h, static_cast<std::uint64_t>(f.brightness));
+      h = mix(h, f.unavailable);
+      h = mix_str(h, f.entity_id);
+    }
+    for (const std::string& id : w.entity.all()) {
+      h = mix_str(h, id);
+      if (pic.feed.flashing.count(id)) h = mix(h, 1);
+      if (auto it = pic.feed.covers.find(id); it != pic.feed.covers.end()) {
+        h = mix(h, static_cast<std::uint64_t>(it->second.motion));
+        h = mix(h, it->second.position.value_or(-1));
+      }
+      if (auto it = pic.feed.climates.find(id); it != pic.feed.climates.end()) {
+        h = mix_str(h, it->second.mode);
+        h = mix(h, it->second.current.value_or(-1));
+        h = mix(h, it->second.target.value_or(-1));
+        h = mix(h, it->second.unavailable);
+      }
+      if (auto it = pic.feed.sensors.find(id); it != pic.feed.sensors.end()) {
+        h = mix_str(h, it->second.state);
+      }
+      if (auto it = pic.feed.scene_names.find(id); it != pic.feed.scene_names.end()) h = mix_str(h, it->second);
+      if (auto cover = w.option_text("cover")) {
+        if (auto it = pic.feed.covers.find(*cover); it != pic.feed.covers.end()) {
+          h = mix_str(h, *cover);
+          h = mix(h, static_cast<std::uint64_t>(it->second.motion));
+          h = mix(h, it->second.position.value_or(-1));
         }
       }
-      if (shared) {
-        overview_dirty_[pg.id] = true;
-        break;
+    }
+    if (w.kind == "calendar" || w.kind == "weather") {
+      if (auto it = pic.feed.week_filters.find(spec.id); it != pic.feed.week_filters.end()) h = mix_str(h, it->second);
+      h = mix(h, pic.feed.events.size());
+      for (const proto::CalendarEvent& e : pic.feed.events) {
+        h = mix_str(h, e.entity_id);
+        h = mix_str(h, e.summary);
+        h = mix(h, static_cast<std::uint64_t>(e.start_ms));
+        h = mix(h, static_cast<std::uint64_t>(e.end_ms));
+      }
+      h = mix(h, pic.feed.weather.size());
+      for (const proto::ForecastReport& r : pic.feed.weather) {
+        h = mix_str(h, r.condition);
+        h = mix(h, r.temperature.value_or(-999));
       }
     }
   }
-}
-
-bool Native::overview_needs_picture(const std::string& page_id, bool ready) const {
-  if (!ready) return true;
-  auto it = overview_dirty_.find(page_id);
-  return it != overview_dirty_.end() && it->second;
+  return h;
 }
 
 void Native::clear() {
@@ -813,13 +848,12 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
   assistant_ = nullptr;
   if (shown != nullptr) {
     std::optional<std::string> pressed = view.pressed();
-    std::uint32_t before = g_changes;
     for (auto& t : shown->tiles) {
       sync_tile(view, *t, pressed, now, wall, false);
       if (client::panel::opens_assistant(t->spec->kind)) assistant_ = t.get();
     }
-    // Fresh builds always "change" (objects appear); that is not content vs the last overview picture.
-    if (g_changes != before && !shown->fresh) mark_overview_dirty(spec->id);
+    // Overview dirtiness: assistant chrome via eyes(); hub-facing content via page_content_sig on
+    // the overview tick (so settling LVGL trees on a cold rebuild does not force a resnapshot).
     shown->fresh = false;
   }
   ui::breadcrumb("native:sheets");
@@ -1324,7 +1358,10 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
       ++ov.next;
       continue;
     }
-    if (!overview_needs_picture(c.page, c.ready)) {
+    std::uint64_t sig = page_content_sig(view, *spec);
+    auto dirty = overview_dirty_.find(c.page);
+    bool marked = dirty != overview_dirty_.end() && dirty->second;
+    if (c.ready && !marked && sig == c.content_sig) {
       ++ov.next;
       ++overview_stats_.kept;
       continue;
@@ -1354,6 +1391,7 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
       return;
     }
     overview_dirty_[c.page] = false;
+    c.content_sig = sig;
     ov.shrinking = true;
     return;
   }
