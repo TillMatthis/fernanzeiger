@@ -24,6 +24,9 @@ class Fonts {
   // The face at `px` pixels (at least 1). Null when the face has no file.
   const lv_font_t* get(theme::Face face, int px);
   bool complete() const;
+  // Create the type-scale faces and pull digits / clock glyphs into the tiny_ttf cache (PSRAM
+  // bitmaps) so the first page and overview do not allocate font-cache locks under load.
+  void prewarm(const theme::TypeScale& type);
 
  private:
   std::vector<std::uint8_t> files_[5];

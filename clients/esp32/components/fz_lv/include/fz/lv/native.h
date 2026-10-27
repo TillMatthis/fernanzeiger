@@ -1,7 +1,9 @@
-// The panel built from LVGL objects (docs/esp32-rendering.md): one object tree per page, one per
-// tile, labels and icons that change only when their value does, so LVGL redraws a tile when it
-// changes and leaves the rest of the screen alone. Styled from the design tokens; the anatomy of
-// each widget kind follows design/widgets/ and the canvas renderer (fz_ui/src/panel_draw.cpp).
+// The panel built from LVGL objects (docs/esp32-rendering.md): one hot page's object tree at a time
+// (cold pages are torn down), one object tree per tile on that page, labels and icons that change
+// only when their value does, so LVGL redraws a tile when it changes and leaves the rest of the
+// screen alone. Overview pictures come from a recycled offscreen page. Styled from the design
+// tokens; the anatomy of each widget kind follows design/widgets/ and the canvas renderer
+// (fz_ui/src/panel_draw.cpp).
 //
 // Every widget kind of the portrait template (the rest, such as diag, is the placeholder tile), the
 // overview, the dimmer, heating and details sheets, the assistant's messages and the takeover.
@@ -133,7 +135,8 @@ class Native : public ui::Renderer {
  private:
   struct Page {
     lv_obj_t* obj = nullptr;
-    bool dirty = true;  // changed since its overview picture
+    // True until the first sync after build finishes: object creation is not an overview dirty.
+    bool fresh = true;
     std::vector<std::unique_ptr<Tile>> tiles;
   };
   struct RailItem {
@@ -147,7 +150,19 @@ class Native : public ui::Renderer {
   void clear();
   void build_rail(ui::PanelView& view);
   void sync_rail(ui::PanelView& view);
+  // Build the LVGL tree for `spec` into `pg` (caller owns it). Not inserted into `pages_`.
+  void build_page_tree(ui::PanelView& view, const model::PageSpec& spec, Page& pg);
+  // Tear down one page's objects (and drop eye caches). Safe if `pg.obj` is null.
+  void destroy_page_tree(Page& pg);
+  // The hot page: built on demand, kept only while it is the one on screen.
   Page& page(ui::PanelView& view, const model::PageSpec& spec);
+  void drop_page(const std::string& id);
+  // Drop every page tree except `keep_id` (null: drop all). Overview holds none.
+  void retain_hot(const std::string* keep_id);
+  // Mark `page_id`'s overview picture stale (the hot page changed while shown).
+  void mark_overview_dirty(const std::string& page_id);
+  // Hub-facing content of a page (faces, covers, calendar, …) for overview keep/skip.
+  static std::uint64_t page_content_sig(ui::PanelView& view, const model::PageSpec& spec);
   // `miniature`: for the overview's snapshot of a page (no press, no eyes).
   void sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::string>& pressed, std::int64_t now, std::int64_t wall,
                  bool miniature);
@@ -156,7 +171,7 @@ class Native : public ui::Renderer {
   void show_eyes(Tile& t);
   void sync_sheet(ui::PanelView& view);
   // The overview: the header and the cards at once; the pages' pictures one per tick after, from a
-  // snapshot of each page made small (`overview_step`).
+  // recycled offscreen page made small (`overview_step`). Full quality; no DRAM skip.
   void sync_details(ui::PanelView& view);
   void sync_takeover(ui::PanelView& view);
   // The assistant tile's face: the background, the clock and the date as the rig has them now, and
@@ -177,8 +192,12 @@ class Native : public ui::Renderer {
   const model::FrameTemplate* template_ = nullptr;
   const model::Profile* profile_ = nullptr;
   std::map<std::string, Page> pages_;
+  // Overview cards keep their picture until the page (or a page sharing its entities) changes.
+  // Lives outside `pages_` so tearing down a cold page does not forget dirtiness.
+  std::map<std::string, bool> overview_dirty_;
   model::PageSpec night_spec_;  // the night face: one assistant tile, boxed by the view
   bool night_shown_ = false;
+  bool fonts_warmed_ = false;
   std::string shown_;
   Tile* assistant_ = nullptr;  // the assistant tile on the page shown, if any
   ui::PanelView::EyeStats eye_stats_;

@@ -14,6 +14,8 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
@@ -32,6 +34,7 @@
 #include "fz/motion_doc.h"
 #include "fz/net/config.h"
 #include "fz/net/net.h"
+#include "fz/net/wifi.h"
 #include "fz/session.h"
 #include "fz/theme.h"
 #include "fz/time.h"
@@ -219,8 +222,10 @@ void on_tick(lv_timer_t* timer) {
   lv_timer_set_period(timer, static_cast<std::uint32_t>(std::clamp<std::int64_t>(wait, 2, 33)));
   if (now - panel.log_at >= 1000) {
     float seconds = static_cast<float>(now - panel.log_at) / 1000.0f;
-    ESP_LOGI(TAG, "%.1f fps, %.0f ticks/s | free: %u KB internal, %u KB PSRAM", static_cast<double>(panel.frames) / seconds,
-             static_cast<double>(panel.ticks) / seconds, static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+    ESP_LOGI(TAG, "%.1f fps, %.0f ticks/s | free: %u KB internal (DMA largest %u), %u KB PSRAM",
+             static_cast<double>(panel.frames) / seconds, static_cast<double>(panel.ticks) / seconds,
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     fz::ui::PanelView::EyeStats eyes =
         panel.native != nullptr ? panel.native->take_eye_stats() : panel.app->view().take_eye_stats();
@@ -289,6 +294,17 @@ extern "C" void app_main(void) {
   init_nvs();
   fz::net::DeviceConfig net_cfg = fz::net::load_config();
   const char* frame_id = net_cfg.frame_id.empty() ? kDefaultFrameId : net_cfg.frame_id.c_str();
+
+  // C6 SDIO (esp-hosted) allocates DMA buffers from internal RAM. Do that while the heap is still
+  // large — after MIPI + LVGL, free internal drops to ~29 KB and sdmmc_card_init panics the board.
+  if (net_cfg.net_enabled && !net_cfg.wifi_ssid.empty()) {
+    ESP_LOGI(TAG, "Wi-Fi before display (C6 SDIO needs internal DMA); free internal %u KB",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    esp_err_t wifi_err = fz::net::wifi_start_sta(net_cfg.wifi_ssid, net_cfg.wifi_password, 30000);
+    if (wifi_err != ESP_OK) {
+      ESP_LOGW(TAG, "early Wi-Fi failed (%s); panel continues on the demo template", esp_err_to_name(wifi_err));
+    }
+  }
 
   bsp_display_cfg_t cfg = {
       .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
@@ -370,9 +386,17 @@ extern "C" void app_main(void) {
   panel.timer = lv_timer_create(on_tick, 16, nullptr);
   bsp_display_unlock();
 
-  fz::net::start(net_cfg);
+  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer | free internal %u KB (DMA largest %u)",
+           frame_id, kProfile, profile->width, profile->height, panel.native != nullptr ? "native" : "canvas",
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
 
-  ESP_LOGI(TAG, "panel up: %s on %s, %d x %d, %s renderer, net %s", frame_id, kProfile, profile->width, profile->height,
-           panel.native != nullptr ? "native" : "canvas",
-           net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only");
+  // First UI ticks need DRAM for tiny_ttf cache locks. Starting hub discovery (mDNS) in the same
+  // window put those locks in a starved heap and asserted in xQueueTakeMutexRecursive.
+  vTaskDelay(pdMS_TO_TICKS(750));
+  fz::net::start(net_cfg);
+  ESP_LOGI(TAG, "net %s | free internal %u KB (DMA largest %u)",
+           net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only",
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
 }

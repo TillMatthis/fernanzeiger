@@ -41,6 +41,7 @@ Decides: the toolchain we pin in CI.
 Decides: the network layer, and whether audio over Wi-Fi is safe.
 
 - [ ] Run the vendor's Wi-Fi example. It should join your 2.4 GHz network. The P4 has no radio; the C6 is the radio and talks to the P4 over SDIO.
+- [ ] In our firmware, Wi-Fi (esp-hosted SDIO) must start **before** the MIPI display. Otherwise `sdmmc_allocate_aligned_buf` fails with `ESP_ERR_NO_MEM` and the board reboot-loops.
 - [ ] Find out which firmware runs on the C6 (esp-hosted slave). Was it flashed at the factory? Which version? How do you update it, and how do you recover if it is wrong? The host side and the C6 firmware usually have to match.
 - [ ] From the board, fetch `http://<hub>:8787/health` with any HTTP example. Expect `{"ok":true,...}`. Note the signal strength (RSSI).
 - [ ] Leave it connected for 30 minutes. Then power-cycle the router: does the board rejoin by itself?
