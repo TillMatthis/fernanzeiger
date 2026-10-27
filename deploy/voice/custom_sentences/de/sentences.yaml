@@ -1,0 +1,6 @@
+# Optional Speech-to-Phrase list overrides (HA custom-sentences shape).
+# Free-standing phrases like "Frag Grok" belong in Home Assistant as a
+# sentence trigger / custom sentence so training picks them up — see
+# deploy/voice/README.md (V3). Keep this file valid YAML even when empty.
+language: "de"
+lists: {}

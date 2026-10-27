@@ -209,7 +209,7 @@ Done: a firmware and a motion change reach the board without a cable.
 
 Hub first, device second, as in `docs/esp32-client.md`. The concept, the engines and the finer steps (V0 to V6) are in `docs/voice-concept.md`:
 
-- Hub: `/audio`, the per-device token, start and end, STT, the agent bridge, TTS.
+- Hub: `/audio`, the per-device token, start and end, STT, the agent bridge, TTS. Engines spike first: `deploy/voice/` (V0).
 - Device: codec in and out, the ESP-SR front end (echo cancellation, noise suppression, voice detection), tap to talk on the assistant tile, presets `zuhoeren`, `denkt_laedt`, `spricht`, the microphone mark.
 - Then sounds and announcements (`audio_out`), then the wake word.
 Done: tap, speak, the answer plays on the panel, and an agent can make the panel speak.
