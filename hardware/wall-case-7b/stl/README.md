@@ -1,14 +1,14 @@
 # Print kits
 
-**Start here:** `print/` (snap tongues) or `print_clamps/` (housing clamps). Each has bezel, plate, and **both** back covers — print **one** `back_cover_*` (3525 or 3020 for your speaker).
+**Start here:** `print/` (cantilever snap-fit). Each kit has bezel, plate, and **both** back covers — print **one** `back_cover_*` (3525 or 3020 for your speaker).
 
 | Folder | What |
 | --- | --- |
-| `print/` | Default kit: tongues, equal rim, two boxes centered |
-| `print_clamps/` | Same layout with wide hooked housing clamps |
+| `print/` | Default: cantilever snaps, equal rim, two boxes centered |
+| `print_tongues/` | Same layout with legacy living-hinge tongues |
+| `kits/snap/` | All snap layout variants |
 | `kits/tongues/` | All tongue layout variants |
-| `kits/clamps/` | All clamp layout variants |
-| `tests/tongues/`, `tests/clamps/` | Corner fit checks |
+| `tests/snap/`, `tests/tongues/` | Corner fit checks |
 
 Layout names under `kits/*/`:
 

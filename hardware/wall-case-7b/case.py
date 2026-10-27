@@ -11,9 +11,10 @@ The board sits at u 0..97, v 0..164 (the board's own frame is in board_7b.json).
   back_cover  seats on the four board standoffs, snaps into the bezel; printed outer face down
   plate       screwed to the flush box; four pegs hang the unit through keyholes in the back cover
 
-Cover↔bezel join (no shell screws): `--join tongues` (first-print living hinges) or
-`--join clamps` (wide hooked retention clamps, the kind used on plastic housings). Rabbet
-experiments did not work out; see archive/ for older snapshots.
+Cover↔bezel join (no shell screws): default `--join snap` is a compact cantilever snap-fit
+(board stays screwed to the back cover; the bezel only snaps on). `--join tongues` keeps the
+first-print living hinges for comparison. Rabbet / thick-hook experiments did not work out;
+see archive/.
 
 Run `python case.py --help`. `python case.py --check` also tests every part against the board
 (keep-out boxes from the STEP model) and against the speaker and the USB-C plug.
@@ -70,9 +71,24 @@ P = dict(
     standoff_top_w=-6.0,
     screw_hole_d=2.8,  # M2.5 clearance
     screw_csk_d=5.4,  # countersunk M2.5 (DIN 7991) head 5.0 mm
-    # Cover↔bezel join. "tongues" = first-print living hinges; "clamps" = wide hooked housing clamps.
-    join="tongues",
-    # Snap tongues: same flex as the first print that assembled; more of them for a firmer hold.
+    # Cover↔bezel join. Default: cantilever snap-fit (compact; hooks stay inside the bezel wall).
+    # "tongues" = first-print living hinges (legacy). Board stays screwed to the cover either way.
+    join="snap",
+    # Cantilever snaps: finger points to the edge, hook centered on the finger, tight seat in the wall.
+    snaps=[
+        ("L", 50.0), ("L", 110.0),
+        ("R", 50.0), ("R", 110.0),
+        ("B", 52.0),
+        ("T", 68.0),
+    ],
+    snap_w=8.0,  # finger width along the edge (wider than thick → no twist)
+    snap_len=10.0,  # root (inward) to tip at the cover edge
+    snap_slit=1.0,
+    snap_hook=0.8,  # undercut into the bezel wall (outer shell size unchanged)
+    snap_seat=0.5,  # flat retention face
+    snap_w0=0.3,
+    snap_clear=0.2,  # seat larger than hook
+    # Legacy tongues (first print that assembled).
     tongues=[
         ("L", 35.0), ("L", 80.0), ("L", 125.0),
         ("R", 35.0), ("R", 80.0), ("R", 125.0),
@@ -80,24 +96,11 @@ P = dict(
         ("T", 50.0), ("T", 85.0),
     ],
     tongue_len=14.0,
-    tongue_w=2.0,  # flexing dimension; keep thin
+    tongue_w=2.0,
     slit=1.0,
-    bump=0.7,  # how far the bump stands out of the cover's edge
+    bump=0.7,
     bump_flat=0.2,
-    bump_w0=0.3,  # bump starts this far above the cover's back face
-    # Housing clamps: fewer, wider hooked arms that catch a seat in the bezel wall (FDM ~45°).
-    clamps=[
-        ("L", 45.0), ("L", 90.0), ("L", 130.0),
-        ("R", 45.0), ("R", 90.0), ("R", 130.0),
-        ("B", 35.0), ("B", 70.0),
-        ("T", 50.0), ("T", 85.0),
-    ],
-    clamp_span=14.0,  # along-edge length of one clamp
-    clamp_arm=2.4,  # flexing thickness (a); a bit stiffer than a tongue
-    clamp_slit=1.2,
-    clamp_hook=1.2,  # how far the hook stands out of the cover's edge
-    clamp_seat=0.7,  # flat of the hook / bezel seat
-    clamp_w0=0.3,
+    bump_w0=0.3,
     # Plate and pegs. Peg positions are where the pegs sit when the unit hangs.
     plate_gap=1.0,  # cover back face to plate front face; the unit stands plate_t + plate_gap off the wall
     plate_t=2.5,
@@ -173,15 +176,15 @@ def place_board(p, du, dv):
     p["tongues"] = [
         (side, pos + (dv if side in ("L", "R") else du)) for side, pos in p["tongues"]
     ]
-    p["clamps"] = [
-        (side, pos + (dv if side in ("L", "R") else du)) for side, pos in p["clamps"]
+    p["snaps"] = [
+        (side, pos + (dv if side in ("L", "R") else du)) for side, pos in p["snaps"]
     ]
     return p
 
 
 def join_sites(p):
     """Active cover↔bezel catch sites for the selected join."""
-    return p["clamps"] if p.get("join") == "clamps" else p["tongues"]
+    return p["snaps"] if p.get("join") == "snap" else p["tongues"]
 
 
 def derived(p):
@@ -338,20 +341,25 @@ def groove_points(p, d):
     ]
 
 
-# Clamp hook: ~45° lead-in, flat tip, short seat — prints without support (cover outer-face down).
-def clamp_hook_points(p, d):
-    h, seat, w0 = p["clamp_hook"], p["clamp_seat"], d["back_w"] + p["clamp_w0"]
-    return [(-0.1, w0), (h, w0 + h), (h, w0 + h + seat), (-0.1, w0 + 2 * h + seat)]
+# Cantilever snap hook: ~45° lead-in, flat tip/seat — prints without support (cover outer-face down).
+def snap_hook_points(p, d):
+    h, seat, w0 = p["snap_hook"], p["snap_seat"], d["back_w"] + p["snap_w0"]
+    return [(-0.05, w0), (h, w0 + h), (h, w0 + h + seat), (-0.05, w0 + 2 * h + seat)]
 
 
-def clamp_groove_points(p, d):
-    h, seat, w0 = p["clamp_hook"], p["clamp_seat"], d["back_w"] + p["clamp_w0"]
+def snap_groove_points(p, d):
+    h, seat, clear, w0 = p["snap_hook"], p["snap_seat"], p["snap_clear"], d["back_w"] + p["snap_w0"]
     return [
-        (-0.1, w0 - 0.2),
-        (h + 0.25, w0 + h + 0.15),
-        (h + 0.25, w0 + h + seat + 0.15),
-        (-0.1, w0 + 2 * h + seat + 0.4),
+        (-0.05, w0 - clear),
+        (h + clear, w0 + h + 0.1),
+        (h + clear, w0 + h + seat + 0.1),
+        (-0.05, w0 + 2 * h + seat + 0.3),
     ]
+
+
+def snap_hook_span(p):
+    """Half-width of the hook along the edge; centered, with a small margin inside the finger."""
+    return (p["snap_w"] - 1.5) / 2
 
 
 # ---------------------------------------------------------------------------------------------
@@ -552,12 +560,14 @@ def make_cover(p, d):
 
 
 def add_bezel_join(body, p, d):
-    """Cut catch seats for tongues or housing clamps into the bezel cavity wall."""
-    if p.get("join") == "clamps":
-        S = p["clamp_span"]
-        for side, pos in p["clamps"]:
+    """Cut catch seats for snaps or legacy tongues into the bezel cavity wall."""
+    if p.get("join") == "snap":
+        hh = snap_hook_span(p)
+        clear = p["snap_clear"]
+        for side, pos in p["snaps"]:
             a = tongue_anchor(side, pos, d)
-            g = prism_aw(clamp_groove_points(p, d), S - 8.5, S - 0.5)
+            # Seat matches the centered hook (±clear), not a long loose pocket.
+            g = prism_aw(snap_groove_points(p, d), -(hh + clear), hh + clear)
             body = body.cut(on_side(g, side, a))
         return body
     for side, pos in p["tongues"]:
@@ -568,17 +578,20 @@ def add_bezel_join(body, p, d):
 
 
 def add_cover_join(plate, p, d):
-    """Add living-hinge tongues or wide housing clamps on the cover edge."""
+    """Add cantilever snaps (default) or legacy living-hinge tongues on the cover edge."""
     zlo, zhi = d["back_w"] - 0.1, p["cover_inner_w"] + 0.1
-    if p.get("join") == "clamps":
-        # Wide hooked clamps: an L-slit frees a thick paddle; a flat-seat hook on the free end.
-        S, arm, sl = p["clamp_span"], p["clamp_arm"], p["clamp_slit"]
-        for side, pos in p["clamps"]:
+    if p.get("join") == "snap":
+        # Cantilever finger: side slits free a beam rooted inward; hook centered at the tip.
+        # No end-slit through the hook (that made the old "clamps" sit crooked).
+        L, W, sl = p["snap_len"], p["snap_w"], p["snap_slit"]
+        half = W / 2
+        hh = snap_hook_span(p)
+        for side, pos in p["snaps"]:
             a = tongue_anchor(side, pos, d)
-            inner = box(-(arm + sl), -arm, 2.5, S + sl, zlo, zhi)
-            end = box(-(arm + sl), 0.5, S - 1.5, S + sl, zlo, zhi)
-            plate = plate.cut(on_side(inner, side, a)).cut(on_side(end, side, a))
-            hook = prism_aw(clamp_hook_points(p, d), S - 8.0, S - 1.0)
+            left = box(-L - 0.2, 0.25, -half - sl, -half, zlo, zhi)
+            right = box(-L - 0.2, 0.25, half, half + sl, zlo, zhi)
+            plate = plate.cut(on_side(left, side, a)).cut(on_side(right, side, a))
+            hook = prism_aw(snap_hook_points(p, d), -hh, hh)
             plate = plate.union(on_side(hook, side, a))
         return plate
     # Tongues: L-slit frees a thin strip (root at b < 3 mm); bump on the free end (~45° FDM).
@@ -745,7 +758,7 @@ def run_checks(parts, p, d):
 
     # Catch tips must stand out of the cover's edge so zero cover/bezel overlap means they sit in seats.
     sites = join_sites(p)
-    label = "clamp hooks" if p.get("join") == "clamps" else "tongue bumps"
+    label = "snap hooks" if p.get("join") == "snap" else "tongue bumps"
     cu, cv = d["cover_u"], d["cover_v"]
     big = 50.0
     zones = {
@@ -762,21 +775,25 @@ def run_checks(parts, p, d):
             ok = False
         print(f"  {status:9s} {label}, side {side}: {n} site(s), {v:.1f} mm3 outside the cover edge")
 
-    # Living hinge / clamp root must be real: tip fused into the cover, root still has material.
-    if p.get("join") == "clamps":
-        S, arm = p["clamp_span"], p["clamp_arm"]
-        for side, pos in p["clamps"]:
+    # Tip fused into the cover; cantilever root (or tongue root) still has material.
+    if p.get("join") == "snap":
+        L, W, hh = p["snap_len"], p["snap_w"], snap_hook_span(p)
+        for side, pos in p["snaps"]:
             a = tongue_anchor(side, pos, d)
-            tip = on_side(prism_aw(clamp_hook_points(p, d), S - 8.0, S - 1.0), side, a)
+            tip = on_side(prism_aw(snap_hook_points(p, d), -hh, hh), side, a)
             rooted = overlap(tip, parts["back_cover"])
             tv = volume(tip)
-            root = on_side(box(-arm, 0.05, 0.2, 2.3, d["back_w"], p["cover_inner_w"]), side, a)
+            # Root of the finger: full width, just inward of the tip.
+            root = on_side(box(-L, -L + 1.5, -W / 2 + 0.2, W / 2 - 0.2, d["back_w"], p["cover_inner_w"]), side, a)
             hinge = overlap(parts["back_cover"], root)
-            status = "ok" if (tv > 0 and rooted > 0.95 * tv and hinge > 1.0) else "BROKEN"
+            # Hook should nearly fill its tight seat.
+            seat = on_side(prism_aw(snap_groove_points(p, d), -(hh + p["snap_clear"]), hh + p["snap_clear"]), side, a)
+            fill = overlap(parts["back_cover"], seat) / max(volume(seat), 1e-6)
+            status = "ok" if (tv > 0 and rooted > 0.95 * tv and hinge > 1.0 and fill > 0.55) else "BROKEN"
             if status == "BROKEN":
                 ok = False
-            print(f"  {status:9s} clamp {side}@{pos:.0f}: hook {rooted:.2f}/{tv:.2f} mm3 in cover, "
-                  f"arm root {hinge:.1f} mm3")
+            print(f"  {status:9s} snap {side}@{pos:.0f}: hook {rooted:.2f}/{tv:.2f} mm3, "
+                  f"root {hinge:.1f} mm3, seat fill {fill:.0%}")
     else:
         L, tw = p["tongue_len"], p["tongue_w"]
         for side, pos in p["tongues"]:
@@ -808,7 +825,7 @@ def run_checks(parts, p, d):
     v = overlap(parts["bezel"], moved)
     print(f"  control   bezel / board moved 1.5 mm: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
-    plain = make_bezel(dict(p, tongues=[], clamps=[]), d)
+    plain = make_bezel(dict(p, tongues=[], snaps=[]), d)
     v = overlap(plain, parts["back_cover"])
     print(f"  control   cover / bezel without seats: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
@@ -909,11 +926,11 @@ def write_kit(outdir, front, boxes, align, join, check=False):
 def pack_stl(stldir, check=False):
     """Rebuild stl/ with clear print folders + kits by join.
 
-    stl/print/          — default kit (tongues, symmetric double centered): open this to print
-    stl/print_clamps/   — same layout with housing clamps
-    stl/kits/tongues/   — all tongue layout variants
-    stl/kits/clamps/    — all clamp layout variants
-    stl/tests/          — corner fit checks (both joins)
+    stl/print/         — default kit (cantilever snaps, symmetric double centered)
+    stl/print_tongues/ — same layout with legacy living-hinge tongues
+    stl/kits/snap/     — all snap layout variants
+    stl/kits/tongues/  — all tongue layout variants
+    stl/tests/         — corner fit checks (both joins)
     """
     import shutil
 
@@ -927,7 +944,7 @@ def pack_stl(stldir, check=False):
         ("double", "center"),
     ]
     ok = True
-    for join in ("tongues", "clamps"):
+    for join in ("snap", "tongues"):
         for front in ("symmetric", "asymmetric"):
             for boxes, align in layouts:
                 name = variant_dirname(front, boxes, align)
@@ -936,14 +953,12 @@ def pack_stl(stldir, check=False):
                 ok = write_kit(outdir, front, boxes, align, join, check=check) and ok
                 print(f"  written {outdir.relative_to(stldir)}")
 
-    # Default print folders: symmetric double centered, both speakers, each join.
-    print("\n=== print (tongues, symmetric_double_centered) ===")
-    ok = write_kit(stldir / "print", "symmetric", "double", "center", "tongues", check=False) and ok
-    print("\n=== print_clamps (clamps, symmetric_double_centered) ===")
-    ok = write_kit(stldir / "print_clamps", "symmetric", "double", "center", "clamps", check=False) and ok
+    print("\n=== print (snap, symmetric_double_centered) ===")
+    ok = write_kit(stldir / "print", "symmetric", "double", "center", "snap", check=False) and ok
+    print("\n=== print_tongues (legacy tongues, symmetric_double_centered) ===")
+    ok = write_kit(stldir / "print_tongues", "symmetric", "double", "center", "tongues", check=False) and ok
 
-    # Corner tests for both joins.
-    for join in ("tongues", "clamps"):
+    for join in ("snap", "tongues"):
         tests = stldir / "tests" / join
         p, d, parts = build_parts("symmetric", "single", "left", "3525", join=join)
         export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), tests / "test_bezel_corner", step=False)
@@ -951,16 +966,16 @@ def pack_stl(stldir, check=False):
 
     (stldir / "README.md").write_text(
         "# Print kits\n\n"
-        "**Start here:** `print/` (snap tongues) or `print_clamps/` (housing clamps). "
-        "Each has bezel, plate, and **both** back covers — print **one** `back_cover_*` "
+        "**Start here:** `print/` (cantilever snap-fit). "
+        "Each kit has bezel, plate, and **both** back covers — print **one** `back_cover_*` "
         "(3525 or 3020 for your speaker).\n\n"
         "| Folder | What |\n"
         "| --- | --- |\n"
-        "| `print/` | Default kit: tongues, equal rim, two boxes centered |\n"
-        "| `print_clamps/` | Same layout with wide hooked housing clamps |\n"
+        "| `print/` | Default: cantilever snaps, equal rim, two boxes centered |\n"
+        "| `print_tongues/` | Same layout with legacy living-hinge tongues |\n"
+        "| `kits/snap/` | All snap layout variants |\n"
         "| `kits/tongues/` | All tongue layout variants |\n"
-        "| `kits/clamps/` | All clamp layout variants |\n"
-        "| `tests/tongues/`, `tests/clamps/` | Corner fit checks |\n\n"
+        "| `tests/snap/`, `tests/tongues/` | Corner fit checks |\n\n"
         "Layout names under `kits/*/`:\n\n"
         "| Folder | Front | Flush boxes |\n"
         "| --- | --- | --- |\n"
@@ -976,8 +991,8 @@ def pack_stl(stldir, check=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--speaker", choices=sorted(SPEAKERS), default=P["speaker"])
-    ap.add_argument("--join", choices=("tongues", "clamps"), default=P["join"],
-                    help="cover↔bezel: tongues = living-hinge snaps; clamps = wide hooked housing clamps")
+    ap.add_argument("--join", choices=("snap", "tongues"), default=P["join"],
+                    help="cover↔bezel: snap = cantilever snap-fit (default); tongues = legacy living hinges")
     ap.add_argument("--front", choices=("symmetric", "asymmetric"), default=P["front"],
                     help="symmetric: equal white rim, board shifts to centre the pixels; "
                          "asymmetric: window on the active area, uneven white rim (variant)")
@@ -992,7 +1007,7 @@ def main():
     ap.add_argument("--no-export", action="store_true")
     ap.add_argument("--tests", action="store_true", help="also write the test prints: top right corner of bezel and cover")
     ap.add_argument("--pack-stl", action="store_true",
-                    help="rebuild stl/ as print/ + print_clamps/ + kits by join")
+                    help="rebuild stl/ as print/ + print_tongues/ + kits by join")
     args = ap.parse_args()
 
     if args.pack_stl:
