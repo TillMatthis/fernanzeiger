@@ -8,11 +8,11 @@ Three parts, all in the "unit frame" (millimetres):
 
 The board sits at u 0..97, v 0..164 (the board's own frame is in board_7b.json). Parts:
   bezel       front face with a thin lip over the glass, walls around the board; printed face down
-  back_cover  seats on the four board standoffs, rabbet + snap tongues into the bezel; printed outer face down
+  back_cover  seats on the four board standoffs, snaps into the bezel; printed outer face down
   plate       screwed to the flush box; four pegs hang the unit through keyholes in the back cover
 
-Cover↔bezel is screwless: continuous rabbet (side impact) + snap tongues (pull-apart), tuned for
-stability / rare service. An older tongue-only snapshot is under archive/v1-snap-tongues/.
+Cover↔bezel is the first-print snap-tongue join (no rabbet, no shell screws). Rabbet experiments
+did not work out; see archive/ for older snapshots.
 
 Run `python case.py --help`. `python case.py --check` also tests every part against the board
 (keep-out boxes from the STEP model) and against the speaker and the USB-C plug.
@@ -69,24 +69,19 @@ P = dict(
     standoff_top_w=-6.0,
     screw_hole_d=2.8,  # M2.5 clearance
     screw_csk_d=5.4,  # countersunk M2.5 (DIN 7991) head 5.0 mm
-    # Cover ↔ bezel: continuous rabbet (side impact) + snap tongues (pull-apart). No shell screws.
-    # Stability-first (service rare): stiff tongues, deep catch; bump flanks ~45° for FDM.
-    rabbet_h=2.0,  # step depth along w from the back face
-    rabbet_w=1.5,  # flange width outward from the cover's edge into the wall
-    rabbet_clear=0.2,  # flange to the wide pocket
-    rabbet_min_skin=1.4,  # solid wall left outside the wide pocket; outer shell grows if needed
+    # Snap tongues: same flex as the first print that assembled; more of them for a firmer hold.
     tongues=[
         ("L", 35.0), ("L", 80.0), ("L", 125.0),
         ("R", 35.0), ("R", 80.0), ("R", 125.0),
         ("B", 35.0), ("B", 70.0),
         ("T", 50.0), ("T", 85.0),
     ],
-    tongue_len=18.0,
-    tongue_w=2.5,  # stiffer than the first prints; still snaps for rare service
+    tongue_len=14.0,
+    tongue_w=2.0,  # flexing dimension; keep thin
     slit=1.0,
-    bump=1.0,  # deep catch in the bezel groove
-    bump_flat=0.35,
-    bump_w0=0.3,  # bump starts this far above the rabbet shelf (not the bare back face)
+    bump=0.7,  # how far the bump stands out of the cover's edge
+    bump_flat=0.2,
+    bump_w0=0.3,  # bump starts this far above the cover's back face
     # Plate and pegs. Peg positions are where the pegs sit when the unit hangs.
     plate_gap=1.0,  # cover back face to plate front face; the unit stands plate_t + plate_gap off the wall
     plate_t=2.5,
@@ -234,23 +229,6 @@ def derived(p):
     d["back_w"] = p["cover_inner_w"] - p["cover_t"]
     d["cover_u"] = (cav_u[0] + p["cover_clear"], cav_u[1] - p["cover_clear"])
     d["cover_v"] = (cav_v[0] + p["cover_clear"], cav_v[1] - p["cover_clear"])
-    # Rabbet: wide pocket at the back for the cover flange; keep a solid skin outside it.
-    rw, rc, skin = p["rabbet_w"], p["rabbet_clear"], p["rabbet_min_skin"]
-    d["flange_u"] = (d["cover_u"][0] - rw, d["cover_u"][1] + rw)
-    d["flange_v"] = (d["cover_v"][0] - rw, d["cover_v"][1] + rw)
-    d["wide_u"] = (d["flange_u"][0] - rc, d["flange_u"][1] + rc)
-    d["wide_v"] = (d["flange_v"][0] - rc, d["flange_v"][1] + rc)
-    grow_u = max(0.0, (out_u[0] + skin) - d["wide_u"][0], d["wide_u"][1] - (out_u[1] - skin))
-    grow_v = max(0.0, (out_v[0] + skin) - d["wide_v"][0], d["wide_v"][1] - (out_v[1] - skin))
-    if grow_u or grow_v:
-        out_u = (out_u[0] - grow_u, out_u[1] + grow_u)
-        out_v = (out_v[0] - grow_v, out_v[1] + grow_v)
-        d["out_u"], d["out_v"] = out_u, out_v
-        d["wall_u"] = (cav_u[0] - out_u[0], out_u[1] - cav_u[1])
-        d["wall_v"] = (cav_v[0] - out_v[0], out_v[1] - cav_v[1])
-        d["rim_u"] = (win_u[0] - out_u[0], out_u[1] - win_u[1])
-        d["rim_v"] = (win_v[0] - out_v[0], out_v[1] - win_v[1])
-    d["rabbet_w1"] = d["back_w"] + p["rabbet_h"]  # end of the wide pocket / flange along w
     d["plate_front_w"] = d["back_w"] - p["plate_gap"]
     d["plate_back_w"] = d["plate_front_w"] - p["plate_t"]
     return d
@@ -320,14 +298,14 @@ def tongue_anchor(side, pos, d):
 
 
 # Bump profile (a, w): ~45° ramps (prints without support, cover outer-face down) and a short flat.
-# Seated above the rabbet shelf so the flange takes shear and the bump takes pull-apart.
+# Rooted at the cover's back face so the wedge is solid with the living-hinge strip.
 def bump_points(p, d):
-    b, f, w0 = p["bump"], p["bump_flat"], d["rabbet_w1"] + p["bump_w0"]
+    b, f, w0 = p["bump"], p["bump_flat"], d["back_w"] + p["bump_w0"]
     return [(-0.1, w0), (b, w0 + b + 0.1), (b, w0 + b + 0.1 + f), (-0.1, w0 + 2 * (b + 0.1) + f)]
 
 
 def groove_points(p, d):
-    b, f, w0 = p["bump"], p["bump_flat"], d["rabbet_w1"] + p["bump_w0"]
+    b, f, w0 = p["bump"], p["bump_flat"], d["back_w"] + p["bump_w0"]
     return [
         (-0.1, w0 - 0.15),
         (b + 0.2, w0 + b + 0.15),
@@ -445,17 +423,11 @@ def make_bezel(p, d):
     )
     body = body.cut(win)
 
-    # Wide pocket at the back for the cover's rabbet flange (skipped when rabbet_h is 0).
-    if p["rabbet_h"] > 0.1:
-        body = body.cut(box(*d["wide_u"], *d["wide_v"], d["back_w"] - 1.0, d["rabbet_w1"]))
-
-    # Lead-in chamfer on the inner back edge of the wide pocket (or the cavity if no rabbet).
+    # Lead-in chamfer on the inner back edge of the cavity.
     try:
-        u0, u1 = (d["wide_u"] if p["rabbet_h"] > 0.1 else d["cav_u"])
-        v0, v1 = (d["wide_v"] if p["rabbet_h"] > 0.1 else d["cav_v"])
         body = body.faces("<Z").edges(cq.selectors.BoxSelector(
-            (u0 - 0.01, v0 - 0.01, d["back_w"] - 0.01),
-            (u1 + 0.01, v1 + 0.01, d["back_w"] + 0.01))).chamfer(0.5)
+            (d["cav_u"][0] - 0.01, d["cav_v"][0] - 0.01, d["back_w"] - 0.01),
+            (d["cav_u"][1] + 0.01, d["cav_v"][1] + 0.01, d["back_w"] + 0.01))).chamfer(0.5)
     except Exception:
         pass
 
@@ -468,7 +440,7 @@ def make_bezel(p, d):
     if tail_u_end > d["cav_u"][1]:
         body = body.cut(box(d["cav_u"][1] - 0.1, tail_u_end, tail_v[0], tail_v[1], 3.2, d["lip_bottom_w"] + 0.1))
 
-    # Snap grooves above the rabbet shelf. Local a = 0 is the cover's edge; the cavity wall is
+    # Snap grooves for the cover's tongues. Local a = 0 is the cover's edge; the cavity wall is
     # cover_clear further out, so the groove starts at the wall.
     for side, pos in p["tongues"]:
         a = tongue_anchor(side, pos, d)
@@ -539,14 +511,8 @@ def make_cover(p, d):
     cwu, cwv, sw, sh = p["cable_window"]
     plate = plate.cut(box(cwu - sw / 2, cwu + sw / 2, cwv - sh / 2, cwv + sh / 2, d["back_w"] - 0.1, p["cover_inner_w"] + 0.1, 1.5))
 
-    # Rabbet flange: outer ring only (a solid slab would refill the keyholes). Slightly short along w.
-    if p["rabbet_h"] > 0.1:
-        flange = box(*d["flange_u"], *d["flange_v"], d["back_w"], d["rabbet_w1"] - 0.15).cut(
-            box(cu[0], cu[1], cv[0], cv[1], d["back_w"] - 0.1, d["rabbet_w1"] + 0.1)
-        )
-        plate = plate.union(flange)
-
-    # Snap tongues: an L-shaped slit frees a strip along the edge; a ~45° bump above the rabbet shelf.
+    # Snap tongues: an L-shaped slit frees a strip along the edge (root at b < 3 mm); a bump on
+    # its free end, rooted in the plate thickness (~45° flanks for FDM).
     L, tw, sl = p["tongue_len"], p["tongue_w"], p["slit"]
     for side, pos in p["tongues"]:
         a = tongue_anchor(side, pos, d)
@@ -709,28 +675,8 @@ def run_checks(parts, p, d):
     print(f"            membrane to cover: {gap:.1f} mm of air")
     expect_zero("USB-C plug / board", plug, board)
 
-    # Rabbet flange must stand outside the cover's edge (into the bezel's wide pocket).
-    cu, cv = d["cover_u"], d["cover_v"]
-    fu, fv = d["flange_u"], d["flange_v"]
-    flange_zone = box(fu[0], fu[1], fv[0], fv[1], d["back_w"] - 0.1, d["rabbet_w1"]).cut(
-        box(cu[0] - 0.05, cu[1] + 0.05, cv[0] - 0.05, cv[1] + 0.05, d["back_w"] - 1, d["rabbet_w1"] + 1)
-    )
-    v = overlap(parts["back_cover"], flange_zone)
-    status = "ok" if v > 10.0 else "WRONG"
-    if status == "WRONG":
-        ok = False
-    print(f"  {status:9s} rabbet flange outside the cover edge: {v:.1f} mm3")
-
-    skin = min(
-        d["wide_u"][0] - d["out_u"][0], d["out_u"][1] - d["wide_u"][1],
-        d["wide_v"][0] - d["out_v"][0], d["out_v"][1] - d["wide_v"][1],
-    )
-    status = "ok" if skin >= p["rabbet_min_skin"] - 0.01 else "WRONG"
-    if status == "WRONG":
-        ok = False
-    print(f"  {status:9s} solid skin outside the rabbet pocket: {skin:.2f} mm (min {p['rabbet_min_skin']})")
-
     # Tongues must stand out of the cover's edge so zero cover/bezel overlap means they sit in grooves.
+    cu, cv = d["cover_u"], d["cover_v"]
     big = 50.0
     zones = {
         "R": box(cu[1] + 0.05, cu[1] + big, cv[0] - big, cv[1] + big, d["back_w"] - 1, 5),
@@ -745,6 +691,22 @@ def run_checks(parts, p, d):
         if status == "WRONG":
             ok = False
         print(f"  {status:9s} tongue bumps, side {side}: {n} tongue(s), {v:.1f} mm3 outside the cover edge")
+
+    # Living hinge must be real: bump fully fused into the cover, and the root (b < 3 mm) still
+    # has plate material. A floating wedge or a fully severed L-cut fails these.
+    L, tw = p["tongue_len"], p["tongue_w"]
+    for side, pos in p["tongues"]:
+        a = tongue_anchor(side, pos, d)
+        bump = on_side(prism_aw(bump_points(p, d), L - 6.0, L - 1.0), side, a)
+        rooted = overlap(bump, parts["back_cover"])
+        bv = volume(bump)
+        root = on_side(box(-tw, 0.05, 0.2, 2.8, d["back_w"], p["cover_inner_w"]), side, a)
+        hinge = overlap(parts["back_cover"], root)
+        status = "ok" if (bv > 0 and rooted > 0.95 * bv and hinge > 1.0) else "BROKEN"
+        if status == "BROKEN":
+            ok = False
+        print(f"  {status:9s} tongue {side}@{pos:.0f}: bump {rooted:.2f}/{bv:.2f} mm3 in cover, "
+              f"hinge root {hinge:.1f} mm3")
 
     # Hanging the unit: the plate's pegs travel from the keyholes' large holes up the slots to
     # their ends. The pegs must clear the cover and the board all along the way.
@@ -762,9 +724,9 @@ def run_checks(parts, p, d):
     v = overlap(parts["bezel"], moved)
     print(f"  control   bezel / board moved 1.5 mm: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
-    plain = make_bezel(dict(p, tongues=[], rabbet_h=0.0), d)
+    plain = make_bezel(dict(p, tongues=[]), d)
     v = overlap(plain, parts["back_cover"])
-    print(f"  control   cover / bezel without rabbet or grooves: overlap {v:.2f} mm3 (must be > 0)")
+    print(f"  control   cover / bezel without grooves: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
     v = overlap(parts["plate"].translate((2.5, 0, 0)), parts["back_cover"])
     print(f"  control   pegs / cover with the plate moved 2.5 mm sideways: overlap {v:.2f} mm3 (must be > 0)")
@@ -870,7 +832,7 @@ def pack_stl(stldir, check=False):
             p3020, d3020, parts3020 = build_parts(front, boxes, align, "3020")
             export(to_print_pose("back_cover", parts3020["back_cover"], d3020), outdir / "back_cover_3020", step=False)
             print(f"  written {outdir.relative_to(stldir.parent)}")
-    # Corner test pieces (symmetric single is enough to check rabbet / tongues / pegs).
+    # Corner test pieces (symmetric single is enough to check tongues / pegs).
     tests = stldir / "tests"
     p, d, parts = build_parts("symmetric", "single", "left", "3525")
     export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), tests / "test_bezel_corner", step=False)
