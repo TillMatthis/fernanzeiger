@@ -109,6 +109,8 @@ esp_err_t wifi_start_sta(const std::string& ssid, const std::string& password, s
 
 WifiStatus wifi_status() { return s_status; }
 
+bool wifi_sta_up() { return s_status.connected; }
+
 void sntp_start() {
   if (esp_sntp_enabled()) return;
   ESP_LOGI(TAG, "sntp start");

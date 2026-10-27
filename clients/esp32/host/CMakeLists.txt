@@ -49,10 +49,11 @@ add_compile_options(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror)
 get_filename_component(FZ_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../components/fz_core" fz_core)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../components/fz_audio" fz_audio)
 
 file(GLOB FZ_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/tests/*.cpp")
 add_executable(fz_tests ${FZ_TESTS})
-target_link_libraries(fz_tests PRIVATE fz_core)
+target_link_libraries(fz_tests PRIVATE fz_core fz_audio)
 target_include_directories(fz_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/third_party/doctest")
 target_compile_definitions(fz_tests PRIVATE FZ_REPO_ROOT="${FZ_REPO_ROOT}")
 

@@ -89,7 +89,7 @@ Indicative; fixed in step E1.
 | --- | --- | --- |
 | `net` | 0 | Wi-Fi, mDNS, WebSocket, the protocol session. Parses on its own task. |
 | `ui` | 1 | LVGL, the model (entities, template, profile), the rig. The only task that touches LVGL. |
-| `audio` | 0 | Later. Capture, front end, playback, `/audio`. |
+| `audio` | 0 | Later for capture and `/audio`. One-shot UI/alert playback uses `fz_audio` (mixer ready on the host; codec out on the board still open). |
 
 `net` and `ui` talk through two queues of parsed messages and intents, never through shared objects.
 
@@ -109,7 +109,7 @@ clients/esp32/
       raster/             eye rasterizer
     fz_ui/                LVGL: grid from profile, rail, overview, one builder per widget kind, habitat
     fz_net/               Wi-Fi, mDNS, WebSocket, OTA, asset fetch
-    fz_audio/             later
+    fz_audio/             one-shot mixer + built-in samples (codec /audio later)
     boards/
       p4_wifi6_7in/       display, touch, backlight, codec for this board
       <satellite>/        later
@@ -201,7 +201,7 @@ Done: everything `kueche-flur` uses works on a 5×3 template.
 
 - OTA from the hub (`ota` feature) and asset updates (`assets` feature), with the hub side for both.
 - Crash dump and the last log lines sent to the hub after a crash; visible in `/api/v1/frames`.
-- On-device settings on long-press: hub URL, `frame_id`, brightness, Wi-Fi reset.
+- On-device settings: entry on **Alles**, not as a page/view card. A separate control below the overview screen cards opens **Einstellungen** (hub URL, `frame_id`, brightness, Wi-Fi reset). It must not look like a view miniature. Long-press may stay as recovery only.
 - Night mode from the clock or a Home Assistant sensor if the board has no light sensor.
 Done: a firmware and a motion change reach the board without a cable.
 

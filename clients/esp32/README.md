@@ -15,6 +15,7 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 | Path | What |
 | --- | --- |
 | `components/fz_core/` | Portable core. One `CMakeLists.txt` serves the host build and the ESP-IDF component build. Includes `fz/hub_address.h` (URL / mDNS helpers). |
+| `components/fz_audio/` | Portable one-shot mixer and built-in UI/alert samples from `design/sounds/` (PCM 16 kHz). Codec playback and `/audio` come later. |
 | `components/fz_net/` | ESP-IDF only: Wi-Fi (C6), mDNS, WebSocket to `/frame`, NVS config. |
 | `components/fz_ui/` | The panel in LVGL: `App` (the wiring, port of `FrameActivity.kt`), `PanelView` (state, touch and drawing, port of `FrameView.kt`, `FramePainter.kt`, `FeedPainter.kt`), `Painter` (Canvas-like drawing over LVGL's draw API), `Fonts` (TrueType at run time). |
 | `host/` | Host build and tests (doctest, vendored in `host/third_party/`). The tests read `protocol/` and `design/` from the repository. |
@@ -31,8 +32,14 @@ cd clients/esp32
 patches/apply-idf-patches.sh               # once per ESP-IDF checkout: the display freezes without it
 idf.py set-target esp32p4                  # once
 idf.py menuconfig                          # Fernanzeiger > Network: SSID, password, optional hub URL
+# If you already had an sdkconfig from before Wi-Fi, force the DMA reserve (defaults do not override):
+sed -i '' 's/^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=.*/CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072/' sdkconfig
+sed -i '' 's/^CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=.*/CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024/' sdkconfig
+grep -q '^CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' sdkconfig || echo 'CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' >> sdkconfig
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
+
+Boot must log `Reserving pool of 128K of internal memory` (not 32K). **Set a manual Hub URL** in menuconfig (`ws://<hub-lan-ip>:8787/frame`) while bringing Wi-Fi up — after the panel is up, free internal is often too thin for mDNS (the firmware skips discovery and stays on the demo template if so). Keep `ALWAYSINTERNAL` at **1024** — lower values put LVGL font-cache mutexes in PSRAM and panic on Alles. The native renderer keeps only the hot page’s LVGL tree and takes overview pictures from a recycled scratch page (see `docs/esp32-rendering.md`).
 
 ### Wi-Fi and hub (first bring-up)
 
@@ -45,8 +52,9 @@ idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 
 Monitor lines to expect:
 
+- `Wi-Fi before display (C6 SDIO needs internal DMA); free internal …` then `fz_wifi: got ip …` **before** the panel UI comes up (SSID set). Bringing the C6 up after the MIPI display starves DMA RAM and reboots in a loop.
 - `panel up: wand-7zoll-hochkant on wall-600x1024, … net starting` (or `demo-only` if no SSID).
-- `fz_wifi: got ip …` then either `fz_mdns: found hub at ws://…` or `using configured hub …`.
+- Then either `fz_mdns: found hub at ws://…` or `using configured hub …`.
 - `fz_ws: connected to …` and `hub: session hello`.
 - Every second: `NN.N fps, …`. Leave the monitor with `Ctrl+T`, `Ctrl+X`.
 
@@ -109,6 +117,13 @@ What is in `fz_core`:
 | `fz/theme.h` | `design/tokens.json` (embedded at build time): colours, tints, the calendar palette, font files, the type scale, the shape constants. |
 | `fz/icons.h` | `design/icons/lucide/icons.json` (embedded): the SVG path subset Lucide uses, and a stroke rasterizer to an anti-aliased mask. |
 | `fz/raster.h` | The reference renderer for the eyes: anti-aliased, no GPU, every shape, the rounded fill, the ring. Set `FZ_RENDER_DIR` and run the tests to get `presets.png`, all 24 presets on a sheet. |
+
+What is in `fz_audio`:
+
+| Part | What |
+| --- | --- |
+| `fz/audio/sound.h` | Sound ids (`tick`, `listen`, `soft`, `chime`, `alarm`), message-priority defaults, and the embedded PCM samples from `design/sounds/`. |
+| `fz/audio/mixer.h` | One-shot mixer: volume, quiet hours (mute all but `alarm`), priority preemption, pull `render()` into a PCM buffer. |
 
 Code rules (`docs/esp32-plan.md`): C++17, no exceptions, no RTTI, no `iostream`. Errors are return values.
 
