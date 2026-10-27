@@ -36,6 +36,8 @@ every length % 8 == 0
 
 Derived: `pitch = cell + gutter`, a cell's origin is `x = left_rail + margin.x + col * pitch` and `y = top_rail + margin.y + row * pitch` (`left_rail` and `top_rail` are the rail size when the rail is on that side, else 0), and a span of `n` cells is `n * cell + (n - 1) * gutter`. These are the formulas in `PanelGrid` with the constants taken out. The content area is the screen without the rail; the overview and the sheets sit in it, so they never cover the rail.
 
+On **Alles**, device **Einstellungen** is not a view and must not share the overview card treatment (page miniatures). It is a separate control below those cards; see `docs/esp32-client.md` (Device settings).
+
 | Id | Screen | Rail | Margin x / y | Cell | Gutter | Grid |
 | --- | --- | --- | --- | --- | --- | --- |
 | `wall-1280x800` | 1280×800 | 112 | 16 / 24 | 176 | 16 | 6×4 |
