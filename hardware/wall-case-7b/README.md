@@ -2,19 +2,17 @@
 
 The 3D-printed wall case for the Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, portrait, USB edge down. The design decisions are in `docs/esp32-board-7b.md` (section "Wall case"); this is the model.
 
-Status: cover↔bezel is snap tongues with **first-print flex** (`tongue_w` 2.0, bump 0.7) and **ten** tabs (was six). Default front is **symmetric**. `--check` asserts each bump is fused and each hinge root still has material.
+Status: cover↔bezel uses a compact **cantilever snap-fit** (default). Board and display stay screwed to the back cover; the bezel only snaps on. Outer size unchanged — hooks sit inside the bezel wall. Legacy living-hinge tongues remain as `--join tongues`.
 
 ## What to print
 
-`stl/` has **one folder per kit**. Open the folder for your choice and print only what is in it:
-
-| Your setup | Folder |
-| --- | --- |
-| Equal white rim, **two** flush boxes, panel **centred** on the boxes | **`stl/symmetric_double_centered/`** |
-| Equal white rim, two boxes, unit left edge with the boxes | `stl/symmetric_double_left/` |
-| Equal white rim, one flush box | `stl/symmetric_single/` |
-| Uneven white rim (old variant), same box options | `stl/asymmetric_*` |
-| Corner fit check | `stl/tests/` |
+| Folder | Join | Layout |
+| --- | --- | --- |
+| **`stl/print/`** | cantilever snaps | equal rim, two boxes centered |
+| `stl/print_tongues/` | legacy tongues | same layout |
+| `stl/kits/snap/…` | snaps | other layouts |
+| `stl/kits/tongues/…` | tongues | other layouts |
+| `stl/tests/snap/`, `stl/tests/tongues/` | — | corner fit check |
 
 In each kit folder:
 
@@ -31,12 +29,17 @@ In each kit folder:
 3. Snap cover+board into the **bezel** (glass under the lip).
 4. **Plate** on the wall over the Unterputzdose(n). Hang the unit on the plate pegs through the keyholes in the back cover (lift, push on, drop 6 mm).
 
+## Snap-fit (default)
+
+Six cantilever fingers on the cover edge (2 per long side, 1 per short). Each finger is 8×10 mm with a **centered** 0.8 mm hook and a matching tight seat in the bezel wall — the usual FDM snap-fit, without growing the shell.
+
 ## Run
 
 ```bash
 pip install -r requirements.txt
 python case.py --pack-stl
-python case.py --check
+python case.py --check --join snap
+python case.py --check --join tongues
 ```
 
 All sizes are in `P` at the top of `case.py`.
@@ -46,7 +49,7 @@ All sizes are in `P` at the top of `case.py`.
 - **USB-C plug room** (`bottom_extra`, 8 mm): measure a real flat 90° cable.
 - **Speaker** 3525 or 3020.
 - **Flush boxes**: double = 71 mm centres.
-- **Fit / snap**: first-print tongue values; try `stl/tests/` first.
+- **Fit**: try `stl/tests/snap/` first, then the full `print/` kit.
 
 ## Not in the model yet
 

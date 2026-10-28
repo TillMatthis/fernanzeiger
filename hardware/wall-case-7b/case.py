@@ -11,8 +11,10 @@ The board sits at u 0..97, v 0..164 (the board's own frame is in board_7b.json).
   back_cover  seats on the four board standoffs, snaps into the bezel; printed outer face down
   plate       screwed to the flush box; four pegs hang the unit through keyholes in the back cover
 
-Cover↔bezel is the first-print snap-tongue join (no rabbet, no shell screws). Rabbet experiments
-did not work out; see archive/ for older snapshots.
+Cover↔bezel join (no shell screws): default `--join snap` is a compact cantilever snap-fit
+(board stays screwed to the back cover; the bezel only snaps on). `--join tongues` keeps the
+first-print living hinges for comparison. Rabbet / thick-hook experiments did not work out;
+see archive/.
 
 Run `python case.py --help`. `python case.py --check` also tests every part against the board
 (keep-out boxes from the STEP model) and against the speaker and the USB-C plug.
@@ -69,7 +71,24 @@ P = dict(
     standoff_top_w=-6.0,
     screw_hole_d=2.8,  # M2.5 clearance
     screw_csk_d=5.4,  # countersunk M2.5 (DIN 7991) head 5.0 mm
-    # Snap tongues: same flex as the first print that assembled; more of them for a firmer hold.
+    # Cover↔bezel join. Default: cantilever snap-fit (compact; hooks stay inside the bezel wall).
+    # "tongues" = first-print living hinges (legacy). Board stays screwed to the cover either way.
+    join="snap",
+    # Cantilever snaps: finger points to the edge, hook centered on the finger, tight seat in the wall.
+    snaps=[
+        ("L", 50.0), ("L", 110.0),
+        ("R", 50.0), ("R", 110.0),
+        ("B", 52.0),
+        ("T", 68.0),
+    ],
+    snap_w=8.0,  # finger width along the edge (wider than thick → no twist)
+    snap_len=10.0,  # root (inward) to tip at the cover edge
+    snap_slit=1.0,
+    snap_hook=0.8,  # undercut into the bezel wall (outer shell size unchanged)
+    snap_seat=0.5,  # flat retention face
+    snap_w0=0.3,
+    snap_clear=0.2,  # seat larger than hook
+    # Legacy tongues (first print that assembled).
     tongues=[
         ("L", 35.0), ("L", 80.0), ("L", 125.0),
         ("R", 35.0), ("R", 80.0), ("R", 125.0),
@@ -77,11 +96,11 @@ P = dict(
         ("T", 50.0), ("T", 85.0),
     ],
     tongue_len=14.0,
-    tongue_w=2.0,  # flexing dimension; keep thin
+    tongue_w=2.0,
     slit=1.0,
-    bump=0.7,  # how far the bump stands out of the cover's edge
+    bump=0.7,
     bump_flat=0.2,
-    bump_w0=0.3,  # bump starts this far above the cover's back face
+    bump_w0=0.3,
     # Plate and pegs. Peg positions are where the pegs sit when the unit hangs.
     plate_gap=1.0,  # cover back face to plate front face; the unit stands plate_t + plate_gap off the wall
     plate_t=2.5,
@@ -157,7 +176,15 @@ def place_board(p, du, dv):
     p["tongues"] = [
         (side, pos + (dv if side in ("L", "R") else du)) for side, pos in p["tongues"]
     ]
+    p["snaps"] = [
+        (side, pos + (dv if side in ("L", "R") else du)) for side, pos in p["snaps"]
+    ]
     return p
+
+
+def join_sites(p):
+    """Active cover↔bezel catch sites for the selected join."""
+    return p["snaps"] if p.get("join") == "snap" else p["tongues"]
 
 
 def derived(p):
@@ -314,6 +341,27 @@ def groove_points(p, d):
     ]
 
 
+# Cantilever snap hook: ~45° lead-in, flat tip/seat — prints without support (cover outer-face down).
+def snap_hook_points(p, d):
+    h, seat, w0 = p["snap_hook"], p["snap_seat"], d["back_w"] + p["snap_w0"]
+    return [(-0.05, w0), (h, w0 + h), (h, w0 + h + seat), (-0.05, w0 + 2 * h + seat)]
+
+
+def snap_groove_points(p, d):
+    h, seat, clear, w0 = p["snap_hook"], p["snap_seat"], p["snap_clear"], d["back_w"] + p["snap_w0"]
+    return [
+        (-0.05, w0 - clear),
+        (h + clear, w0 + h + 0.1),
+        (h + clear, w0 + h + seat + 0.1),
+        (-0.05, w0 + 2 * h + seat + 0.3),
+    ]
+
+
+def snap_hook_span(p):
+    """Half-width of the hook along the edge; centered, with a small margin inside the finger."""
+    return (p["snap_w"] - 1.5) / 2
+
+
 # ---------------------------------------------------------------------------------------------
 # Flush box layouts.
 # ---------------------------------------------------------------------------------------------
@@ -440,12 +488,9 @@ def make_bezel(p, d):
     if tail_u_end > d["cav_u"][1]:
         body = body.cut(box(d["cav_u"][1] - 0.1, tail_u_end, tail_v[0], tail_v[1], 3.2, d["lip_bottom_w"] + 0.1))
 
-    # Snap grooves for the cover's tongues. Local a = 0 is the cover's edge; the cavity wall is
-    # cover_clear further out, so the groove starts at the wall.
-    for side, pos in p["tongues"]:
-        a = tongue_anchor(side, pos, d)
-        g = prism_aw(groove_points(p, d), p["tongue_len"] - 6.5, p["tongue_len"] - 0.5)
-        body = body.cut(on_side(g, side, a))
+    # Cover↔bezel catch seats in the cavity wall. Local a = 0 is the cover's edge; the cavity
+    # wall is cover_clear further out, so the groove starts at the wall.
+    body = add_bezel_join(body, p, d)
 
     # Microphone pinholes, right wall.
     for v in p["mic_v"]:
@@ -511,12 +556,48 @@ def make_cover(p, d):
     cwu, cwv, sw, sh = p["cable_window"]
     plate = plate.cut(box(cwu - sw / 2, cwu + sw / 2, cwv - sh / 2, cwv + sh / 2, d["back_w"] - 0.1, p["cover_inner_w"] + 0.1, 1.5))
 
-    # Snap tongues: an L-shaped slit frees a strip along the edge (root at b < 3 mm); a bump on
-    # its free end, rooted in the plate thickness (~45° flanks for FDM).
+    return add_cover_join(plate, p, d)
+
+
+def add_bezel_join(body, p, d):
+    """Cut catch seats for snaps or legacy tongues into the bezel cavity wall."""
+    if p.get("join") == "snap":
+        hh = snap_hook_span(p)
+        clear = p["snap_clear"]
+        for side, pos in p["snaps"]:
+            a = tongue_anchor(side, pos, d)
+            # Seat matches the centered hook (±clear), not a long loose pocket.
+            g = prism_aw(snap_groove_points(p, d), -(hh + clear), hh + clear)
+            body = body.cut(on_side(g, side, a))
+        return body
+    for side, pos in p["tongues"]:
+        a = tongue_anchor(side, pos, d)
+        g = prism_aw(groove_points(p, d), p["tongue_len"] - 6.5, p["tongue_len"] - 0.5)
+        body = body.cut(on_side(g, side, a))
+    return body
+
+
+def add_cover_join(plate, p, d):
+    """Add cantilever snaps (default) or legacy living-hinge tongues on the cover edge."""
+    zlo, zhi = d["back_w"] - 0.1, p["cover_inner_w"] + 0.1
+    if p.get("join") == "snap":
+        # Cantilever finger: side slits free a beam rooted inward; hook centered at the tip.
+        # No end-slit through the hook (that made the old "clamps" sit crooked).
+        L, W, sl = p["snap_len"], p["snap_w"], p["snap_slit"]
+        half = W / 2
+        hh = snap_hook_span(p)
+        for side, pos in p["snaps"]:
+            a = tongue_anchor(side, pos, d)
+            left = box(-L - 0.2, 0.25, -half - sl, -half, zlo, zhi)
+            right = box(-L - 0.2, 0.25, half, half + sl, zlo, zhi)
+            plate = plate.cut(on_side(left, side, a)).cut(on_side(right, side, a))
+            hook = prism_aw(snap_hook_points(p, d), -hh, hh)
+            plate = plate.union(on_side(hook, side, a))
+        return plate
+    # Tongues: L-slit frees a thin strip (root at b < 3 mm); bump on the free end (~45° FDM).
     L, tw, sl = p["tongue_len"], p["tongue_w"], p["slit"]
     for side, pos in p["tongues"]:
         a = tongue_anchor(side, pos, d)
-        zlo, zhi = d["back_w"] - 0.1, p["cover_inner_w"] + 0.1
         inner = box(-(tw + sl), -tw, 3.0, L + sl, zlo, zhi)
         end = box(-(tw + sl), 0.5, L, L + sl, zlo, zhi)
         plate = plate.cut(on_side(inner, side, a)).cut(on_side(end, side, a))
@@ -675,7 +756,9 @@ def run_checks(parts, p, d):
     print(f"            membrane to cover: {gap:.1f} mm of air")
     expect_zero("USB-C plug / board", plug, board)
 
-    # Tongues must stand out of the cover's edge so zero cover/bezel overlap means they sit in grooves.
+    # Catch tips must stand out of the cover's edge so zero cover/bezel overlap means they sit in seats.
+    sites = join_sites(p)
+    label = "snap hooks" if p.get("join") == "snap" else "tongue bumps"
     cu, cv = d["cover_u"], d["cover_v"]
     big = 50.0
     zones = {
@@ -685,28 +768,46 @@ def run_checks(parts, p, d):
         "B": box(cu[0] - big, cu[1] + big, cv[0] - big, cv[0] - 0.05, d["back_w"] - 1, 5),
     }
     for side, zone in zones.items():
-        n = sum(1 for sd, _ in p["tongues"] if sd == side)
+        n = sum(1 for sd, _ in sites if sd == side)
         v = overlap(parts["back_cover"], zone)
         status = "ok" if (v > 1.0 if n else v < 0.01) else "WRONG"
         if status == "WRONG":
             ok = False
-        print(f"  {status:9s} tongue bumps, side {side}: {n} tongue(s), {v:.1f} mm3 outside the cover edge")
+        print(f"  {status:9s} {label}, side {side}: {n} site(s), {v:.1f} mm3 outside the cover edge")
 
-    # Living hinge must be real: bump fully fused into the cover, and the root (b < 3 mm) still
-    # has plate material. A floating wedge or a fully severed L-cut fails these.
-    L, tw = p["tongue_len"], p["tongue_w"]
-    for side, pos in p["tongues"]:
-        a = tongue_anchor(side, pos, d)
-        bump = on_side(prism_aw(bump_points(p, d), L - 6.0, L - 1.0), side, a)
-        rooted = overlap(bump, parts["back_cover"])
-        bv = volume(bump)
-        root = on_side(box(-tw, 0.05, 0.2, 2.8, d["back_w"], p["cover_inner_w"]), side, a)
-        hinge = overlap(parts["back_cover"], root)
-        status = "ok" if (bv > 0 and rooted > 0.95 * bv and hinge > 1.0) else "BROKEN"
-        if status == "BROKEN":
-            ok = False
-        print(f"  {status:9s} tongue {side}@{pos:.0f}: bump {rooted:.2f}/{bv:.2f} mm3 in cover, "
-              f"hinge root {hinge:.1f} mm3")
+    # Tip fused into the cover; cantilever root (or tongue root) still has material.
+    if p.get("join") == "snap":
+        L, W, hh = p["snap_len"], p["snap_w"], snap_hook_span(p)
+        for side, pos in p["snaps"]:
+            a = tongue_anchor(side, pos, d)
+            tip = on_side(prism_aw(snap_hook_points(p, d), -hh, hh), side, a)
+            rooted = overlap(tip, parts["back_cover"])
+            tv = volume(tip)
+            # Root of the finger: full width, just inward of the tip.
+            root = on_side(box(-L, -L + 1.5, -W / 2 + 0.2, W / 2 - 0.2, d["back_w"], p["cover_inner_w"]), side, a)
+            hinge = overlap(parts["back_cover"], root)
+            # Hook should nearly fill its tight seat.
+            seat = on_side(prism_aw(snap_groove_points(p, d), -(hh + p["snap_clear"]), hh + p["snap_clear"]), side, a)
+            fill = overlap(parts["back_cover"], seat) / max(volume(seat), 1e-6)
+            status = "ok" if (tv > 0 and rooted > 0.95 * tv and hinge > 1.0 and fill > 0.55) else "BROKEN"
+            if status == "BROKEN":
+                ok = False
+            print(f"  {status:9s} snap {side}@{pos:.0f}: hook {rooted:.2f}/{tv:.2f} mm3, "
+                  f"root {hinge:.1f} mm3, seat fill {fill:.0%}")
+    else:
+        L, tw = p["tongue_len"], p["tongue_w"]
+        for side, pos in p["tongues"]:
+            a = tongue_anchor(side, pos, d)
+            bump = on_side(prism_aw(bump_points(p, d), L - 6.0, L - 1.0), side, a)
+            rooted = overlap(bump, parts["back_cover"])
+            bv = volume(bump)
+            root = on_side(box(-tw, 0.05, 0.2, 2.8, d["back_w"], p["cover_inner_w"]), side, a)
+            hinge = overlap(parts["back_cover"], root)
+            status = "ok" if (bv > 0 and rooted > 0.95 * bv and hinge > 1.0) else "BROKEN"
+            if status == "BROKEN":
+                ok = False
+            print(f"  {status:9s} tongue {side}@{pos:.0f}: bump {rooted:.2f}/{bv:.2f} mm3 in cover, "
+                  f"hinge root {hinge:.1f} mm3")
 
     # Hanging the unit: the plate's pegs travel from the keyholes' large holes up the slots to
     # their ends. The pegs must clear the cover and the board all along the way.
@@ -724,9 +825,9 @@ def run_checks(parts, p, d):
     v = overlap(parts["bezel"], moved)
     print(f"  control   bezel / board moved 1.5 mm: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
-    plain = make_bezel(dict(p, tongues=[]), d)
+    plain = make_bezel(dict(p, tongues=[], snaps=[]), d)
     v = overlap(plain, parts["back_cover"])
-    print(f"  control   cover / bezel without grooves: overlap {v:.2f} mm3 (must be > 0)")
+    print(f"  control   cover / bezel without seats: overlap {v:.2f} mm3 (must be > 0)")
     ok = ok and v > 0.5
     v = overlap(parts["plate"].translate((2.5, 0, 0)), parts["back_cover"])
     print(f"  control   pegs / cover with the plate moved 2.5 mm sideways: overlap {v:.2f} mm3 (must be > 0)")
@@ -777,8 +878,8 @@ def part_basename(n, speaker):
     return n
 
 
-def build_parts(front, boxes, box_align, speaker, box_u=None, box_axis=None):
-    p = apply_layout(dict(P, speaker=speaker, front=front), boxes, box_u, box_axis, box_align)
+def build_parts(front, boxes, box_align, speaker, box_u=None, box_axis=None, join=None):
+    p = apply_layout(dict(P, speaker=speaker, front=front, join=join or P["join"]), boxes, box_u, box_axis, box_align)
     d = derived(p)
     p = place_board(p, d["board_du"], d["board_dv"])
     parts = {"bezel": make_bezel(p, d), "back_cover": make_cover(p, d), "plate": make_plate(p, d)}
@@ -788,8 +889,11 @@ def build_parts(front, boxes, box_align, speaker, box_u=None, box_axis=None):
 def print_summary(p, d, parts):
     out_u, out_v = d["out_u"], d["out_v"]
     depth = d["front_w"] - d["plate_back_w"]
+    n_sites = len(join_sites(p))
+    join = p.get("join", "tongues")
     print(f"unit {out_u[1] - out_u[0]:.1f} x {out_v[1] - out_v[0]:.1f} mm, {depth:.1f} mm from the wall "
           f"(plate {p['plate_t']}, gap {p['plate_gap']}, case {d['front_w'] - d['back_w']:.1f})")
+    print(f"  join {join}: {n_sites} site(s)")
     print(f"  front {d['front']}: board shift u/v {d['board_du']:+.2f}/{d['board_dv']:+.2f} mm")
     print(f"  solid wall L/R {d['wall_u'][0]:.2f}/{d['wall_u'][1]:.2f} mm, "
           f"B/T {d['wall_v'][0]:.2f}/{d['wall_v'][1]:.2f} mm (min {p['wall']})")
@@ -797,13 +901,37 @@ def print_summary(p, d, parts):
           f"B/T {d['rim_v'][0]:.2f}/{d['rim_v'][1]:.2f} mm")
     print(f"  lip over glass L/R {d['lip_u'][0]:.2f}/{d['lip_u'][1]:.2f} mm, "
           f"B/T {d['lip_v'][0]:.2f}/{d['lip_v'][1]:.2f} mm (reveal {p['active_reveal']:.2f})")
-    for n, s in parts.items():
+    for name, s in parts.items():
         bb = s.val().BoundingBox()
-        print(f"  {n:11s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm, {s.val().Volume() / 1000:.1f} cm3")
+        print(f"  {name:11s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm, {s.val().Volume() / 1000:.1f} cm3")
+
+
+def write_kit(outdir, front, boxes, align, join, check=False):
+    """Write bezel + plate + both speaker covers for one layout/join into outdir."""
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    p, d, parts = build_parts(front, boxes, align, "3525", join=join)
+    print_summary(p, d, parts)
+    ok = True
+    if check:
+        ok = run_checks(parts, p, d)
+    export(to_print_pose("bezel", parts["bezel"], d), outdir / "bezel", step=False)
+    export(to_print_pose("plate", parts["plate"], d), outdir / "plate", step=False)
+    export(to_print_pose("back_cover", parts["back_cover"], d), outdir / "back_cover_3525", step=False)
+    _, d3020, parts3020 = build_parts(front, boxes, align, "3020", join=join)
+    export(to_print_pose("back_cover", parts3020["back_cover"], d3020), outdir / "back_cover_3020", step=False)
+    return ok
 
 
 def pack_stl(stldir, check=False):
-    """Write stl/<variant>/ with only the parts for that kit (both speaker covers in each)."""
+    """Rebuild stl/ with clear print folders + kits by join.
+
+    stl/print/         — default kit (cantilever snaps, symmetric double centered)
+    stl/print_tongues/ — same layout with legacy living-hinge tongues
+    stl/kits/snap/     — all snap layout variants
+    stl/kits/tongues/  — all tongue layout variants
+    stl/tests/         — corner fit checks (both joins)
+    """
     import shutil
 
     stldir = Path(stldir)
@@ -816,38 +944,45 @@ def pack_stl(stldir, check=False):
         ("double", "center"),
     ]
     ok = True
-    for front in ("symmetric", "asymmetric"):
-        for boxes, align in layouts:
-            name = variant_dirname(front, boxes, align)
-            outdir = stldir / name
-            print(f"\n=== {name} ===")
-            # Bezel and plate do not depend on the speaker; build once, then each cover.
-            p, d, parts = build_parts(front, boxes, align, "3525")
-            print_summary(p, d, parts)
-            if check:
-                ok = run_checks(parts, p, d) and ok
-            export(to_print_pose("bezel", parts["bezel"], d), outdir / "bezel", step=False)
-            export(to_print_pose("plate", parts["plate"], d), outdir / "plate", step=False)
-            export(to_print_pose("back_cover", parts["back_cover"], d), outdir / "back_cover_3525", step=False)
-            p3020, d3020, parts3020 = build_parts(front, boxes, align, "3020")
-            export(to_print_pose("back_cover", parts3020["back_cover"], d3020), outdir / "back_cover_3020", step=False)
-            print(f"  written {outdir.relative_to(stldir.parent)}")
-    # Corner test pieces (symmetric single is enough to check tongues / pegs).
-    tests = stldir / "tests"
-    p, d, parts = build_parts("symmetric", "single", "left", "3525")
-    export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), tests / "test_bezel_corner", step=False)
-    export(to_print_pose("back_cover", corner_cut(parts["back_cover"], d), d), tests / "test_cover_corner", step=False)
+    for join in ("snap", "tongues"):
+        for front in ("symmetric", "asymmetric"):
+            for boxes, align in layouts:
+                name = variant_dirname(front, boxes, align)
+                outdir = stldir / "kits" / join / name
+                print(f"\n=== {join}/{name} ===")
+                ok = write_kit(outdir, front, boxes, align, join, check=check) and ok
+                print(f"  written {outdir.relative_to(stldir)}")
+
+    print("\n=== print (snap, symmetric_double_centered) ===")
+    ok = write_kit(stldir / "print", "symmetric", "double", "center", "snap", check=False) and ok
+    print("\n=== print_tongues (legacy tongues, symmetric_double_centered) ===")
+    ok = write_kit(stldir / "print_tongues", "symmetric", "double", "center", "tongues", check=False) and ok
+
+    for join in ("snap", "tongues"):
+        tests = stldir / "tests" / join
+        p, d, parts = build_parts("symmetric", "single", "left", "3525", join=join)
+        export(to_print_pose("bezel", corner_cut(parts["bezel"], d), d), tests / "test_bezel_corner", step=False)
+        export(to_print_pose("back_cover", corner_cut(parts["back_cover"], d), d), tests / "test_cover_corner", step=False)
+
     (stldir / "README.md").write_text(
         "# Print kits\n\n"
-        "Each folder is one complete set. Print **bezel**, **plate**, and **one** `back_cover_*` "
+        "**Start here:** `print/` (cantilever snap-fit). "
+        "Each kit has bezel, plate, and **both** back covers — print **one** `back_cover_*` "
         "(3525 or 3020 for your speaker).\n\n"
+        "| Folder | What |\n"
+        "| --- | --- |\n"
+        "| `print/` | Default: cantilever snaps, equal rim, two boxes centered |\n"
+        "| `print_tongues/` | Same layout with legacy living-hinge tongues |\n"
+        "| `kits/snap/` | All snap layout variants |\n"
+        "| `kits/tongues/` | All tongue layout variants |\n"
+        "| `tests/snap/`, `tests/tongues/` | Corner fit checks |\n\n"
+        "Layout names under `kits/*/`:\n\n"
         "| Folder | Front | Flush boxes |\n"
         "| --- | --- | --- |\n"
         "| `symmetric_single` | equal white rim | one box |\n"
-        "| `symmetric_double_left` | equal white rim | two boxes, unit left edge with the boxes |\n"
-        "| `symmetric_double_centered` | equal white rim | two boxes, centered on the unit |\n"
-        "| `asymmetric_*` | uneven white rim (variant) | same box options |\n"
-        "| `tests` | corner fit checks | — |\n"
+        "| `symmetric_double_left` | equal white rim | two boxes, unit left with the boxes |\n"
+        "| `symmetric_double_centered` | equal white rim | two boxes, centered |\n"
+        "| `asymmetric_*` | uneven white rim | same box options |\n"
     )
     print(f"\npacked into {stldir}")
     return ok
@@ -856,6 +991,8 @@ def pack_stl(stldir, check=False):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--speaker", choices=sorted(SPEAKERS), default=P["speaker"])
+    ap.add_argument("--join", choices=("snap", "tongues"), default=P["join"],
+                    help="cover↔bezel: snap = cantilever snap-fit (default); tongues = legacy living hinges")
     ap.add_argument("--front", choices=("symmetric", "asymmetric"), default=P["front"],
                     help="symmetric: equal white rim, board shifts to centre the pixels; "
                          "asymmetric: window on the active area, uneven white rim (variant)")
@@ -870,13 +1007,15 @@ def main():
     ap.add_argument("--no-export", action="store_true")
     ap.add_argument("--tests", action="store_true", help="also write the test prints: top right corner of bezel and cover")
     ap.add_argument("--pack-stl", action="store_true",
-                    help="rebuild stl/ as one folder per variant (only the parts for that kit)")
+                    help="rebuild stl/ as print/ + print_tongues/ + kits by join")
     args = ap.parse_args()
 
     if args.pack_stl:
         return 0 if pack_stl(HERE / "stl", check=args.check) else 1
 
-    p, d, parts = build_parts(args.front, args.boxes, args.box_align, args.speaker, args.box_u, args.box_axis)
+    p, d, parts = build_parts(
+        args.front, args.boxes, args.box_align, args.speaker, args.box_u, args.box_axis, join=args.join,
+    )
     print_summary(p, d, parts)
 
     ok = True
@@ -886,7 +1025,7 @@ def main():
     if not args.no_export:
         outdir = Path(args.out)
         if outdir.resolve() == (HERE / "stl").resolve():
-            outdir = outdir / variant_dirname(args.front, args.boxes, args.box_align)
+            outdir = outdir / args.join / variant_dirname(args.front, args.boxes, args.box_align)
         outdir.mkdir(parents=True, exist_ok=True)
         for n, s in parts.items():
             export(to_print_pose(n, s, d), outdir / part_basename(n, args.speaker))
