@@ -11,10 +11,11 @@ The board sits at u 0..97, v 0..164 (the board's own frame is in board_7b.json).
   back_cover  seats on the four board standoffs, snaps into the bezel; printed outer face down
   plate       screwed to the flush box; four pegs hang the unit through keyholes in the back cover
 
-Cover↔bezel join (no shell screws): default `--join snap` is a compact cantilever snap-fit
-(board stays screwed to the back cover; the bezel only snaps on). `--join tongues` keeps the
-first-print living hinges for comparison. Rabbet / thick-hook experiments did not work out;
-see archive/.
+Cover↔bezel join (no shell screws): default `--join snap` is a Bayer-style cantilever with a
+real undercut (steep return → holds firmly; release with a plastic pry tool through slots in
+the bezel). Board stays screwed to the back cover; the bezel only snaps on. `--join tongues`
+keeps the first-print edge wedges for comparison. Rabbet / thick-hook experiments did not
+work out; see archive/.
 
 Run `python case.py --help`. `python case.py --check` also tests every part against the board
 (keep-out boxes from the STEP model) and against the speaker and the USB-C plug.
@@ -22,10 +23,15 @@ Run `python case.py --help`. `python case.py --check` also tests every part agai
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
 import cadquery as cq
+
+# Cover prints outer-face down: every snap ramp must stay ≥ this angle from the build plate
+# (no supports). 40° is the printer tolerance you set.
+SNAP_OVERHANG_DEG = 40.0
 
 HERE = Path(__file__).resolve().parent
 
@@ -71,23 +77,26 @@ P = dict(
     standoff_top_w=-6.0,
     screw_hole_d=2.8,  # M2.5 clearance
     screw_csk_d=5.4,  # countersunk M2.5 (DIN 7991) head 5.0 mm
-    # Cover↔bezel join. Default: cantilever snap-fit (compact; hooks stay inside the bezel wall).
-    # "tongues" = first-print living hinges (legacy). Board stays screwed to the cover either way.
+    # Cover↔bezel join. Default: Bayer cantilever adapted for FDM (no supports).
+    # Lead ≈ 30° insert (face ~60° to bed); return as steep as SNAP_OVERHANG_DEG allows
+    # (harder to open than to close → plastic pry tool through bezel slots).
+    # "tongues" = first-print edge wedges (legacy). Board stays screwed to the cover either way.
     join="snap",
-    # Cantilever snaps: finger points to the edge, hook centered on the finger, tight seat in the wall.
     snaps=[
         ("L", 50.0), ("L", 110.0),
         ("R", 50.0), ("R", 110.0),
         ("B", 52.0),
         ("T", 68.0),
     ],
-    snap_w=8.0,  # finger width along the edge (wider than thick → no twist)
-    snap_len=10.0,  # root (inward) to tip at the cover edge
+    snap_w=8.0,  # finger width along the edge (≥5 mm per Bayer/Hubs)
+    snap_len=12.0,  # root (inward) to tip at the cover edge
     snap_slit=1.0,
-    snap_hook=0.8,  # undercut into the bezel wall (outer shell size unchanged)
-    snap_seat=0.5,  # flat retention face
+    snap_hook=1.0,  # undercut depth into the bezel wall (shell OD unchanged)
+    # w-rises derived for printable faces; see snap_ramp_heights().
+    snap_seat=0.7,  # flat tip that sits on the bezel ledge
     snap_w0=0.3,
-    snap_clear=0.2,  # seat larger than hook
+    snap_clear=0.25,  # FDM clearance around the hook in the seat
+    snap_pry=True,  # slots in the bezel so a plastic tool can push the finger in
     # Legacy tongues (first print that assembled).
     tongues=[
         ("L", 35.0), ("L", 80.0), ("L", 125.0),
@@ -341,25 +350,65 @@ def groove_points(p, d):
     ]
 
 
-# Cantilever snap hook: ~45° lead-in, flat tip/seat — prints without support (cover outer-face down).
+def snap_ramp_heights(p):
+    """Lead/return w-rises so both ramps stay ≥ SNAP_OVERHANG_DEG from the build plate.
+
+    Cover prints outer-face down (w up from the bed). A ramp spanning undercut y over rise r
+    meets the plate at atan(r/y). We want that ≥ 40°.
+
+    Lead uses a gentler *insert* angle (~30°, Bayer) → face ~60° to the bed (easy to print,
+    easy to snap in). Return uses the steepest printable face (40° to the bed) → harder to
+    pull out; open with a pry tool.
+    """
+    y = p["snap_hook"]
+    lead = p.get("snap_lead")
+    ret = p.get("snap_return")
+    if lead is None:
+        # Insert angle ~30° → face angle 60° to bed.
+        lead = y * math.tan(math.radians(90.0 - 30.0))
+    if ret is None:
+        ret = y * math.tan(math.radians(SNAP_OVERHANG_DEG))
+    # Never shallower than the printer tolerance.
+    amin = y * math.tan(math.radians(SNAP_OVERHANG_DEG))
+    return max(lead, amin), max(ret, amin)
+
+
+# Hook in (a, w): printable lead-in, flat tip on the ledge, printable return (tool to open).
 def snap_hook_points(p, d):
-    h, seat, w0 = p["snap_hook"], p["snap_seat"], d["back_w"] + p["snap_w0"]
-    return [(-0.05, w0), (h, w0 + h), (h, w0 + h + seat), (-0.05, w0 + 2 * h + seat)]
+    y, seat = p["snap_hook"], p["snap_seat"]
+    lead, ret = snap_ramp_heights(p)
+    w0 = d["back_w"] + p["snap_w0"]
+    return [
+        (-0.05, w0),
+        (y, w0 + lead),
+        (y, w0 + lead + seat),
+        (-0.05, w0 + lead + seat + ret),
+    ]
 
 
 def snap_groove_points(p, d):
-    h, seat, clear, w0 = p["snap_hook"], p["snap_seat"], p["snap_clear"], d["back_w"] + p["snap_w0"]
+    """Seat pocket: same shape as the hook plus clearance — leaves a ledge under the tip flat."""
+    y, seat, clear = p["snap_hook"], p["snap_seat"], p["snap_clear"]
+    lead, ret = snap_ramp_heights(p)
+    w0 = d["back_w"] + p["snap_w0"]
     return [
         (-0.05, w0 - clear),
-        (h + clear, w0 + h + 0.1),
-        (h + clear, w0 + h + seat + 0.1),
-        (-0.05, w0 + 2 * h + seat + 0.3),
+        (y + clear, w0 + lead - 0.05),
+        (y + clear, w0 + lead + seat + 0.1),
+        (-0.05, w0 + lead + seat + ret + clear),
     ]
 
 
 def snap_hook_span(p):
     """Half-width of the hook along the edge; centered, with a small margin inside the finger."""
     return (p["snap_w"] - 1.5) / 2
+
+
+def snap_hook_w_range(p, d):
+    """w span of the hook (for pry-slot height)."""
+    lead, ret = snap_ramp_heights(p)
+    w0 = d["back_w"] + p["snap_w0"]
+    return (w0 - 0.5, w0 + lead + p["snap_seat"] + ret + 0.5)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -560,15 +609,29 @@ def make_cover(p, d):
 
 
 def add_bezel_join(body, p, d):
-    """Cut catch seats for snaps or legacy tongues into the bezel cavity wall."""
+    """Cut catch seats (and optional pry slots) for snaps, or legacy tongue grooves."""
     if p.get("join") == "snap":
         hh = snap_hook_span(p)
         clear = p["snap_clear"]
+        w_lo, w_hi = snap_hook_w_range(p, d)
+        ou, ov, cu, cv = d["out_u"], d["out_v"], d["cav_u"], d["cav_v"]
         for side, pos in p["snaps"]:
             a = tongue_anchor(side, pos, d)
-            # Seat matches the centered hook (±clear), not a long loose pocket.
+            # Tight seat matching the centered hook — leaves a ledge under the tip flat.
             g = prism_aw(snap_groove_points(p, d), -(hh + clear), hh + clear)
             body = body.cut(on_side(g, side, a))
+            if p.get("snap_pry", True):
+                # Slot through the outer wall so a plastic tool can push the finger inward.
+                # Slightly taller than the hook; ~2 mm wide along the edge.
+                half_pry = 1.0
+                if side == "L":
+                    body = body.cut(box(ou[0] - 0.2, cu[0] + 0.6, pos - half_pry, pos + half_pry, w_lo, w_hi))
+                elif side == "R":
+                    body = body.cut(box(cu[1] - 0.6, ou[1] + 0.2, pos - half_pry, pos + half_pry, w_lo, w_hi))
+                elif side == "B":
+                    body = body.cut(box(pos - half_pry, pos + half_pry, ov[0] - 0.2, cv[0] + 0.6, w_lo, w_hi))
+                else:  # T
+                    body = body.cut(box(pos - half_pry, pos + half_pry, cv[1] - 0.6, ov[1] + 0.2, w_lo, w_hi))
         return body
     for side, pos in p["tongues"]:
         a = tongue_anchor(side, pos, d)
@@ -578,19 +641,30 @@ def add_bezel_join(body, p, d):
 
 
 def add_cover_join(plate, p, d):
-    """Add cantilever snaps (default) or legacy living-hinge tongues on the cover edge."""
+    """Add Bayer-style cantilevers (default) or legacy living-hinge tongues on the cover edge."""
     zlo, zhi = d["back_w"] - 0.1, p["cover_inner_w"] + 0.1
     if p.get("join") == "snap":
-        # Cantilever finger: side slits free a beam rooted inward; hook centered at the tip.
-        # No end-slit through the hook (that made the old "clamps" sit crooked).
+        # Tapered cantilever: side slits free a finger rooted inward; thickness thins toward the tip
+        # (Bayer: tip ≈ h/2). Hook centered on the tip — no end-slit through the hook.
         L, W, sl = p["snap_len"], p["snap_w"], p["snap_slit"]
         half = W / 2
         hh = snap_hook_span(p)
+        # Cover thickness in w; taper by cutting the inner face toward the tip (printable).
+        cover_h = p["cover_inner_w"] - d["back_w"]
         for side, pos in p["snaps"]:
             a = tongue_anchor(side, pos, d)
             left = box(-L - 0.2, 0.25, -half - sl, -half, zlo, zhi)
             right = box(-L - 0.2, 0.25, half, half + sl, zlo, zhi)
             plate = plate.cut(on_side(left, side, a)).cut(on_side(right, side, a))
+            # Bayer taper: tip ≈ h/2. Cut a wedge off the inner face (printable, no overhang).
+            # Triangle in (a,w): zero cut at the root, half thickness removed at the tip.
+            mid_w = d["back_w"] + cover_h * 0.5
+            taper = cq.Workplane("XZ").polyline([
+                (-L, p["cover_inner_w"] + 0.05),
+                (0.25, p["cover_inner_w"] + 0.05),
+                (0.25, mid_w),
+            ]).close().extrude(-(W + 0.4)).translate((0, -half - 0.2, 0))
+            plate = plate.cut(on_side(taper, side, a))
             hook = prism_aw(snap_hook_points(p, d), -hh, hh)
             plate = plate.union(on_side(hook, side, a))
         return plate
