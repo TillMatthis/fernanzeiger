@@ -26,12 +26,20 @@ const SUBSCRIBE_ID: u64 = 1;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+enum CallKind {
+    Service {
+        domain: String,
+        service: String,
+        entity_ids: Vec<String>,
+        data: Value,
+        return_response: bool,
+    },
+    /// Home Assistant Assist: `conversation/process` with plain text.
+    Conversation { text: String, language: String },
+}
+
 struct Call {
-    domain: String,
-    service: String,
-    entity_ids: Vec<String>,
-    data: Value,
-    return_response: bool,
+    kind: CallKind,
     reply: oneshot::Sender<Result<Value, String>>,
 }
 
@@ -55,9 +63,15 @@ impl HaHandle {
         entity_id: &str,
         data: Value,
     ) -> Result<(), String> {
-        self.dispatch(domain, service, &[entity_id], data, false)
-            .await
-            .map(|_| ())
+        self.dispatch(CallKind::Service {
+            domain: domain.to_string(),
+            service: service.to_string(),
+            entity_ids: vec![entity_id.to_string()],
+            data,
+            return_response: false,
+        })
+        .await
+        .map(|_| ())
     }
 
     /// `call_service` with `return_response`. The value is `result.response`.
@@ -68,35 +82,39 @@ impl HaHandle {
         entity_ids: &[&str],
         data: Value,
     ) -> Result<Value, String> {
-        self.dispatch(domain, service, entity_ids, data, true).await
+        self.dispatch(CallKind::Service {
+            domain: domain.to_string(),
+            service: service.to_string(),
+            entity_ids: entity_ids.iter().map(|id| (*id).to_string()).collect(),
+            data,
+            return_response: true,
+        })
+        .await
+    }
+
+    /// Run Assist on `text` (`conversation/process`). Returns the plain speech reply.
+    pub async fn conversation_process(&self, text: &str, language: &str) -> Result<String, String> {
+        let response = self
+            .dispatch(CallKind::Conversation {
+                text: text.to_string(),
+                language: language.to_string(),
+            })
+            .await?;
+        Ok(speech_from_conversation(&response))
     }
 
     pub fn weather_now(&self) -> Vec<WeatherNow> {
         self.weather.read().expect("weather").clone()
     }
 
-    async fn dispatch(
-        &self,
-        domain: &str,
-        service: &str,
-        entity_ids: &[&str],
-        data: Value,
-        return_response: bool,
-    ) -> Result<Value, String> {
+    async fn dispatch(&self, kind: CallKind) -> Result<Value, String> {
         let sender = self.commands.borrow().clone();
         let Some(sender) = sender else {
             return Err(UNAVAILABLE.to_string());
         };
         let (reply, result) = oneshot::channel();
         sender
-            .send(Call {
-                domain: domain.to_string(),
-                service: service.to_string(),
-                entity_ids: entity_ids.iter().map(|id| (*id).to_string()).collect(),
-                data,
-                return_response,
-                reply,
-            })
+            .send(Call { kind, reply })
             .await
             .map_err(|_| UNAVAILABLE.to_string())?;
         match timeout(CALL_TIMEOUT, result).await {
@@ -369,29 +387,58 @@ async fn send_call(
 ) -> Result<(), ()> {
     let id = *next_id;
     *next_id = next_id.saturating_add(1);
-    let entity_id = if call.entity_ids.len() == 1 {
-        Value::String(call.entity_ids[0].clone())
-    } else {
-        Value::Array(call.entity_ids.iter().cloned().map(Value::String).collect())
+    let body = match call.kind {
+        CallKind::Service {
+            domain,
+            service,
+            entity_ids,
+            data,
+            return_response,
+        } => {
+            let entity_id = if entity_ids.len() == 1 {
+                Value::String(entity_ids[0].clone())
+            } else {
+                Value::Array(entity_ids.into_iter().map(Value::String).collect())
+            };
+            let mut body = json!({
+                "id": id,
+                "type": "call_service",
+                "domain": domain,
+                "service": service,
+                "target": { "entity_id": entity_id },
+                "service_data": data,
+            });
+            if return_response {
+                body["return_response"] = Value::Bool(true);
+            }
+            body
+        }
+        CallKind::Conversation { text, language } => json!({
+            "id": id,
+            "type": "conversation/process",
+            "language": language,
+            "text": text,
+        }),
     };
-    let mut body = json!({
-        "id": id,
-        "type": "call_service",
-        "domain": call.domain,
-        "service": call.service,
-        "target": { "entity_id": entity_id },
-        "service_data": call.data,
-    });
-    if call.return_response {
-        body["return_response"] = Value::Bool(true);
-    }
-    let text = body.to_string();
-    if socket.send(Message::Text(text)).await.is_err() {
+    if socket.send(Message::Text(body.to_string())).await.is_err() {
         let _ = call.reply.send(Err(UNAVAILABLE.to_string()));
         return Err(());
     }
     pending.insert(id, call.reply);
     Ok(())
+}
+
+/// Plain speech from a `conversation/process` `result.response` object.
+fn speech_from_conversation(response: &Value) -> String {
+    response
+        .get("speech")
+        .and_then(|speech| speech.get("plain"))
+        .and_then(|plain| plain.get("speech"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .unwrap_or("")
+        .to_string()
 }
 
 fn interpret_result(value: &Value) -> Result<Value, String> {
@@ -678,5 +725,88 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error, UNAVAILABLE);
+    }
+
+    #[test]
+    fn speech_is_read_from_conversation_response() {
+        let response = json!({
+            "speech": { "plain": { "speech": " Licht ist aus " } },
+            "response_type": "action_done"
+        });
+        assert_eq!(speech_from_conversation(&response), "Licht ist aus");
+        assert_eq!(speech_from_conversation(&json!({})), "");
+    }
+
+    async fn scripted_conversation(listener: TcpListener) {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        socket
+            .send(Message::Text(
+                r#"{"type":"auth_required","ha_version":"2024.1.0"}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        let _ = next_text(&mut socket).await;
+        socket
+            .send(Message::Text(
+                r#"{"type":"auth_ok","ha_version":"2024.1.0"}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        let subscribe = next_text(&mut socket).await;
+        assert_eq!(subscribe["type"], "subscribe_entities");
+        socket
+            .send(Message::Text(
+                r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        socket
+            .send(Message::Text(
+                r#"{"id":1,"type":"event","event":{"a":{}}}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        let call = next_text(&mut socket).await;
+        assert_eq!(call["type"], "conversation/process");
+        assert_eq!(call["text"], "Licht Küche aus");
+        assert_eq!(call["language"], "de");
+        let id = call["id"].clone();
+        socket
+            .send(Message::Text(
+                json!({
+                    "id": id,
+                    "type": "result",
+                    "success": true,
+                    "result": {
+                        "response": {
+                            "speech": { "plain": { "speech": "Okay" } }
+                        }
+                    }
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+        let _ = timeout(Duration::from_secs(2), socket.next()).await;
+    }
+
+    #[tokio::test]
+    async fn conversation_process_returns_plain_speech() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(scripted_conversation(listener));
+        let client = HaClient::start(test_config(addr), Backoff::new(20, 2, 100));
+        let mut notices = client.subscribe();
+        timeout(Duration::from_secs(3), notices.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let speech = client
+            .handle()
+            .conversation_process("Licht Küche aus", "de")
+            .await
+            .unwrap();
+        assert_eq!(speech, "Okay");
     }
 }

@@ -3,10 +3,13 @@
 //! `/frame` is the panel WebSocket. The process also advertises
 //! `_fernanzeiger._tcp` when it is started from `main`. `/api/v1` is mounted
 //! when `FERNANZEIGER_API_TOKEN` is set. `/mcp` is mounted with it and calls the same functions.
+//! `/audio` is mounted when voice env (`FERNANZEIGER_AUDIO_TOKEN` and Wyoming
+//! URIs) is set; see `docs/voice-concept.md`.
 
 #![forbid(unsafe_code)]
 
 mod api;
+mod audio;
 mod catalog;
 mod feeds;
 mod frames;
@@ -22,6 +25,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_proto::{accept_inbound, Accept, Config, PROTOCOL_VERSION};
+use fernanzeiger_voice::VoiceConfig;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
@@ -29,6 +33,7 @@ use tokio::net::TcpListener;
 use hyper_util as _;
 
 pub use fernanzeiger_ha::HaConfig;
+pub use fernanzeiger_voice::VoiceConfig as HubVoiceConfig;
 pub use layout::{
     empty_layout, load_template, load_templates, parse_template, Layouts, LoadedTemplates,
 };
@@ -44,6 +49,7 @@ pub struct AppState {
     api_on_hub: bool,
     mcp_hosts: Vec<String>,
     ha: Option<fernanzeiger_ha::HaHandle>,
+    voice: Option<VoiceConfig>,
     layouts: Layouts,
 }
 
@@ -60,8 +66,22 @@ impl AppState {
             api_on_hub: false,
             mcp_hosts: Vec::new(),
             ha: None,
+            voice: None,
             layouts: Layouts::single(layout::empty_layout()),
         }
+    }
+
+    /// Enable `/audio` with the given Wyoming and token settings.
+    pub fn enable_voice(&mut self, config: VoiceConfig) {
+        self.voice = Some(config);
+    }
+
+    pub(crate) fn voice(&self) -> Option<&VoiceConfig> {
+        self.voice.as_ref()
+    }
+
+    pub(crate) fn ha(&self) -> Option<&fernanzeiger_ha::HaHandle> {
+        self.ha.as_ref()
     }
 
     /// Turn on `/api/v1`. `on_hub_port` mounts it beside `/frame`; otherwise the
@@ -170,6 +190,7 @@ pub fn router(state: AppState) -> Router {
     if state.api_on_hub {
         router = router.merge(api::routes(&state));
     }
+    router = router.merge(audio::routes(&state));
     router.with_state(state)
 }
 
@@ -213,6 +234,7 @@ async fn health(State(state): State<AppState>) -> Json<Value> {
         "protocol": PROTOCOL_VERSION,
         "entities": state.catalog.len(),
         "frames": state.directory.len(),
+        "voice": state.voice.is_some(),
     }))
 }
 
@@ -244,6 +266,7 @@ mod tests {
         assert_eq!(body["protocol"], PROTOCOL_VERSION);
         assert_eq!(body["entities"], 0);
         assert_eq!(body["frames"], 0);
+        assert_eq!(body["voice"], false);
     }
 
     #[test]

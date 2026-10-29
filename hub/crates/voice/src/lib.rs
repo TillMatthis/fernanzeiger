@@ -1,0 +1,15 @@
+//! Voice engines over Wyoming and the house-command pipeline.
+//!
+//! Speech-to-Phrase (STT) and Piper (TTS) speak Wyoming over TCP. The hub keeps
+//! routing here; Home Assistant only sees text via `conversation/process`.
+//! See `docs/voice-concept.md` (V1).
+
+#![forbid(unsafe_code)]
+
+mod config;
+mod pipeline;
+mod wyoming;
+
+pub use config::VoiceConfig;
+pub use pipeline::{run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE, SAMPLE_RATE};
+pub use wyoming::{synthesize, transcribe, WyomingError};

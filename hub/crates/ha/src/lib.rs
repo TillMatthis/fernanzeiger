@@ -1,8 +1,9 @@
 //! Home Assistant WebSocket client.
 //!
 //! A long-lived access token authenticates the socket. The hub subscribes to
-//! compressed entity state and forwards `call_service`. No socket is opened
-//! until [`HaClient::spawn`]. The access token is never written to a log.
+//! compressed entity state and forwards `call_service` and
+//! `conversation/process`. No socket is opened until [`HaClient::spawn`]. The
+//! access token is never written to a log.
 
 #![forbid(unsafe_code)]
 

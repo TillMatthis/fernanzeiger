@@ -1,6 +1,6 @@
 # Voice
 
-Status: concept, with a V0 runbook in `deploy/voice/` (compose + measure script). It answers the open questions of `docs/esp32-client.md` (Voice) and step E7 of `docs/esp32-plan.md`: the engines, the agent bridge, the wake word, and the voice. Hub `/audio` and the panel codec path are not built yet. Numbers marked *(estimate)* are measured in spike V0 before anything depends on them.
+Status: concept in progress. V0 runbook is in `deploy/voice/` (compose + measure script). V1 hub path is in: `/audio` WebSocket, Wyoming client (`hub/crates/voice`), and Home Assistant `conversation/process` on the existing HA socket. Panel codec / `fz_sim` mic and Grok mode are not built yet. Numbers marked *(estimate)* are measured in spike V0 before anything depends on them.
 
 ## What it has to do
 
@@ -107,10 +107,10 @@ What keeps it fast:
 
 ## Protocol and hub changes
 
-- `hello.features`: `audio_in`, `audio_out` (already reserved in `docs/clients.md`).
-- `/audio`: as in `docs/esp32-client.md`, with the per-device token. Control messages: `start` (with the cause: `tap` or `wake`), `end_of_speech`, `playback_start`, `playback_done`, `mode` (`house` or `external`, for the mark).
-- Hub: a `voice` part with a small Wyoming client, the Home Assistant `conversation/process` call (the WebSocket already exists in `hub/ha`), the xAI client (STT and chat), the conversation per frame, and `speak`. Settings by environment: the Wyoming addresses, `XAI_API_KEY`, the phrases.
-- Fixtures for every new message in `protocol/fixtures/`.
+- `hello.features`: `audio_in`, `audio_out` (constants in `fernanzeiger-proto`; reserved in `docs/clients.md`).
+- `/audio`: as in `docs/esp32-client.md`. Auth today is a shared secret `FERNANZEIGER_AUDIO_TOKEN` as query `token=` plus `frame_id=` (first piece of per-client tokens). Control messages (JSON text): `start` (optional `cause`: `tap` or `wake`), `end_of_speech`, `playback_start` (hub → panel, with `rate` / `transcript` / `text`), `playback_done`, `mode` (`house` or `external`), `error`. Binary frames are PCM s16le mono (16 kHz in, Piper’s rate out).
+- Hub: `fernanzeiger-voice` (Wyoming STT/TTS) and `HaHandle::conversation_process`. Env: `FERNANZEIGER_AUDIO_TOKEN`, `FERNANZEIGER_WYOMING_ASR`, `FERNANZEIGER_WYOMING_TTS`, optional `FERNANZEIGER_VOICE_LANGUAGE` (default `de`). Still open: xAI client, per-frame Grok history, `speak`, per-device tokens.
+- Fixtures for every new *frame* message in `protocol/fixtures/`. `/audio` control is not on the `/frame` envelope.
 
 ## Order
 
@@ -120,8 +120,22 @@ What keeps it fast:
 
 ### V0 results
 
-Not run yet on the Zotac. After `deploy/voice/measure.py --wav …`, paste the `=== V0 measure ===` block here (STT ms, HA ms, Piper first-audio ms, hit/miss per sample).
-| V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. `fz_sim` on a laptop with its microphone as the panel. | A command spoken into the laptop switches a light and the answer plays. |
+Measured on the Zotac (N5100), 2026-10-29. Sample phrase hit: `schalte das Licht in der Küche aus` → HA `Licht ausgeschaltet`. Zotac has no capture device (`arecord` / ALSA card 0 missing); WAV was supplied separately. Piper-only first audio ~363 ms OK.
+
+```
+=== V0 measure ===
+transcript: 'schalte das Licht in der Küche aus'
+ha reply:   'Licht ausgeschaltet'
+STT (Speech-to-Phrase)          622.1 ms OVER (budget 500 ms)
+HA conversation/process         241.1 ms OK
+Piper first audio               398.6 ms OK
+Piper total                     399.5 ms
+STT+HA (to switch)              863.2 ms OK
+```
+
+STT alone is ~120 ms over the 500 ms budget; **STT+HA to switch (863 ms) is under the 1.3 s budget**, so V0 is accepted. xAI STT not measured yet (V3). Pronunciation-guess warnings for English / junk Assist names are expected until Assist exposure is cleaned further.
+
+| V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. Hub side done (mock Wyoming tests). Left: `fz_sim` mic client against a live Zotac + HA. | A command spoken into the laptop switches a light and the answer plays. |
 | V2 | Panel: codec in and out, ESP-SR front end, tap to talk, playback, the three presets, the microphone mark. | The same on the board. |
 | V3 | Grok mode: entry phrase and tile, xAI STT and chat, the follow-up window, the external mark. | A short conversation with Grok from the panel. |
 | S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |

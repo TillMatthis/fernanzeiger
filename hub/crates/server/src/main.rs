@@ -7,6 +7,9 @@
 //! the template file for every other frame (`FERNANZEIGER_LAYOUT` is the same
 //! path if `TEMPLATE` is unset). Nothing set means an empty `config`. mDNS
 //! failure does not stop the HTTP server.
+//!
+//! Voice (`/audio`): `FERNANZEIGER_AUDIO_TOKEN`, `FERNANZEIGER_WYOMING_ASR`,
+//! and `FERNANZEIGER_WYOMING_TTS` (see `docs/voice-concept.md`).
 
 #![forbid(unsafe_code)]
 
@@ -15,7 +18,7 @@ use std::env;
 use fernanzeiger_ha::HaConfig;
 use fernanzeiger_server::{
     advertise, api_router, empty_layout, load_template, load_templates, serve_with, AppState,
-    Layouts,
+    HubVoiceConfig, Layouts,
 };
 use std::path::Path;
 use tokio::net::TcpListener;
@@ -146,6 +149,18 @@ async fn main() {
             }
         }
         _ => eprintln!("FERNANZEIGER_API_TOKEN is unset; HTTP API and MCP disabled"),
+    }
+    match HubVoiceConfig::from_env() {
+        Some(voice) => {
+            eprintln!(
+                "voice /audio enabled (asr {}:{}, tts {}:{})",
+                voice.asr_host, voice.asr_port, voice.tts_host, voice.tts_port
+            );
+            state.enable_voice(voice);
+        }
+        None => eprintln!(
+            "voice unset; need FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_ASR, FERNANZEIGER_WYOMING_TTS"
+        ),
     }
     let _advertisement = match advertise(local) {
         Ok(advertisement) => {

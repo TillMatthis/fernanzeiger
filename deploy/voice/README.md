@@ -79,7 +79,24 @@ docker compose down
 
 Volumes keep models/voices so the next start is faster.
 
+## Hub `/audio` (V1)
+
+With this compose up, point the hub at the engines:
+
+```bash
+export FERNANZEIGER_AUDIO_TOKEN=dev-audio-token
+export FERNANZEIGER_WYOMING_ASR=tcp://127.0.0.1:10300
+export FERNANZEIGER_WYOMING_TTS=tcp://127.0.0.1:10200
+# same HA as the hub already uses:
+# export FERNANZEIGER_HA_URL=...
+# export FERNANZEIGER_HA_TOKEN=...
+cargo run -p fernanzeiger-server --bin fernanzeiger-hub
+```
+
+Clients open `ws://<hub>/audio?token=dev-audio-token&frame_id=<id>`, send `{"t":"start","cause":"tap"}`, stream PCM 16 kHz mono s16le, then `{"t":"end_of_speech"}`. The hub replies with `playback_start`, binary PCM, and `playback_done`.
+
 ## Next
 
-- **V1:** hub `/audio` + Wyoming client (this compose stays the engine side)
+- Paste V0 measure numbers into `docs/voice-concept.md`
+- `fz_sim` (or a small laptop client) as the `/audio` panel stand-in
 - Board: speaker bring-up, then `fz_audio` → ES8311

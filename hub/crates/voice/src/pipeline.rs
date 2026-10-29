@@ -1,0 +1,201 @@
+//! One house-command turn: STT → conversation text → TTS.
+//!
+//! The Home Assistant call is injected so tests do not need a live HA socket.
+
+use crate::wyoming::{self, WyomingError};
+
+/// PCM sample rate on `/audio` and into Speech-to-Phrase.
+pub const SAMPLE_RATE: u32 = 16_000;
+
+/// Spoken when STT is empty or the phrase is unknown.
+pub const NO_MATCH_DE: &str = "Das habe ich nicht verstanden";
+
+/// Inputs for one utterance after `end_of_speech`.
+pub struct HouseTurn<'a> {
+    pub pcm: &'a [u8],
+    pub asr_host: &'a str,
+    pub asr_port: u16,
+    pub tts_host: &'a str,
+    pub tts_port: u16,
+    pub language: &'a str,
+}
+
+/// Result of a house turn, ready to stream back on `/audio`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HouseTurnResult {
+    pub transcript: String,
+    pub reply_text: String,
+    pub reply_pcm: Vec<u8>,
+    pub reply_rate: u32,
+    pub matched: bool,
+}
+
+/// Run STT, call `conversation` with the transcript, then Piper.
+///
+/// `conversation` receives the recognised text and returns the spoken answer.
+/// An empty transcript skips HA and speaks [`NO_MATCH_DE`].
+pub async fn run_house_turn<F, Fut>(
+    turn: HouseTurn<'_>,
+    conversation: F,
+) -> Result<HouseTurnResult, WyomingError>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<String, String>>,
+{
+    let transcript = wyoming::transcribe(
+        turn.asr_host,
+        turn.asr_port,
+        turn.pcm,
+        SAMPLE_RATE,
+        turn.language,
+    )
+    .await?;
+
+    if transcript.is_empty() {
+        let (reply_pcm, reply_rate) =
+            wyoming::synthesize(turn.tts_host, turn.tts_port, NO_MATCH_DE).await?;
+        return Ok(HouseTurnResult {
+            transcript,
+            reply_text: NO_MATCH_DE.to_string(),
+            reply_pcm,
+            reply_rate,
+            matched: false,
+        });
+    }
+
+    let reply_text = match conversation(transcript.clone()).await {
+        Ok(text) if !text.trim().is_empty() => text,
+        Ok(_) | Err(_) => NO_MATCH_DE.to_string(),
+    };
+    let matched = reply_text != NO_MATCH_DE;
+    let (reply_pcm, reply_rate) =
+        wyoming::synthesize(turn.tts_host, turn.tts_port, &reply_text).await?;
+    Ok(HouseTurnResult {
+        transcript,
+        reply_text,
+        reply_pcm,
+        reply_rate,
+        matched,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    async fn fake_asr(listener: TcpListener, text: &str) {
+        let text = text.to_string();
+        let (mut socket, _) = listener.accept().await.unwrap();
+        {
+            let mut reader = BufReader::new(&mut socket);
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                let header: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+                let payload_length = header
+                    .get("payload_length")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
+                if payload_length > 0 {
+                    let mut buf = vec![0; payload_length];
+                    reader.read_exact(&mut buf).await.unwrap();
+                }
+                if header.get("type").and_then(serde_json::Value::as_str) == Some("audio-stop") {
+                    break;
+                }
+            }
+        }
+        let reply = format!(
+            "{{\"type\":\"transcript\",\"data\":{{\"text\":{}}}}}\n",
+            serde_json::Value::String(text)
+        );
+        socket.write_all(reply.as_bytes()).await.unwrap();
+    }
+
+    async fn fake_tts(listener: TcpListener) {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        {
+            let mut reader = BufReader::new(&mut socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+        }
+        let pcm = b"REPLY";
+        socket
+            .write_all(
+                b"{\"type\":\"audio-start\",\"data\":{\"rate\":16000,\"width\":2,\"channels\":1}}\n",
+            )
+            .await
+            .unwrap();
+        let chunk = format!(
+            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":16000,\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
+            pcm.len()
+        );
+        socket.write_all(chunk.as_bytes()).await.unwrap();
+        socket.write_all(pcm).await.unwrap();
+        socket
+            .write_all(b"{\"type\":\"audio-stop\",\"data\":{}}\n")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn empty_transcript_skips_conversation() {
+        let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asr_addr = asr.local_addr().unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_asr(asr, ""));
+        tokio::spawn(fake_tts(tts));
+
+        let result = run_house_turn(
+            HouseTurn {
+                pcm: &[0; 32],
+                asr_host: "127.0.0.1",
+                asr_port: asr_addr.port(),
+                tts_host: "127.0.0.1",
+                tts_port: tts_addr.port(),
+                language: "de",
+            },
+            |_text| async { panic!("conversation must not run on empty transcript") },
+        )
+        .await
+        .unwrap();
+
+        assert!(!result.matched);
+        assert_eq!(result.reply_text, NO_MATCH_DE);
+        assert_eq!(result.reply_pcm, b"REPLY");
+    }
+
+    #[tokio::test]
+    async fn matched_phrase_uses_ha_reply() {
+        let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asr_addr = asr.local_addr().unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_asr(asr, "Licht Küche aus"));
+        tokio::spawn(fake_tts(tts));
+
+        let result = run_house_turn(
+            HouseTurn {
+                pcm: &[0; 32],
+                asr_host: "127.0.0.1",
+                asr_port: asr_addr.port(),
+                tts_host: "127.0.0.1",
+                tts_port: tts_addr.port(),
+                language: "de",
+            },
+            |text| async move {
+                assert_eq!(text, "Licht Küche aus");
+                Ok("Okay".into())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(result.matched);
+        assert_eq!(result.transcript, "Licht Küche aus");
+        assert_eq!(result.reply_text, "Okay");
+    }
+}

@@ -129,6 +129,12 @@ pub const FEATURE_ENTITY_UNITS: &str = "entity_units";
 /// `template.idle.doze_s`, and rests the panel (doze, sleep, night face) by them.
 pub const FEATURE_REST: &str = "rest";
 
+/// The client streams the microphone to the hub on `/audio`.
+pub const FEATURE_AUDIO_IN: &str = "audio_in";
+
+/// The client plays announcements and TTS from the hub on `/audio`.
+pub const FEATURE_AUDIO_OUT: &str = "audio_out";
+
 impl Hello {
     pub fn has_feature(&self, name: &str) -> bool {
         self.features.iter().any(|feature| feature == name)
