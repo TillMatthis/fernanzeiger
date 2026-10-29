@@ -1,5 +1,7 @@
 #include "fz/boards.h"
 
+#include "fz/psram_alloc.h"
+
 #include <algorithm>
 
 #include "fz/text.h"
@@ -32,7 +34,7 @@ void SceneBoard::apply_snapshot(const std::vector<proto::EntityState>& entities)
 
 void SceneBoard::apply_delta(const std::vector<proto::EntityState>& entities) {
   for (const proto::EntityState& e : entities) {
-    if (e.kind == proto::EntityKind::Scene) names_[e.id] = e.name;
+    if (e.kind == proto::EntityKind::Scene) names_[to_std(e.id)] = to_std(e.name);
   }
 }
 
@@ -121,7 +123,7 @@ void CoverBoard::apply_snapshot(const std::vector<proto::EntityState>& entities)
 
 void CoverBoard::apply_delta(const std::vector<proto::EntityState>& entities) {
   for (const proto::EntityState& e : entities) {
-    if (e.kind == proto::EntityKind::Cover) covers_[e.id] = CoverFace{e.id, motion_of(e.state), e.position};
+    if (e.kind == proto::EntityKind::Cover) covers_[to_std(e.id)] = CoverFace{to_std(e.id), motion_of(to_std(e.state)), e.position};
   }
 }
 
@@ -172,13 +174,13 @@ int ClimateBoard::Slot::shown_target() const {
 }
 
 ClimateBoard::Slot ClimateBoard::slot_from(const proto::EntityState& entity) {
-  Slot slot(entity.id);
-  slot.name = entity.name;
-  slot.mode = entity.state;
-  slot.action = entity.hvac_action;
+  Slot slot(to_std(entity.id));
+  slot.name = to_std(entity.name);
+  slot.mode = to_std(entity.state);
+  slot.action = entity.hvac_action ? std::optional<std::string>(to_std(*entity.hvac_action)) : std::nullopt;
   slot.current = entity.current_temperature;
   slot.target = entity.target_temperature;
-  slot.unavailable = unavailable_state(entity.state);
+  slot.unavailable = unavailable_state(to_std(entity.state));
   return slot;
 }
 
@@ -186,23 +188,23 @@ void ClimateBoard::apply_snapshot(const std::vector<proto::EntityState>& entitie
   slots_.clear();
   dragging_.clear();
   for (const proto::EntityState& e : entities) {
-    if (e.kind == proto::EntityKind::Climate) slots_.insert_or_assign(e.id, slot_from(e));
+    if (e.kind == proto::EntityKind::Climate) slots_.insert_or_assign(to_std(e.id), slot_from(e));
   }
 }
 
 void ClimateBoard::apply_delta(const std::vector<proto::EntityState>& entities) {
   for (const proto::EntityState& e : entities) {
     if (e.kind != proto::EntityKind::Climate) continue;
-    auto it = slots_.find(e.id);
-    if (it == slots_.end()) it = slots_.emplace(e.id, slot_from(e)).first;
+    auto it = slots_.find(to_std(e.id));
+    if (it == slots_.end()) it = slots_.emplace(to_std(e.id), slot_from(e)).first;
     Slot& slot = it->second;
-    slot.name = e.name;
-    slot.mode = e.state;
-    slot.action = e.hvac_action;
+    slot.name = to_std(e.name);
+    slot.mode = to_std(e.state);
+    slot.action = e.hvac_action ? std::optional<std::string>(to_std(*e.hvac_action)) : std::nullopt;
     slot.current = e.current_temperature;
     slot.target = e.target_temperature;
-    slot.unavailable = unavailable_state(e.state);
-    if (!dragging_.count(e.id)) {
+    slot.unavailable = unavailable_state(to_std(e.state));
+    if (!dragging_.count(to_std(e.id))) {
       slot.pending_target.reset();
       slot.pending_mode.reset();
     }

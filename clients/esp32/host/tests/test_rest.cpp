@@ -60,19 +60,19 @@ TEST_CASE("rest conformance: every scenario of design/rest/conformance/rest.json
   REQUIRE(scenarios != nullptr);
   CHECK(scenarios->items().size() >= 10);
   for (const Value& scenario : scenarios->items()) {
-    const std::string name = scenario.find("name")->as_string();
+    const std::string name = fz::to_std(scenario.find("name")->as_string());
     RestSettings settings;
     if (const Value* s = scenario.find("settings")) {
       if (const Value* v = s->find("doze_s")) settings.doze_s = static_cast<int>(v->as_double());
       if (const Value* v = s->find("sleep_s")) settings.sleep_s = static_cast<int>(v->as_double());
       if (const Value* v = s->find("sleep_brightness")) settings.day_brightness = static_cast<int>(v->as_double());
       if (const Value* v = s->find("idle_s")) settings.idle_s = static_cast<int>(v->as_double());
-      if (const Value* v = s->find("quiet_from")) settings.quiet_from_min = minutes(v->as_string());
-      if (const Value* v = s->find("quiet_to")) settings.quiet_to_min = minutes(v->as_string());
+      if (const Value* v = s->find("quiet_from")) settings.quiet_from_min = minutes(fz::to_std(v->as_string()));
+      if (const Value* v = s->find("quiet_to")) settings.quiet_to_min = minutes(fz::to_std(v->as_string()));
       if (const Value* v = s->find("brightness")) settings.brightness = static_cast<int>(v->as_double());
       if (const Value* v = s->find("wake_brightness")) settings.wake_brightness = static_cast<int>(v->as_double());
     }
-    fz::proto::NightMode mode = scenario.has("night_mode") ? mode_of(scenario.find("night_mode")->as_string())
+    fz::proto::NightMode mode = scenario.has("night_mode") ? mode_of(fz::to_std(scenario.find("night_mode")->as_string()))
                                                            : fz::proto::NightMode::Auto;
     fz::time::Zone zone = scenario.has("zone") && scenario.find("zone")->as_string() == "central_europe"
                               ? fz::time::Zone::central_europe()
@@ -82,9 +82,9 @@ TEST_CASE("rest conformance: every scenario of design/rest/conformance/rest.json
     int index = 0;
     for (const Value& step : scenario.find("steps")->items()) {
       const std::string where = name + " / step " + std::to_string(index++);
-      const std::string op = step.find("op")->as_string();
+      const std::string op = fz::to_std(step.find("op")->as_string());
       const auto now = static_cast<std::int64_t>(step.find("now_ms")->as_double());
-      const std::int64_t wall = instant(step.find("wall")->as_string());
+      const std::int64_t wall = instant(fz::to_std(step.find("wall")->as_string()));
       RestEvent event = RestEvent::None;
       bool swallow = false;
       if (op == "tick") {
@@ -96,7 +96,7 @@ TEST_CASE("rest conformance: every scenario of design/rest/conformance/rest.json
       } else if (op == "activity") {
         event = rest.activity(now);
       } else if (op == "mode") {
-        mode = mode_of(step.find("night_mode")->as_string());
+        mode = mode_of(fz::to_std(step.find("night_mode")->as_string()));
         rest.configure(settings, mode);
       } else {
         FAIL(where << ": unknown op " << op);

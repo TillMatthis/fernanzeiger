@@ -187,7 +187,7 @@ After Phase E: Wi‑Fi → codec → panel before hub (DMA owners OK). **Idle/hu
 
 ### Phase F — Live-set contract (in progress)
 
-Four items, in order: (1) temporal isolation, (2) frame-scoped snapshot, (3) PSRAM protocol arena, (4) hosted SPIRAM SDIO mempool. Details: `docs/esp32-memory-phase-f.md`. Item 2 scopes hub Snapshot/EntityDelta to the template live set.
+Four items, in order: (1) temporal isolation, (2) frame-scoped snapshot, (3) PSRAM protocol arena, (4) hosted SPIRAM SDIO mempool. Details: `docs/esp32-memory-phase-f.md`. Item 2 scopes hub Snapshot/EntityDelta to the template live set. Item 3 puts `fz::json` + entity strings on `fz::PsramAllocator` and drops the retained `template_json_` DOM.
 
 ## Why this ends the loop
 

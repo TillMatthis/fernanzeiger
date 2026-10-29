@@ -1,5 +1,7 @@
 #include "fz/sensor.h"
 
+#include "fz/psram_alloc.h"
+
 #include <cstdint>
 
 #include "fz/text.h"
@@ -16,13 +18,13 @@ void SensorBoard::apply_delta(const std::vector<proto::EntityState>& entities) {
     bool binary = e.kind == proto::EntityKind::BinarySensor;
     if (e.kind != proto::EntityKind::Sensor && !binary) continue;
     SensorFace face;
-    face.entity_id = e.id;
-    face.name = e.name;
-    face.state = e.state;
-    face.unit = e.unit;
-    face.device_class = e.device_class;
+    face.entity_id = to_std(e.id);
+    face.name = to_std(e.name);
+    face.state = to_std(e.state);
+    face.unit = e.unit ? std::optional<std::string>(to_std(*e.unit)) : std::nullopt;
+    face.device_class = e.device_class ? std::optional<std::string>(to_std(*e.device_class)) : std::nullopt;
     face.binary = binary;
-    sensors_[e.id] = std::move(face);
+    sensors_[to_std(e.id)] = std::move(face);
   }
 }
 

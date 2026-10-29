@@ -63,7 +63,7 @@ struct Reader {
       error = std::string("missing string ") + key;
       return {};
     }
-    return v->as_string();
+    return fz::to_std(v->as_string());
   }
 };
 

@@ -156,7 +156,7 @@ std::optional<std::string> text_or_null(const Value* obj, std::string_view key) 
   if (obj == nullptr) return std::nullopt;
   const Value* v = member(*obj, key);
   if (v == nullptr || !v->is_string()) return std::nullopt;
-  const std::string& text = v->as_string();
+  const std::string text = fz::to_std(v->as_string());
   bool blank = std::all_of(text.begin(), text.end(),
                            [](unsigned char c) { return std::isspace(c) != 0; });
   if (blank) return std::nullopt;
@@ -194,15 +194,15 @@ std::int64_t at_least(std::int64_t v, std::int64_t lo) { return v < lo ? lo : v;
 std::optional<std::string> shape_name(const Value* obj, std::string_view key) {
   if (obj == nullptr) return std::nullopt;
   const Value* v = member(*obj, key);
-  if (v == nullptr || !v->is_string() || !known_shape(v->as_string())) return std::nullopt;
-  return v->as_string();
+  if (v == nullptr || !v->is_string() || !known_shape(fz::to_std(v->as_string()))) return std::nullopt;
+  return fz::to_std(v->as_string());
 }
 
 std::optional<std::string> fill_from(const Value* obj) {
   if (obj == nullptr) return std::nullopt;
   const Value* v = member(*obj, "fillFrom");
   if (v != nullptr && v->is_string() && (v->as_string() == "top" || v->as_string() == "bottom")) {
-    return v->as_string();
+    return fz::to_std(v->as_string());
   }
   return std::nullopt;
 }
@@ -211,7 +211,7 @@ std::optional<std::string> hex_member(const Value* obj, std::string_view key) {
   if (obj == nullptr) return std::nullopt;
   const Value* v = member(*obj, key);
   if (v == nullptr || !v->is_string() || !is_hex_color(v->as_string())) return std::nullopt;
-  return v->as_string();
+  return fz::to_std(v->as_string());
 }
 
 using Names = std::map<std::string, std::string>;
@@ -221,7 +221,7 @@ TransitionSpec read_transition(const Value& obj, const TransitionSpec& fallback,
                                const Springs& springs) {
   std::string type;
   if (const Value* t = member(obj, "type"); t != nullptr && t->is_string()) {
-    type = t->as_string();
+    type = fz::to_std(t->as_string());
     // trim
     auto b = type.find_first_not_of(" \t\r\n");
     auto e = type.find_last_not_of(" \t\r\n");
@@ -236,7 +236,7 @@ TransitionSpec read_transition(const Value& obj, const TransitionSpec& fallback,
   if (type == "tween") {
     std::string name = "linear";
     if (const Value* e = member(obj, "easing"); e != nullptr && e->is_string()) {
-      name = e->as_string();
+      name = fz::to_std(e->as_string());
     }
     bool blank = std::all_of(name.begin(), name.end(),
                              [](unsigned char c) { return std::isspace(c) != 0; });
@@ -339,7 +339,7 @@ std::map<std::string, PresetSpec> read_presets(const Value* obj) {
   std::map<std::string, PresetSpec> out;
   if (obj == nullptr) return out;
   for (const auto& m : obj->members()) {
-    if (m.second.is_object()) out[m.first] = read_preset(m.second);
+    if (m.second.is_object()) out[to_std(m.first)] = read_preset(m.second);
   }
   return out;
 }
@@ -351,9 +351,9 @@ std::map<std::string, TransitionSpec> read_param_transitions(
   auto out = base;
   for (const auto& m : obj->members()) {
     if (!m.second.is_object()) continue;
-    auto it = base.find(m.first);
+    auto it = base.find(to_std(m.first));
     TransitionSpec fallback = it != base.end() ? it->second : TransitionSpec::spring(220, 22);
-    out[m.first] = read_transition(m.second, fallback, easing, springs);
+    out[to_std(m.first)] = read_transition(m.second, fallback, easing, springs);
   }
   return out;
 }
@@ -368,11 +368,11 @@ std::map<std::string, std::map<std::string, TransitionSpec>> read_preset_transit
     std::map<std::string, TransitionSpec> named;
     for (const auto& m : preset.second.members()) {
       if (!m.second.is_object()) continue;
-      auto it = params.find(m.first);
-      named[m.first] = read_transition(m.second, it != params.end() ? it->second : fallback,
+      auto it = params.find(to_std(m.first));
+      named[to_std(m.first)] = read_transition(m.second, it != params.end() ? it->second : fallback,
                                        easing, springs);
     }
-    out[preset.first] = std::move(named);
+    out[to_std(preset.first)] = std::move(named);
   }
   return out;
 }
@@ -387,7 +387,7 @@ std::vector<Keyframe> read_keys(const Value& array) {
     if (const Value* params = obj_member(&item, "params")) {
       for (const auto& m : params->members()) {
         if (m.second.is_number() && std::isfinite(m.second.as_double())) {
-          key.params[m.first] = static_cast<float>(m.second.as_double());
+          key.params[to_std(m.first)] = static_cast<float>(m.second.as_double());
         }
       }
     }
@@ -426,7 +426,7 @@ Names read_ease_tokens(const Value* obj) {
   Names out;
   if (obj == nullptr) return out;
   for (const auto& m : obj->members()) {
-    if (auto text = text_or_null(obj, m.first)) out[m.first] = *text;
+    if (auto text = text_or_null(obj, m.first)) out[to_std(m.first)] = *text;
   }
   return out;
 }
@@ -436,7 +436,7 @@ Springs read_springs(const Value* obj, const Names& easing) {
   if (obj == nullptr) return out;
   for (const auto& m : obj->members()) {
     if (!m.second.is_object()) continue;
-    out[m.first] = read_transition(m.second, settle(), easing, Springs());
+    out[to_std(m.first)] = read_transition(m.second, settle(), easing, Springs());
   }
   return out;
 }
@@ -454,7 +454,7 @@ std::map<std::string, HabitatLayout> read_layouts(const Value* obj,
   auto out = base;
   for (const auto& m : obj->members()) {
     if (!m.second.is_object()) continue;
-    auto it = base.find(m.first);
+    auto it = base.find(to_std(m.first));
     HabitatLayout fallback = it != base.end() ? it->second : base.at("small");
     const Value* clock = obj_member(&m.second, "clock");
     const Value* pair = obj_member(&m.second, "pair");
@@ -471,7 +471,7 @@ std::map<std::string, HabitatLayout> read_layouts(const Value* obj,
     if (auto v = finite_at(wx, 1)) l.wander_x1 = v;
     if (auto v = finite_at(wy, 0)) l.wander_y0 = v;
     if (auto v = finite_at(wy, 1)) l.wander_y1 = v;
-    out[m.first] = l;
+    out[to_std(m.first)] = l;
   }
   return out;
 }
@@ -519,7 +519,7 @@ std::map<std::string, std::string> read_clock_modes(const Value* rig) {
   const Value* obj = obj_member(obj_member(rig, "clock"), "clockModeByState");
   if (obj == nullptr) return out;
   for (const auto& m : obj->members()) {
-    if (auto mode = text_or_null(obj, m.first)) out[m.first] = *mode;
+    if (auto mode = text_or_null(obj, m.first)) out[to_std(m.first)] = *mode;
   }
   return out;
 }
@@ -545,10 +545,10 @@ std::map<std::string, ClockMove> read_clock_moves(const Value* obj, const Names&
   auto out = base;
   for (const auto& m : obj->members()) {
     if (!m.second.is_object()) continue;
-    auto it = base.find(m.first);
+    auto it = base.find(to_std(m.first));
     if (it == base.end()) it = base.find("default");
     ClockMove fallback = it != base.end() ? it->second : ClockMove();
-    out[m.first] = read_clock_move(m.second, fallback, easing, springs);
+    out[to_std(m.first)] = read_clock_move(m.second, fallback, easing, springs);
   }
   return out;
 }
@@ -559,7 +559,7 @@ std::vector<std::string> read_names(const Value* array, bool& present) {
   if (array == nullptr) return names;
   for (const Value& v : array->items()) {
     if (!v.is_string()) continue;
-    const std::string& s = v.as_string();
+    const std::string s = fz::to_std(v.as_string());
     bool blank = std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isspace(c) != 0; });
     if (!blank) names.push_back(s);
   }
@@ -586,9 +586,9 @@ AssistantMotion read(const Value& root) {
   if (const Value* shapes = arr_member(rig, "shapes")) {
     std::vector<std::string> names;
     for (const Value& v : shapes->items()) {
-      if (v.is_string() && known_shape(v.as_string()) &&
-          std::find(names.begin(), names.end(), v.as_string()) == names.end()) {
-        names.push_back(v.as_string());
+      if (v.is_string() && known_shape(fz::to_std(v.as_string())) &&
+          std::find(names.begin(), names.end(), fz::to_std(v.as_string())) == names.end()) {
+        names.push_back(fz::to_std(v.as_string()));
       }
     }
     if (!names.empty()) out.shapes = names;
@@ -603,25 +603,25 @@ AssistantMotion read(const Value& root) {
   if (const Value* sizes = obj_member(rig, "sizes")) {
     for (const auto& m : sizes->members()) {
       if (!m.second.is_object()) continue;
-      auto it = base.sizes.find(m.first);
+      auto it = base.sizes.find(to_std(m.first));
       SizeSpec fallback = it != base.sizes.end() ? it->second : SizeSpec{34, 95};
-      out.sizes[m.first] = {positive_or(&m.second, "w", fallback.w), positive_or(&m.second, "h", fallback.h)};
+      out.sizes[to_std(m.first)] = {positive_or(&m.second, "w", fallback.w), positive_or(&m.second, "h", fallback.h)};
     }
   }
   // tile states
   if (const Value* tiles = obj_member(rig, "tileStates")) {
     for (const auto& m : tiles->members()) {
       if (!m.second.is_object()) continue;
-      auto it = out.tile_states.find(m.first);
+      auto it = out.tile_states.find(to_std(m.first));
       TileStateSpec fallback = it != out.tile_states.end() ? it->second : out.tile_states.at("default");
       TileStateSpec spec;
       auto label = m.second.find("label");
-      spec.label = (label != nullptr && label->is_string() && !label->as_string().empty()) ? label->as_string() : fallback.label;
+      spec.label = (label != nullptr && label->is_string() && !label->as_string().empty()) ? fz::to_std(label->as_string()) : fallback.label;
       spec.day_bg = hex_member(&m.second, "dayBg").value_or(fallback.day_bg);
       spec.day_eyes = hex_member(&m.second, "dayEyes").value_or(fallback.day_eyes);
       spec.night_bg = hex_member(&m.second, "nightBg").value_or(fallback.night_bg);
       spec.night_eyes = hex_member(&m.second, "nightEyes").value_or(fallback.night_eyes);
-      out.tile_states[m.first] = spec;
+      out.tile_states[to_std(m.first)] = spec;
     }
   }
   out.presets = read_presets(obj_member(&root, "presets"));
@@ -675,7 +675,7 @@ AssistantMotion read(const Value& root) {
   }
   if (const Value* sequences = obj_member(&root, "sequences")) {
     for (const auto& m : sequences->members()) {
-      if (auto spec = read_sequence(m.second)) out.sequences[m.first] = std::move(*spec);
+      if (auto spec = read_sequence(m.second)) out.sequences[to_std(m.first)] = std::move(*spec);
     }
   }
   out.habitat = read_habitat(rig);

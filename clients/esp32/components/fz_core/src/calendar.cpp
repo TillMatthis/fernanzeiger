@@ -20,7 +20,7 @@ bool reset_contains(const model::PageSpec& page, const char* token) {
 std::optional<std::string> text_member(const json::Value& object, const char* key) {
   const json::Value* v = object.find(key);
   if (v == nullptr || !v->is_string()) return std::nullopt;
-  return v->as_string();
+  return fz::to_std(v->as_string());
 }
 
 }  // namespace
@@ -53,7 +53,7 @@ std::vector<CalChip> chips(const model::PageSpec& page, const std::vector<model:
 
 std::string default_filter(const model::PageSpec& page) {
   const json::Value* value = option(page, "default_filter");
-  if (value != nullptr && value->is_string() && !value->as_string().empty()) return value->as_string();
+  if (value != nullptr && value->is_string() && !value->as_string().empty()) return fz::to_std(value->as_string());
   return kAll;
 }
 
@@ -73,7 +73,7 @@ std::optional<std::vector<std::string>> widget_ids(const json::Value& options) {
   if (array == nullptr || !array->is_array()) return std::nullopt;
   std::vector<std::string> ids;
   for (const json::Value& item : array->items()) {
-    if (item.is_string()) ids.push_back(item.as_string());
+    if (item.is_string()) ids.push_back(fz::to_std(item.as_string()));
   }
   if (ids.empty()) return std::nullopt;
   return ids;
