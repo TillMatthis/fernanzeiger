@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use fernanzeiger_server::{serve_with, AppState, HaConfig};
+use fernanzeiger_server::{parse_template, serve_with, AppState, HaConfig, Layouts};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -322,4 +322,137 @@ async fn unit_and_device_class_go_only_to_a_frame_that_listed_entity_units() {
     assert!(bare.get("unit").is_none(), "an empty unit is left out");
     let light = find(&asked, "light.kitchen");
     assert!(light.get("unit").is_none() && light.get("device_class").is_none());
+}
+
+/// Template that only needs `light.kitchen` (Phase F item 2: frame-scoped snapshot).
+const KITCHEN_LIGHT_ONLY: &str = r#"{
+    "version": 1,
+    "frame_id": "panel-kitchen",
+    "profile": "wall-1280x800",
+    "pages": [{"id": "home", "title": "Home", "type": "grid", "widgets": [
+        {"id": "licht", "kind": "light", "entity_id": "light.kitchen", "col": 0, "row": 2, "w": 1, "h": 1,
+         "options": {"label": "Kitchen"}}
+    ]}],
+    "rail": [{"page": "home", "icon": "house", "label": "Home"}],
+    "idle": {"home_page": "home"},
+    "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+}"#;
+
+/// HA that dumps four entities, then a kitchen light change and an unrelated sensor change.
+async fn mock_home_assistant_scoped(listener: TcpListener) {
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut socket: HaSocket = accept_async(stream).await.unwrap();
+    socket
+        .send(Message::Text(
+            r#"{"type":"auth_required","ha_version":"2024.1.0"}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    let _ = next_text(&mut socket).await;
+    socket
+        .send(Message::Text(
+            r#"{"type":"auth_ok","ha_version":"2024.1.0"}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    let _ = next_text(&mut socket).await;
+    socket
+        .send(Message::Text(
+            r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    socket
+        .send(Message::Text(
+            r#"{"id":1,"type":"event","event":{"a":{"light.kitchen":{"s":"on","a":{"friendly_name":"Kitchen"}},"cover.kuche":{"s":"open","a":{"friendly_name":"Rollo"}},"scene.film":{"s":"unknown","a":{"friendly_name":"Film"}},"sensor.hall":{"s":"21.5","a":{"friendly_name":"Hall"}}}}}"#
+                .to_string(),
+        ))
+        .await
+        .unwrap();
+    // Wait until the frame has said hello and subscribed via the hub, then send two deltas.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    socket
+        .send(Message::Text(
+            r#"{"id":1,"type":"event","event":{"c":{"light.kitchen":{"+":{"s":"off"}},"sensor.hall":{"+":{"s":"22.0"}}}}}"#
+                .to_string(),
+        ))
+        .await
+        .unwrap();
+    while timeout(Duration::from_secs(10), socket.next())
+        .await
+        .is_ok()
+    {}
+}
+
+#[tokio::test]
+async fn snapshot_and_delta_only_include_template_live_set() {
+    let ha_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ha_addr = ha_listener.local_addr().unwrap();
+    tokio::spawn(mock_home_assistant_scoped(ha_listener));
+
+    let config = HaConfig::from_parts(&format!("ws://{ha_addr}/api/websocket"), "test-token")
+        .expect("config");
+    let mut state = AppState::with_home_assistant(config);
+    state.set_layouts(Layouts::single(parse_template(KITCHEN_LIGHT_ONLY).unwrap()));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        serve_with(listener, state).await.unwrap();
+    });
+
+    timeout(WAIT, async {
+        loop {
+            if health(addr).await["entities"] == 4 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("entities did not arrive");
+
+    let (socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    let mut socket: FrameSocket = socket;
+    socket
+        .send(Message::Text(
+            json!({
+                "t": "hello",
+                "v": 1,
+                "seq": 1,
+                "body": {
+                    "frame_id": "panel-kitchen",
+                    "app_version": "0.1.0",
+                    "protocol_version": 1,
+                    "screen": { "width": 1280, "height": 800 }
+                }
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+
+    let snapshot = next_text(&mut socket).await;
+    assert_eq!(snapshot["t"], "snapshot");
+    let entities = snapshot["body"]["entities"].as_array().unwrap();
+    assert_eq!(
+        entities.len(),
+        1,
+        "live set must drop cover/scene/sensor; got {entities:?}"
+    );
+    assert_eq!(entities[0]["id"], "light.kitchen");
+    assert_eq!(entities[0]["state"], "on");
+
+    let config_msg = next_text(&mut socket).await;
+    assert_eq!(config_msg["t"], "config");
+    assert_eq!(
+        config_msg["body"]["template"]["frame_id"],
+        "panel-kitchen"
+    );
+
+    let delta = next_text(&mut socket).await;
+    assert_eq!(delta["t"], "entity_delta");
+    let changed = delta["body"]["entities"].as_array().unwrap();
+    assert_eq!(changed.len(), 1, "sensor.hall delta must be filtered out");
+    assert_eq!(changed[0]["id"], "light.kitchen");
+    assert_eq!(changed[0]["state"], "off");
 }

@@ -6,6 +6,7 @@
 //! frame's ping interval.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
@@ -62,6 +63,9 @@ struct Session {
     ready: bool,
     /// The frame listed `entity_units`: its entities carry `unit` and `device_class`.
     units: bool,
+    /// When set, Snapshot / EntityDelta only include these ids (template live set).
+    /// `None` means no template — keep legacy full catalog for that session.
+    entity_allow: Option<HashSet<String>>,
     seen: u64,
     feed_seen: u64,
 }
@@ -96,13 +100,23 @@ impl Session {
         match message {
             Proto::Hello(hello) => {
                 self.register(&hello);
-                let (generation, snapshot) = self.catalog.snapshot_parts();
+                let config = self.layouts.config_for(&hello);
+                self.entity_allow = config.template.as_ref().map(|template| {
+                    template.live_set_entity_ids().into_iter().collect::<HashSet<_>>()
+                });
+                if let (Some(frame_id), Some(allow)) = (&self.frame_id, &self.entity_allow) {
+                    eprintln!(
+                        "frame {frame_id}: live-set snapshot scoped to {} entities",
+                        allow.len()
+                    );
+                }
+                let (generation, mut snapshot) = self.catalog.snapshot_parts();
+                filter_live_set(&mut snapshot.entities, self.entity_allow.as_ref());
                 self.seen = generation;
                 self.ready = true;
                 if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
                     return Action::Stop;
                 }
-                let config = self.layouts.config_for(&hello);
                 if self.send_message(Proto::Config(config)) == Step::Stop {
                     return Action::Stop;
                 }
@@ -145,9 +159,14 @@ impl Session {
         } = &event
         {
             if *generation == self.catalog.generation() {
+                let mut entities = entities.clone();
+                filter_live_set(&mut entities, self.entity_allow.as_ref());
+                if entities.is_empty() {
+                    self.seen = *generation;
+                    return Step::Continue;
+                }
                 self.seen = *generation;
-                return self
-                    .send_message(Proto::EntityDelta(Catalog::delta_message(entities.clone())));
+                return self.send_message(Proto::EntityDelta(Catalog::delta_message(entities)));
             }
         }
         self.send_current_snapshot()
@@ -173,10 +192,11 @@ impl Session {
     }
 
     fn send_current_snapshot(&mut self) -> Step {
-        let (generation, snapshot) = self.catalog.snapshot_parts();
+        let (generation, mut snapshot) = self.catalog.snapshot_parts();
         if generation <= self.seen {
             return Step::Continue;
         }
+        filter_live_set(&mut snapshot.entities, self.entity_allow.as_ref());
         self.seen = generation;
         self.send_message(Proto::Snapshot(snapshot))
     }
@@ -368,6 +388,7 @@ pub(crate) async fn run(
         generation: None,
         ready: false,
         units: false,
+        entity_allow: None,
         seen: 0,
         feed_seen: 0,
     };
@@ -428,4 +449,12 @@ pub(crate) async fn run(
 fn strip_units(entity: &mut EntityState) {
     entity.unit = None;
     entity.device_class = None;
+}
+
+/// Keep only entities in the frame live set. `None` allow-list means no scoping (no template).
+fn filter_live_set(entities: &mut Vec<EntityState>, allow: Option<&HashSet<String>>) {
+    let Some(allow) = allow else {
+        return;
+    };
+    entities.retain(|entity| allow.contains(&entity.id));
 }

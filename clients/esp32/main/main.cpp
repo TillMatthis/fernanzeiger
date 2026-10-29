@@ -188,7 +188,13 @@ void pump_hub(std::int64_t now) {
       fz::voice::set_live_set_ready(false);
       ESP_LOGI(TAG, "hub: session hello");
     } else if (ev.kind == fz::net::NetEvent::Kind::HubText) {
+      const bool was_connected = panel.session->link() == fz::client::Link::Connected;
       panel.session->on_text(ev.text);
+      // Phase F item 2: first snapshot of the session — log live-set size for board soak.
+      if (!was_connected && panel.session->link() == fz::client::Link::Connected) {
+        ESP_LOGI(TAG, "hub: snapshot %d entities (live set)", panel.session->entity_count());
+        fz::net::mem_log("after-snapshot");
+      }
     } else if (ev.kind == fz::net::NetEvent::Kind::HubClosed) {
       if (panel.hub_session_started) panel.session->connection_closed();
       fz::voice::set_live_set_ready(false);

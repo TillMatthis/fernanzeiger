@@ -257,6 +257,40 @@ impl FrameTemplate {
         ids
     }
 
+    /// Entity ids this frame's live set needs (widgets, cover/climate options, calendars).
+    /// Used to scope hub Snapshot / EntityDelta so panels do not receive the full HA catalog.
+    pub fn live_set_entity_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        let mut push = |id: &str| {
+            if !id.is_empty() && !ids.iter().any(|have| have == id) {
+                ids.push(id.to_string());
+            }
+        };
+        for page in &self.pages {
+            for widget in &page.widgets {
+                for id in widget.entity_id.ids() {
+                    push(id);
+                }
+                for key in ["cover", "climate"] {
+                    if let Some(Value::String(id)) = widget.options.get(key) {
+                        push(id);
+                    }
+                }
+            }
+            if let Some(Value::Array(calendars)) = page.options.get("calendars") {
+                for entry in calendars {
+                    if let Some(id) = entry.get("entity_id").and_then(Value::as_str) {
+                        push(id);
+                    }
+                }
+            }
+        }
+        for id in self.calendar_entity_ids() {
+            push(&id);
+        }
+        ids
+    }
+
     /// Geometry on the template's own profile, identity, and references.
     pub fn validate(&self) -> Result<(), String> {
         let profile = Profiles::builtin()
@@ -589,6 +623,22 @@ mod tests {
         assert!(family
             .calendar_entity_ids()
             .contains(&"calendar.martina_arbeit".to_string()));
+        let live = family.live_set_entity_ids();
+        assert!(
+            live.iter().any(|id| id.starts_with("light.")),
+            "expected light entities in live set"
+        );
+        assert!(
+            live.len() < 80,
+            "live set should be template-sized, got {}",
+            live.len()
+        );
+        let wall = load("wand-7zoll-hochkant.json");
+        let wall_live = wall.live_set_entity_ids();
+        assert!(wall_live.contains(&"light.flur".to_string()));
+        assert!(wall_live.contains(&"cover.flur".to_string()));
+        assert!(wall_live.contains(&"climate.zuhause_zone_1_circuit_0_climate".to_string()));
+        assert_eq!(wall_live.len(), 22);
         let home = family.page("home").unwrap();
         let habitat = home
             .widgets

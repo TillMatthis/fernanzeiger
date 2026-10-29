@@ -1,6 +1,6 @@
 # Phase F — Panel memory plan
 
-Status: **in progress** — item 1 on `cursor/memory-temporal-isolation-3664`. Extends `docs/esp32-memory-architecture.md`.
+Status: **in progress** — item 1 merged (#60); item 2 on `cursor/frame-scoped-snapshot-3664`. Extends `docs/esp32-memory-architecture.md`.
 
 The panel should hold a **live set for this frame**, not a copy of Home Assistant. INTERNAL DRAM stays for SDIO/I2S DMA and stacks. Protocol data goes in PSRAM. Hub sends only what this frame needs.
 
@@ -63,6 +63,14 @@ Tap during hub hello does **not** open `/audio`. (Idle hub can still crash until
 ### Done when
 
 Idle hub no longer drains INTERNAL and panics SDIO. UI still shows every tile the template defines.
+
+### Implementation notes
+
+- `FrameTemplate::live_set_entity_ids()` — widgets, `options.cover` / `options.climate`, calendars
+- Hub `Session` keep `entity_allow` from the hello template; filter Snapshot + EntityDelta (empty allow-filtered delta is skipped)
+- No template → legacy full catalog for that session
+- Panel logs `hub: snapshot N entities (live set)` + `mem_log("after-snapshot")` on first Connected
+- Test: `ha_frame::snapshot_and_delta_only_include_template_live_set` (4 HA entities → 1)
 
 ---
 
