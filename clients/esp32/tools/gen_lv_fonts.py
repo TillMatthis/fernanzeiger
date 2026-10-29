@@ -82,6 +82,10 @@ def run_conv(face: str, size: int, out_c: Path) -> None:
         str(bpp_for(size)),
         "--format",
         "lvgl",
+        # Plain bitmaps: LV_USE_FONT_COMPRESSED defaults off; compressed fonts then draw as
+        # empty (lv_font_get_bitmap_fmt_txt returns NULL). Keep plain so text shows without
+        # that Kconfig flag.
+        "--no-compress",
         "--no-kerning",
         "--lv-include",
         "lvgl.h",
