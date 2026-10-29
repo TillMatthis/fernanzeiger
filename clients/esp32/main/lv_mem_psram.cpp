@@ -1,37 +1,37 @@
 // LVGL's memory (CONFIG_LV_USE_CUSTOM_MALLOC).
 //
-// Large pieces (glyph bitmaps, snapshot buffers, long labels) prefer the 32 MB PSRAM.
+// docs/esp32-memory-architecture.md: with runtime TTF gone, the LVGL heap lives in PSRAM.
+// Internal DRAM stays for C6 SDIO DMA (CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL) and FreeRTOS.
 //
-// Pieces ≤1 KB must stay in internal RAM: LVGL's FreeRTOS OSAL keeps recursive mutex storage
-// inside structures allocated here (font / tiny_ttf cache locks). FreeRTOS mutexes must not live
-// in PSRAM on this chip.
-//
-// After Wi-Fi + MIPI the shared internal heap is often <50 KB and fragmented (C6 SDIO DMA). A
-// dedicated BSS pool for small LVGL allocs keeps those locks off that contested heap.
+// Optional last-resort DRAM freelist: compile with -DFZ_LV_DRAM_POOL=1 only for A/B. Default off.
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <mutex>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "lvgl.h"
 
+#if defined(FZ_LV_DRAM_POOL) && FZ_LV_DRAM_POOL
+#include <mutex>
+#endif
+
 namespace {
 constexpr std::uint32_t kPsram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr std::uint32_t kInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-constexpr std::size_t kInternalMax = 1024;
-// Enough for one hot page's objects + a handful of tiny_ttf cache headers (mutexes).
-constexpr std::size_t kSmallPoolBytes = 48 * 1024;
-constexpr std::size_t kAlign = 8;
-
 const char* const TAG = "fz_lv_mem";
+
+#if defined(FZ_LV_DRAM_POOL) && FZ_LV_DRAM_POOL
+// Last-resort path if a remaining OSAL lock still requires DRAM (measure before enabling).
+constexpr std::size_t kInternalMax = 1024;
+constexpr std::size_t kSmallPoolBytes = 16 * 1024;
+constexpr std::size_t kAlign = 8;
 
 alignas(kAlign) std::uint8_t g_small_pool[kSmallPoolBytes];
 
 struct FreeNode {
   FreeNode* next;
-  std::size_t size;  // payload bytes after the header
+  std::size_t size;
 };
 
 std::mutex g_pool_mu;
@@ -49,7 +49,7 @@ void pool_init() {
   node->size = kSmallPoolBytes - sizeof(FreeNode);
   g_free = node;
   g_pool_ready = true;
-  ESP_LOGI(TAG, "small LVGL pool %u KB in DRAM (mutex-safe)", static_cast<unsigned>(kSmallPoolBytes / 1024));
+  ESP_LOGI(TAG, "optional LVGL DRAM pool %u KB (FZ_LV_DRAM_POOL)", static_cast<unsigned>(kSmallPoolBytes / 1024));
 }
 
 void* pool_alloc(std::size_t size) {
@@ -77,8 +77,7 @@ void* pool_alloc(std::size_t size) {
   }
   if (!g_logged_exhausted) {
     g_logged_exhausted = true;
-    ESP_LOGW(TAG, "small LVGL DRAM pool exhausted (used ~%u KB); label/font alloc may fail",
-             static_cast<unsigned>(g_pool_used / 1024));
+    ESP_LOGW(TAG, "optional LVGL DRAM pool exhausted (used ~%u KB)", static_cast<unsigned>(g_pool_used / 1024));
   }
   return nullptr;
 }
@@ -97,12 +96,19 @@ void pool_free(void* p) {
   node->next = g_free;
   g_free = node;
 }
+#endif
 
 }  // namespace
 
 extern "C" {
 
-void lv_mem_init(void) { pool_init(); }
+void lv_mem_init(void) {
+#if defined(FZ_LV_DRAM_POOL) && FZ_LV_DRAM_POOL
+  pool_init();
+#else
+  ESP_LOGI(TAG, "LVGL heap → PSRAM (bitmap fonts; no DRAM freelist)");
+#endif
+}
 
 void lv_mem_deinit(void) {}
 
@@ -116,13 +122,17 @@ void lv_mem_remove_pool(lv_mem_pool_t pool) { LV_UNUSED(pool); }
 
 void* lv_malloc_core(size_t size) {
   if (size == 0) return nullptr;
+#if defined(FZ_LV_DRAM_POOL) && FZ_LV_DRAM_POOL
   if (size <= kInternalMax) {
     void* p = pool_alloc(size);
     if (p != nullptr) return p;
-    // Last resort: shared internal heap (may be starved by SDIO). Never PSRAM — mutexes.
     return heap_caps_malloc(size, kInternal);
   }
-  return heap_caps_malloc_prefer(size, 2, kPsram, kInternal);
+#endif
+  // Prefer PSRAM; fall back to internal only if PSRAM is exhausted.
+  void* p = heap_caps_malloc(size, kPsram);
+  if (p != nullptr) return p;
+  return heap_caps_malloc(size, kInternal);
 }
 
 void* lv_realloc_core(void* p, size_t new_size) {
@@ -131,6 +141,7 @@ void* lv_realloc_core(void* p, size_t new_size) {
     lv_free_core(p);
     return nullptr;
   }
+#if defined(FZ_LV_DRAM_POOL) && FZ_LV_DRAM_POOL
   if (pool_owns(p)) {
     FreeNode* old = reinterpret_cast<FreeNode*>(static_cast<std::uint8_t*>(p) - sizeof(FreeNode));
     const std::size_t old_size = old->size;
@@ -140,22 +151,25 @@ void* lv_realloc_core(void* p, size_t new_size) {
     pool_free(p);
     return n;
   }
-  if (new_size <= kInternalMax) {
-    void* n = lv_malloc_core(new_size);
-    if (n == nullptr) return nullptr;
-    std::memcpy(n, p, new_size);
-    heap_caps_free(p);
-    return n;
-  }
-  return heap_caps_realloc_prefer(p, new_size, 2, kPsram, kInternal);
+#endif
+  void* n = heap_caps_realloc(p, new_size, kPsram);
+  if (n != nullptr) return n;
+  n = lv_malloc_core(new_size);
+  if (n == nullptr) return nullptr;
+  const std::size_t old_size = heap_caps_get_allocated_size(p);
+  std::memcpy(n, p, old_size < new_size ? old_size : new_size);
+  heap_caps_free(p);
+  return n;
 }
 
 void lv_free_core(void* p) {
   if (p == nullptr) return;
+#if defined(FZ_LV_DRAM_POOL) && FZ_LV_DRAM_POOL
   if (pool_owns(p)) {
     pool_free(p);
     return;
   }
+#endif
   heap_caps_free(p);
 }
 
