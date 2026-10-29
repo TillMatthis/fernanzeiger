@@ -58,12 +58,12 @@ TEST_CASE("holds: the table of design/motion/conformance/holds.json") {
     Cue cue;
     std::string name;
     if (const json::Value* p = c.find("preset")) {
-      cue.preset = p->as_string();
-      name += "preset " + p->as_string() + " ";
+      cue.preset = fz::to_std(p->as_string());
+      name += "preset " + fz::to_std(p->as_string()) + " ";
     }
     if (const json::Value* s = c.find("sequence")) {
-      cue.sequence = s->as_string();
-      name += "sequence " + s->as_string();
+      cue.sequence = fz::to_std(s->as_string());
+      name += "sequence " + fz::to_std(s->as_string());
     }
     CHECK_MESSAGE(owner->hold_ms(cue) == static_cast<std::int64_t>(c.find("hold_ms")->as_double()), name);
   }

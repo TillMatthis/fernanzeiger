@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <set>
 
@@ -80,7 +81,7 @@ class Obj {
       err_.fail(std::string(key) + " must be a non-empty string");
       return {};
     }
-    return v->as_string();
+    return to_std(v->as_string());
   }
   int integer(std::string_view key) {
     const Value* v = get(key);
@@ -325,7 +326,7 @@ const Profile& Profiles::for_screen(int width, int height) const {
 std::optional<std::string> WidgetSpec::option_text(std::string_view key) const {
   const Value* v = options.find(key);
   if (v == nullptr || !v->is_string()) return std::nullopt;
-  return v->as_string();
+  return to_std(v->as_string());
 }
 
 bool WidgetSpec::option_bool(std::string_view key, bool fallback) const {
@@ -404,7 +405,7 @@ EntityRef parse_entity(const Value& v, Err& err) {
   if (v.is_null()) return out;
   if (v.is_string()) {
     out.kind = EntityRef::Kind::One;
-    out.ids.push_back(v.as_string());
+    out.ids.push_back(to_std(v.as_string()));
     return out;
   }
   if (v.is_array()) {
@@ -414,7 +415,7 @@ EntityRef parse_entity(const Value& v, Err& err) {
         err.fail("entity_id must be a string, an array, or null");
         return out;
       }
-      out.ids.push_back(item.as_string());
+      out.ids.push_back(to_std(item.as_string()));
     }
     return out;
   }
@@ -611,7 +612,9 @@ std::string check_calendars(const PageSpec& page, const WidgetSpec& widget, cons
   if (!value->is_array()) return prefix + " options.calendars must be an array of ids";
   for (const Value& item : value->items()) {
     if (!item.is_string()) return prefix + " options.calendars must be an array of ids";
-    if (!registry.count(item.as_string())) return prefix + " references unknown calendar " + item.as_string();
+    if (!registry.count(to_std(item.as_string()))) {
+      return prefix + " references unknown calendar " + to_std(item.as_string());
+    }
   }
   return {};
 }
@@ -690,5 +693,107 @@ std::string FrameTemplate::validate(const Profile& profile_) const {
   }
   return {};
 }
+
+// ---- dump (cache / export; Session does not retain the Config template DOM) ----
+
+namespace {
+
+std::string hhmm(int minutes) {
+  int h = ((minutes % (24 * 60)) + 24 * 60) % (24 * 60) / 60;
+  int m = ((minutes % (24 * 60)) + 24 * 60) % (24 * 60) % 60;
+  char buf[8];
+  std::snprintf(buf, sizeof buf, "%02d:%02d", h, m);
+  return buf;
+}
+
+Value entity_ref_json(const EntityRef& ref) {
+  if (ref.kind == EntityRef::Kind::None) return Value::null();
+  if (ref.kind == EntityRef::Kind::One) return Value::string(ref.ids.empty() ? "" : ref.ids[0]);
+  Value list = Value::array();
+  for (const std::string& id : ref.ids) list.push(Value::string(id));
+  return list;
+}
+
+Value widget_json(const WidgetSpec& w) {
+  Value obj = Value::object();
+  obj.set("id", Value::string(w.id));
+  obj.set("kind", Value::string(w.kind));
+  obj.set("entity_id", entity_ref_json(w.entity));
+  obj.set("col", Value::integer(w.col));
+  obj.set("row", Value::integer(w.row));
+  obj.set("w", Value::integer(w.w));
+  obj.set("h", Value::integer(w.h));
+  if (w.options.is_object() && !w.options.members().empty()) obj.set("options", w.options);
+  return obj;
+}
+
+}  // namespace
+
+Value template_to_json(const FrameTemplate& t) {
+  Value root = Value::object();
+  root.set("version", Value::integer(t.version));
+  root.set("frame_id", Value::string(t.frame_id));
+  if (t.profile) root.set("profile", Value::string(*t.profile));
+  if (!t.calendars.empty()) {
+    Value list = Value::array();
+    for (const CalendarSource& c : t.calendars) {
+      Value item = Value::object();
+      item.set("id", Value::string(c.id));
+      item.set("label", Value::string(c.label));
+      item.set("entity_id", Value::string(c.entity_id));
+      item.set("color", Value::string(c.color));
+      if (c.title) item.set("title", Value::string(*c.title));
+      list.push(std::move(item));
+    }
+    root.set("calendars", std::move(list));
+  }
+  Value pages = Value::array();
+  for (const PageSpec& p : t.pages) {
+    Value page = Value::object();
+    page.set("id", Value::string(p.id));
+    page.set("title", Value::string(p.title));
+    if (p.hidden) page.set("hidden", Value::boolean(true));
+    page.set("type", Value::string(p.type == PageType::Fullscreen ? "fullscreen" : "grid"));
+    Value widgets = Value::array();
+    for (const WidgetSpec& w : p.widgets) widgets.push(widget_json(w));
+    page.set("widgets", std::move(widgets));
+    if (p.options.is_object() && !p.options.members().empty()) page.set("options", p.options);
+    pages.push(std::move(page));
+  }
+  root.set("pages", std::move(pages));
+  Value rail = Value::array();
+  for (const RailItem& item : t.rail) {
+    Value r = Value::object();
+    r.set("page", Value::string(item.page));
+    r.set("icon", Value::string(item.icon));
+    r.set("label", Value::string(item.label));
+    if (item.position) r.set("position", Value::string(*item.position));
+    rail.push(std::move(r));
+  }
+  root.set("rail", std::move(rail));
+  Value idle = Value::object();
+  idle.set("home_page", Value::string(t.idle.home_page));
+  if (t.idle.timeout_s != kDefaultIdleS) idle.set("timeout_s", Value::integer(t.idle.timeout_s));
+  if (t.idle.doze_s) idle.set("doze_s", Value::integer(*t.idle.doze_s));
+  if (t.idle.sleep_s) idle.set("sleep_s", Value::integer(*t.idle.sleep_s));
+  if (t.idle.sleep_brightness) idle.set("sleep_brightness", Value::integer(*t.idle.sleep_brightness));
+  root.set("idle", std::move(idle));
+  Value night = Value::object();
+  night.set("lux_on", Value::integer(t.night.lux_on));
+  night.set("lux_off", Value::integer(t.night.lux_off));
+  night.set("delay_s", Value::integer(t.night.delay_s));
+  if (t.night.brightness) night.set("brightness", Value::integer(*t.night.brightness));
+  if (t.night.wake_brightness) night.set("wake_brightness", Value::integer(*t.night.wake_brightness));
+  if (t.night.quiet) {
+    Value quiet = Value::object();
+    quiet.set("from", Value::string(hhmm(t.night.quiet->from_min)));
+    quiet.set("to", Value::string(hhmm(t.night.quiet->to_min)));
+    night.set("quiet", std::move(quiet));
+  }
+  root.set("night", std::move(night));
+  return root;
+}
+
+std::string dump_template(const FrameTemplate& t) { return json::dump(template_to_json(t)); }
 
 }  // namespace fz::model

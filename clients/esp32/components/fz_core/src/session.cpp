@@ -198,7 +198,6 @@ bool Session::apply_template(const json::Value& json, const model::Profile& prof
     return false;
   }
   template_ = std::move(parsed.value);
-  template_json_ = json;
   tiles_.apply_template(*template_);
   // The hub sends the snapshot before the config, so a light the new template adds already has
   // a state here; without this it would show off until its next change.
@@ -291,7 +290,7 @@ bool Session::send_message_ack(const std::string& id) {
   return send(ack);
 }
 
-const proto::EntityState* Session::entity(const std::string& id) const {
+const proto::EntityState* Session::entity(std::string_view id) const {
   for (const proto::EntityState& e : entities_) {
     if (e.id == id) return &e;
   }
@@ -299,8 +298,8 @@ const proto::EntityState* Session::entity(const std::string& id) const {
 }
 
 std::optional<Cache> Session::export_cache() const {
-  if (!template_json_) return std::nullopt;
-  return Cache{profile_->id, json::dump(*template_json_)};
+  if (!template_) return std::nullopt;
+  return Cache{profile_->id, model::dump_template(*template_)};
 }
 
 bool Session::import_cache(const Cache& cache) {

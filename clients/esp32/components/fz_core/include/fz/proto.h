@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "fz/json.h"
+#include "fz/psram_alloc.h"
 
 namespace fz::proto {
 
@@ -76,17 +77,18 @@ struct Command {
 };
 
 struct EntityState {
-  std::string id;
+  // Lasting entity graph strings live in PSRAM on ESP (Phase F item 3).
+  fz::String id;
   EntityKind kind = EntityKind::Light;
-  std::string name;
-  std::string state;
+  fz::String name;
+  fz::String state;
   std::optional<int> brightness;           // 0..255
   std::optional<int> current_temperature;  // tenths of a degree: 206 is 20.6
   std::optional<int> target_temperature;
-  std::optional<std::string> hvac_action;
+  std::optional<fz::String> hvac_action;
   std::optional<int> position;  // cover, 0 closed .. 100 open
-  std::optional<std::string> unit;          // sensor: "°C", "%", "W"
-  std::optional<std::string> device_class;  // sensor, binary_sensor: "temperature", "door"
+  std::optional<fz::String> unit;          // sensor: "°C", "%", "W"
+  std::optional<fz::String> device_class;  // sensor, binary_sensor: "temperature", "door"
 };
 
 struct Snapshot {

@@ -41,14 +41,14 @@ TEST_CASE("sensor conformance: numbers") {
   REQUIRE(numbers != nullptr);
   CHECK(numbers->items().size() >= 30);
   for (const Value& c : numbers->items()) {
-    const std::string state = c.find("state")->as_string();
+    const std::string state = fz::to_std(c.find("state")->as_string());
     std::optional<std::string> got = sensor::number(state, decimals_of(c));
     const Value* shows = c.find("shows");
     if (shows->is_null()) {
       CHECK_MESSAGE(!got.has_value(), "'" << state << "' is not a number, got " << got.value_or(""));
     } else {
       REQUIRE_MESSAGE(got.has_value(), "'" << state << "' is a number");
-      CHECK_MESSAGE(*got == shows->as_string(), "'" << state << "' shows " << *got);
+      CHECK_MESSAGE(*got == fz::to_std(shows->as_string()), "'" << state << "' shows " << *got);
     }
   }
 }
@@ -59,22 +59,22 @@ TEST_CASE("sensor conformance: readings") {
   REQUIRE(readings != nullptr);
   CHECK(readings->items().size() >= 40);
   for (const Value& c : readings->items()) {
-    const std::string name = c.find("name")->as_string();
+    const std::string name = fz::to_std(c.find("name")->as_string());
     SensorFace face;
     const SensorFace* shown = nullptr;
     if (!c.has("present") || c.find("present")->as_bool()) {
       face.entity_id = "sensor.test";
       face.binary = c.find("kind")->as_string() == "binary_sensor";
-      face.state = c.find("state")->as_string();
-      if (const Value* v = c.find("unit")) face.unit = v->as_string();
-      if (const Value* v = c.find("device_class")) face.device_class = v->as_string();
+      face.state = fz::to_std(c.find("state")->as_string());
+      if (const Value* v = c.find("unit")) face.unit = fz::to_std(v->as_string());
+      if (const Value* v = c.find("device_class")) face.device_class = fz::to_std(v->as_string());
       shown = &face;
     }
     std::optional<std::string> unit;
-    if (const Value* v = c.find("option_unit")) unit = v->as_string();
+    if (const Value* v = c.find("option_unit")) unit = fz::to_std(v->as_string());
     SensorReading got = sensor::reading(shown, unit, decimals_of(c));
-    CHECK_MESSAGE(got.value == c.find("value")->as_string(), name << ": value " << got.value);
-    CHECK_MESSAGE(got.unit == c.find("unit_shown")->as_string(), name << ": unit " << got.unit);
+    CHECK_MESSAGE(got.value == fz::to_std(c.find("value")->as_string()), name << ": value " << got.value);
+    CHECK_MESSAGE(got.unit == fz::to_std(c.find("unit_shown")->as_string()), name << ": unit " << got.unit);
     CHECK_MESSAGE(got.active == c.find("active")->as_bool(), name << ": active");
     CHECK_MESSAGE(got.unavailable == c.find("unavailable")->as_bool(), name << ": unavailable");
   }
@@ -85,12 +85,13 @@ TEST_CASE("sensor conformance: icons and unit gaps") {
   for (const Value& c : file.find("icons")->items()) {
     SensorFace face;
     const Value* dc = c.find("device_class");
-    if (!dc->is_null()) face.device_class = dc->as_string();
-    CHECK_MESSAGE(sensor::icon(&face) == c.find("icon")->as_string(), (dc->is_null() ? "none" : dc->as_string()));
+    if (!dc->is_null()) face.device_class = fz::to_std(dc->as_string());
+    CHECK_MESSAGE(sensor::icon(&face) == fz::to_std(c.find("icon")->as_string()),
+                  (dc->is_null() ? "none" : fz::to_std(dc->as_string())));
   }
   CHECK(sensor::icon(nullptr) == "gauge");
   for (const Value& c : file.find("gaps")->items()) {
-    const std::string unit = c.find("unit")->as_string();
+    const std::string unit = fz::to_std(c.find("unit")->as_string());
     CHECK_MESSAGE(sensor::unit_gap(unit) == static_cast<float>(c.find("gap")->as_double()), unit);
   }
 }
