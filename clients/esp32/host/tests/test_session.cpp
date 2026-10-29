@@ -142,6 +142,22 @@ TEST_CASE("session: the snapshot makes it connected, the config brings the templ
   CHECK(applied->profile_id == "wall-1024x600");
 }
 
+TEST_CASE("session: live_set_ready after snapshot then config; clears on reconnect") {
+  Session s(panel());
+  ScriptedHub hub;
+  CHECK_FALSE(s.live_set_ready());
+  s.begin_connect();
+  s.connection_opened();
+  s.take_actions();
+  CHECK_FALSE(s.live_set_ready());
+  s.on_text(hub.text(snapshot_of({light_state("light.a", "on")})));
+  CHECK_FALSE(s.live_set_ready());
+  s.on_text(hub.text(wall_config()));
+  CHECK(s.live_set_ready());
+  s.begin_connect();
+  CHECK_FALSE(s.live_set_ready());
+}
+
 TEST_CASE("session: a delta merges, a snapshot replaces") {
   Session s(panel());
   ScriptedHub hub;

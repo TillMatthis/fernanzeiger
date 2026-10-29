@@ -27,6 +27,7 @@ enum class Cmd : std::uint8_t { Listen };
 Config g_cfg{};
 QueueHandle_t g_cmd = nullptr;
 bool g_started = false;
+volatile bool g_live_set_ready = false;
 
 constexpr int kStereoBytesPerMs = 16000 * 2 * 2 / 1000;  // 16 kHz, 2 ch, s16
 constexpr int kChunkMs = 100;
@@ -138,6 +139,11 @@ void play_reply(fz::net::AudioLink& link) {
 }
 
 void run_listen_turn() {
+  // Item 1 (temporal isolation): do not open /audio until Snapshot+Config settled.
+  if (!g_live_set_ready) {
+    ESP_LOGW(TAG, "hub live set not ready; skip /audio");
+    return;
+  }
   // Codec is DMA owner B — claimed at boot. Never call audio_init here.
   if (!fz::board::audio_ready()) {
     ESP_LOGE(TAG, "codec not ready (boot claim missing)");
@@ -154,9 +160,16 @@ void run_listen_turn() {
     ESP_LOGW(TAG, "cannot build /audio url");
     return;
   }
+  // Wait briefly for DRAM floors after the snapshot dump (still item 1, not item 2).
+  {
+    const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(3000);
+    while (!fz::net::mem_allows_audio_dial() && xTaskGetTickCount() < deadline) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+  }
   if (!fz::net::mem_allows_audio_dial()) {
     fz::net::mem_log("listen-refuse");
-    ESP_LOGW(TAG, "skip listen: DRAM/DMA below Phase E floor");
+    ESP_LOGW(TAG, "skip listen: DRAM/DMA below floor after live set");
     return;
   }
 
@@ -234,8 +247,24 @@ void start(const Config& config) {
   ESP_LOGI(TAG, "voice enabled for frame %s", g_cfg.frame_id.c_str());
 }
 
+void set_live_set_ready(bool ready) {
+  if (g_live_set_ready == ready) return;
+  g_live_set_ready = ready;
+  if (ready) {
+    ESP_LOGI(TAG, "hub live set ready; /audio allowed");
+  } else {
+    ESP_LOGI(TAG, "hub live set cleared; /audio blocked");
+  }
+}
+
+bool live_set_ready() { return g_live_set_ready; }
+
 void request_listen() {
   if (!g_started || g_cmd == nullptr) return;
+  if (!g_live_set_ready) {
+    ESP_LOGW(TAG, "tap ignored: wait for hub snapshot+config");
+    return;
+  }
   Cmd cmd = Cmd::Listen;
   if (xQueueSend(g_cmd, &cmd, 0) != pdTRUE) {
     ESP_LOGW(TAG, "listen already queued");

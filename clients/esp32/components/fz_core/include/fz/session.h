@@ -119,6 +119,10 @@ class Session {
   const model::Profile& profile() const { return *profile_; }
   proto::NightMode night_mode() const { return night_mode_; }
 
+  // True after the first Snapshot and Config of this hub session (docs/esp32-memory-phase-f.md item 1).
+  // Resets on begin_connect / disconnect. Voice must wait for this before dialing /audio.
+  bool live_set_ready() const { return live_set_ready_; }
+
   TileBoard& tiles() { return tiles_; }
   const TileBoard& tiles() const { return tiles_; }
   SceneBoard& scenes() { return scenes_; }
@@ -189,6 +193,11 @@ class Session {
   proto::Calendar calendar_;
   std::vector<Action> actions_;
   std::vector<Event> events_;
+  bool saw_snapshot_ = false;
+  bool saw_config_ = false;
+  bool live_set_ready_ = false;
+
+  void refresh_live_set_ready();
 };
 
 }  // namespace fz::client

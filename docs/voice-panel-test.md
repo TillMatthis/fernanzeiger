@@ -44,9 +44,13 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 ## On the wall
 
 1. Panel online (`/health` → `"frames":1`).
-2. Tap the assistant tile (after hub is connected).
-3. Within ~4 s say a house command (e.g. „Schalte das Licht in der Küche aus“).
-4. Expect: eyes → listening / thinking / speaking (hub cues), light changes, spoken reply on the speaker.
+2. Wait for log `fz_voice: hub live set ready; /audio allowed` (after first Snapshot+Config).  
+   Taps before that log `tap ignored: wait for hub snapshot+config` and do **not** open `/audio`.
+3. Tap the assistant tile.
+4. Within ~4 s say a house command (e.g. „Schalte das Licht in der Küche aus“).
+5. Expect: eyes → listening / thinking / speaking (hub cues), light changes, spoken reply on the speaker.
+
+**Note:** Temporal isolation (item 1) only orders voice vs hub dump. Idle hub DRAM crash is fixed by item 2 (frame-scoped snapshot) — see `docs/esp32-memory-phase-f.md`.
 
 ## If it fails
 

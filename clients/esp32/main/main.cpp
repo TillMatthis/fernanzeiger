@@ -185,14 +185,20 @@ void pump_hub(std::int64_t now) {
       panel.hub_session_started = true;
       panel.session->begin_connect();
       panel.session->connection_opened();
+      fz::voice::set_live_set_ready(false);
       ESP_LOGI(TAG, "hub: session hello");
     } else if (ev.kind == fz::net::NetEvent::Kind::HubText) {
       panel.session->on_text(ev.text);
     } else if (ev.kind == fz::net::NetEvent::Kind::HubClosed) {
       if (panel.hub_session_started) panel.session->connection_closed();
+      fz::voice::set_live_set_ready(false);
     }
   }
   apply_session_actions(now);
+  // Temporal isolation: voice only after first Snapshot+Config of this hub session.
+  if (fz::voice::enabled()) {
+    fz::voice::set_live_set_ready(panel.session != nullptr && panel.session->live_set_ready());
+  }
   if (panel.dial_at && now >= *panel.dial_at) {
     panel.dial_at.reset();
     if (!panel.using_demo) {

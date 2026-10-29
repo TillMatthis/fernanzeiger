@@ -1,6 +1,6 @@
 # Phase F — Panel memory plan
 
-Status: **plan** (not started). Extends `docs/esp32-memory-architecture.md`.
+Status: **in progress** — item 1 on `cursor/memory-temporal-isolation-3664`. Extends `docs/esp32-memory-architecture.md`.
 
 The panel should hold a **live set for this frame**, not a copy of Home Assistant. INTERNAL DRAM stays for SDIO/I2S DMA and stacks. Protocol data goes in PSRAM. Hub sends only what this frame needs.
 
@@ -40,6 +40,11 @@ Do **not** start with item 4. Do **not** treat item 1 as the full product fix.
 ### Done when
 
 Tap during hub hello does **not** open `/audio`. (Idle hub can still crash until item 2.)
+
+### Implementation notes
+
+- `Session::live_set_ready()` after first Snapshot + Config; cleared on `begin_connect` / disconnect
+- `fz::voice::set_live_set_ready` / `request_listen` refuse until ready; listen also waits briefly for DRAM floors
 
 ---
 

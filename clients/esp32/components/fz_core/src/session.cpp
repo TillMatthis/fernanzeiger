@@ -12,12 +12,19 @@ Session::Session(SessionConfig config)
     : config_(std::move(config)),
       profile_(&model::Profiles::builtin().for_screen(config_.screen.width, config_.screen.height)) {}
 
+void Session::refresh_live_set_ready() {
+  live_set_ready_ = saw_snapshot_ && saw_config_;
+}
+
 void Session::begin_connect() {
   hold_ = false;
   gates_ = Gates();
   entities_.clear();
   open_ = false;
   settled_ = false;
+  saw_snapshot_ = false;
+  saw_config_ = false;
+  live_set_ready_ = false;
   publish(Link::Connecting);
 }
 
@@ -34,6 +41,9 @@ void Session::connection_opened() {
 
 void Session::connection_closed() {
   open_ = false;
+  saw_snapshot_ = false;
+  saw_config_ = false;
+  live_set_ready_ = false;
   settle(!hold_);
 }
 
@@ -122,6 +132,8 @@ void Session::handle(const proto::Envelope& envelope) {
       s.covers_.apply_snapshot(m.entities);
       s.sensors_.apply_snapshot(m.entities);
       s.climate_.apply_snapshot(m.entities);
+      s.saw_snapshot_ = true;
+      s.refresh_live_set_ready();
       s.publish(Link::Connected);
       s.events_.push_back(EntitiesChanged{});
     }
@@ -214,6 +226,8 @@ void Session::apply_config(const proto::Config& config) {
       events_.push_back(TemplateRejected{reason});
     }
   }
+  saw_config_ = true;
+  refresh_live_set_ready();
   events_.push_back(ConfigApplied{night_mode_, profile_->id, changed});
 }
 
