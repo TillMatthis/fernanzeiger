@@ -50,15 +50,9 @@ const char* const TAG = "fz";
   extern const std::uint8_t _binary_##symbol##_start[] asm("_binary_" #symbol "_start"); \
   extern const std::uint8_t _binary_##symbol##_end[] asm("_binary_" #symbol "_end")
 
-FZ_ASSET(GravitasOne_Regular_ttf);
-FZ_ASSET(LibreFranklin_Regular_ttf);
-FZ_ASSET(LibreFranklin_SemiBold_ttf);
-FZ_ASSET(LibreFranklin_Bold_ttf);
-FZ_ASSET(SourceCodePro_Bold_ttf);
 FZ_ASSET(assistant_motion_json);
 FZ_ASSET(wand_7zoll_hochkant_json);
 
-#define FZ_BYTES(symbol) std::vector<std::uint8_t>(_binary_##symbol##_start, _binary_##symbol##_end)
 #define FZ_TEXT(symbol) std::string(reinterpret_cast<const char*>(_binary_##symbol##_start), \
                                     static_cast<std::size_t>(_binary_##symbol##_end - _binary_##symbol##_start))
 
@@ -332,9 +326,8 @@ extern "C" void app_main(void) {
     return;
   }
 
-  std::vector<std::uint8_t> files[5] = {FZ_BYTES(GravitasOne_Regular_ttf), FZ_BYTES(LibreFranklin_Regular_ttf),
-                                         FZ_BYTES(LibreFranklin_SemiBold_ttf), FZ_BYTES(LibreFranklin_Bold_ttf),
-                                         FZ_BYTES(SourceCodePro_Bold_ttf)};
+  // Bitmap fonts are linked from fz_ui/generated; the ctor ignores these empty buffers on ESP.
+  std::vector<std::uint8_t> files[5];
   auto* fonts = new fz::ui::Fonts(files);
   auto* session = new fz::client::Session(demo::panel(frame_id, profile->width, profile->height));
   auto* app = new fz::ui::App(*session, *fonts, fz::motion::load_motion(FZ_TEXT(assistant_motion_json)),
