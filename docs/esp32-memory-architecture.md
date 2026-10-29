@@ -1,6 +1,6 @@
 # ESP32 memory & rendering architecture
 
-Status: **decision — implement next**. Replaces the DRAM freelist / font-eviction fix loop on `cursor/esp32-dram-pool-harden-0b05` with a principled model.
+Status: **implemented** (Phases A–D on `cursor/esp32-memory-architecture-0e78`; board flash verification still required). Replaces the DRAM freelist / font-eviction fix loop on `cursor/esp32-dram-pool-harden-0b05` with a principled model.
 
 Related: `docs/esp32-rendering.md` (budgets, native renderer), `docs/esp32-board-7b.md` (hardware), `docs/esp32-bringup.md` (Wi‑Fi before display).
 

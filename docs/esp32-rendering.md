@@ -2,7 +2,7 @@
 
 Status: decided, being built. How the ESP32 panel draws the screen: what the first firmware measured on the board, what follows from it, and the budgets every renderer change is measured against. The client design is `docs/esp32-client.md`, the plan `docs/esp32-plan.md`, the board `docs/esp32-board-7b.md`.
 
-**Memory / Wi‑Fi capacity (next):** see `docs/esp32-memory-architecture.md` — bake bitmap fonts on ESP, LVGL heap in PSRAM, one hot page + static Alles; ends the DRAM freelist / font-eviction fix loop.
+**Memory / Wi‑Fi capacity:** see `docs/esp32-memory-architecture.md` — bitmap fonts on ESP, LVGL heap in PSRAM, one hot page + static Alles (implemented; board soak still required).
 
 ## What is shared and what is not
 
@@ -34,7 +34,7 @@ A PC is 30 to 50 times faster per thread than the P4, so host tests and host ben
 2. **Anything run per slice is paid 25 times.** Work belongs to a change, not to a draw call.
 3. **Prepare once.** Fonts at the sizes of the type scale, icon masks, styles: made at boot or at build time, never per frame.
 4. **No object opacity for effects.** `style_opa` below 255 makes LVGL draw the object into a layer first. Press feedback changes colours.
-5. **LVGL's large allocations go to the PSRAM**; pieces ≤1 KB stay in internal RAM so FreeRTOS mutexes inside LVGL OSAL / font-cache locks are valid (`main/lv_mem_psram.cpp`). Routing every LVGL allocation to PSRAM put those mutexes in PSRAM and asserted in `xQueueTakeMutexRecursive` while measuring calendar text. Through the C library's malloc alone, objects and glyphs took about 50 KB of internal RAM per page and the board reset on the third page.
+5. **LVGL's heap goes to PSRAM** (`main/lv_mem_psram.cpp`). Runtime tiny_ttf (and its DRAM mutex locks) is gone on ESP — fonts are flash bitmaps — so the old ≤1 KB DRAM cage for font-cache locks is no longer the default. Internal DRAM stays reserved for C6 SDIO DMA.
 6. **Measure on the board from the first slice of work**, with the same log in every build.
 
 ## Decisions
@@ -42,7 +42,7 @@ A PC is 30 to 50 times faster per thread than the P4, so host tests and host ben
 - **LVGL stays the engine.** The problems were in how it was used. No engine of our own, no driver repository: the vendor's board package is the driver layer.
 - **A native LVGL renderer** (`clients/esp32/components/fz_lv`): retained LVGL objects, one class per widget kind, built from the template and styled from the tokens. LVGL tracks what changed. The app keeps its contract with the view (a picture in, intents out), so session, navigation, idle and the assistant stay as they are. The canvas renderer (`fz_ui`) stays buildable until the native one has every widget.
 - **Transitions are instant.** A page switch shows the page; a sheet appears. A fade or slide comes only where the board shows it without a dropped frame.
-- **Fonts** start as TrueType rendered once per size at boot (tiny_ttf, a fixed set of sizes, an explicit glyph cache). If glyph rendering shows up in the measurements, they become bitmap fonts generated at build time.
+- **Fonts** on ESP are LVGL bitmap fonts baked at build from `design/fonts` (`clients/esp32/tools/gen_lv_fonts.py`). The host may keep tiny_ttf for golden look tests against the same TTFs.
 - **The eyes** stay our own rasterizer, drawn into their own rectangle and laid over the tile as an image. Next, in this order: half resolution scaled up by the 2D unit, then drawing on the second core.
 - **The P4's 2D unit (PPA)** is switched on for LVGL and measured against software drawing.
 
@@ -51,9 +51,9 @@ A PC is 30 to 50 times faster per thread than the P4, so host tests and host ben
 In `clients/esp32/components/fz_lv`, chosen with `Fernanzeiger > Renderer` in `idf.py menuconfig` (native is the default; canvas is the old one). It draws everything the canvas renderer draws for the portrait template:
 
 - The rail, **one hot page** (cold page LVGL trees are torn down so internal RAM stays free for C6 SDIO), and every widget kind of the template: the assistant (eyes, date, clock, the message badge and bubble), light and switch tiles in every span (value, hint, bar, preset pills), cover, cover group and scene tiles, the scene bar, weather tiles in every span (with the forecast row and the indoor band), clock, title and climate tiles, and calendar tiles: today in every span, and the week with its filter pills, day headers, hour lines and events. Kinds the template does not use yet (such as `diag`) are the placeholder tile, as on the canvas. Rebuilding a page on switch stays inside the page-switch budget.
-- Rows, events and day headers come from a pool per tile; an object is made the first time the data needs it and hidden when it does not, so a page never holds more objects than its fullest state. LVGL takes large allocations from the PSRAM and keeps ≤1 KB in internal RAM (`CONFIG_LV_USE_CUSTOM_MALLOC`, `main/lv_mem_psram.cpp`); the week page is about 60 objects. Fonts used on the type scale are prewarmed at first sync so glyph bitmaps and cache locks are not created under load.
+- Rows, events and day headers come from a pool per tile; an object is made the first time the data needs it and hidden when it does not, so a page never holds more objects than its fullest state. LVGL allocates from PSRAM (`CONFIG_LV_USE_CUSTOM_MALLOC`, `main/lv_mem_psram.cpp`); the week page is about 60 objects. ESP fonts are flash bitmaps (no boot prewarm); the host still prewarms tiny_ttf for look tests.
 - The dimmer and heating sheets, the details sheet and the takeover, shown at once (no slide). Dragging a slider redraws the slider, the level and the tile behind the backdrop.
-- The overview: its header and cards appear at once (tappable immediately), and the page pictures start two ticks later. For each page whose picture is missing or dirty, a **scratch** page tree is built offscreen, synced as a miniature (no press, a plain assistant tile), drawn into an RGB565 buffer at full quality, made small on the next tick, then torn down — so the overview never keeps N page trees. A page that has not changed (and shares no changed entities with the hot page) keeps its picture. On the board a picture took about 115 ms in one tick with ARGB and blending (the first one delayed the overview itself to 151 ms); both halves are now logged separately. Dashed outlines (a hidden page, a TODO chip) are painted once into small pictures, since LVGL has no dashed rounded borders.
+- The overview (**Alles**): static card layout; header and cards appear at once (tappable immediately). After enter, page pictures refresh in one pass — a **scratch** tree per card, RGB565 snapshot in PSRAM, shrink, tear down — then hold while browsing (no live mini-page remints). On the board a picture took about 115 ms in one tick with ARGB and blending (the first one delayed the overview itself to 151 ms); both halves are now logged separately. Dashed outlines (a hidden page, a TODO chip) are painted once into small pictures, since LVGL has no dashed rounded borders.
 - The assistant tile follows the rig every tick (background, clock, date, message), through the same setters that touch nothing when nothing changed.
 - The eyes are painted on the second core into a back buffer and shown on a later tick (`Fernanzeiger > Paint the eyes on the second core`), at half resolution and stretched back by LVGL (`Fernanzeiger > Paint the eyes at half resolution`, on): 10 ms a frame instead of 36 ms, with softer edges, judged acceptable on the panel.
 - Host tests: every page of the portrait template, the sheets, messages, the takeover and the week's filters match the drawn panel to within 200 pixels (most to the pixel); the overview within 2 % (its pictures are the pages made small, the canvas draws them again small); a tap redraws only the tile it changes; redrawing only what changed leaves nothing behind, and the eyes follow every move of the rig.
@@ -97,8 +97,8 @@ Every change to the renderer is measured on the board against these.
 Internal DRAM is scarce once esp-hosted SDIO is up. The rules the firmware follows:
 
 1. **Wi-Fi before the display** (`main/main.cpp`), with `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072` so SDIO RX keeps a DMA pool.
-2. **LVGL ≤1 KB internal** (`main/lv_mem_psram.cpp`, `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024`) so FreeRTOS mutexes inside font-cache locks stay in DRAM — do not lower this.
-3. **One hot page** and **overview scratch snapshots** (`fz_lv`): cold trees are not kept; overview pictures stay full quality (no permanent “skip when low RAM”).
+2. **LVGL heap in PSRAM** (`main/lv_mem_psram.cpp`); bitmap fonts in flash — no tiny_ttf DRAM freelist. Optional `-DFZ_LV_DRAM_POOL=1` only for A/B if an OSAL lock still needs DRAM.
+3. **One hot page** and **static Alles snapshots** (`fz_lv`): cold trees are not kept; overview refreshes once after enter.
 4. **Hub URL skips mDNS** when configured; after a one-shot discovery, `mdns_free()` tears the stack down so its RX buffers do not fight SDIO.
 5. **Hosted SPIRAM mempool** (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`) needs `esp_hosted` ≥ 2.12.8, `esp_wifi_remote` ≥ 1.3.1, and `CONFIG_CACHE_L2_CACHE_LINE_64B` (128 B L2 + SPIRAM mempool breaks SDIO TX). The Waveshare BSP still pins older components, so that path is not enabled yet.
 

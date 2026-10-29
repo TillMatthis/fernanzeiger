@@ -17,7 +17,7 @@ The first configure fetches LVGL 9.2.2 (git). `-DFZ_UI=OFF` leaves LVGL and ever
 | `components/fz_core/` | Portable core. One `CMakeLists.txt` serves the host build and the ESP-IDF component build. Includes `fz/hub_address.h` (URL / mDNS helpers). |
 | `components/fz_audio/` | Portable one-shot mixer and built-in UI/alert samples from `design/sounds/` (PCM 16 kHz). Codec playback and `/audio` come later. |
 | `components/fz_net/` | ESP-IDF only: Wi-Fi (C6), mDNS, WebSocket to `/frame`, NVS config. |
-| `components/fz_ui/` | The panel in LVGL: `App` (the wiring, port of `FrameActivity.kt`), `PanelView` (state, touch and drawing, port of `FrameView.kt`, `FramePainter.kt`, `FeedPainter.kt`), `Painter` (Canvas-like drawing over LVGL's draw API), `Fonts` (TrueType at run time). |
+| `components/fz_ui/` | The panel in LVGL: `App` (the wiring, port of `FrameActivity.kt`), `PanelView` (state, touch and drawing, port of `FrameView.kt`, `FramePainter.kt`, `FeedPainter.kt`), `Painter` (Canvas-like drawing over LVGL's draw API), `Fonts` (bitmap on ESP from `generated/fonts/`, tiny_ttf on the host). |
 | `host/` | Host build and tests (doctest, vendored in `host/third_party/`). The tests read `protocol/` and `design/` from the repository. |
 | `host/ui/` | The demo hub and the 7 inch demo template, the headless display, `fz_shots`, the image tests (`ui/tests/`) and their pictures (`ui/golden/`). |
 | `host/sim/` | `fz_sim`, the panel in a window. |
@@ -39,7 +39,7 @@ grep -q '^CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' sdkconfig || echo 'CONFIG_SPIR
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
 
-Boot must log `Reserving pool of 128K of internal memory` (not 32K). **Set a manual Hub URL** in menuconfig (`ws://<hub-lan-ip>:8787/frame`) while bringing Wi-Fi up — after the panel is up, free internal is often too thin for mDNS (the firmware skips discovery and stays on the demo template if so). Keep `ALWAYSINTERNAL` at **1024** — lower values put LVGL font-cache mutexes in PSRAM and panic on Alles. The native renderer keeps only the hot page’s LVGL tree and takes overview pictures from a recycled scratch page (see `docs/esp32-rendering.md`).
+Boot must log `Reserving pool of 128K of internal memory` (not 32K). **Set a manual Hub URL** in menuconfig (`ws://<hub-lan-ip>:8787/frame`) while bringing Wi-Fi up — after the panel is up, free internal is often too thin for mDNS (the firmware skips discovery and stays on the demo template if so). LVGL allocates from PSRAM; fonts are baked bitmaps (regenerate with `python3 clients/esp32/tools/gen_lv_fonts.py`). The native renderer keeps only the hot page’s LVGL tree and refreshes Alles snapshots after enter (see `docs/esp32-memory-architecture.md`, `docs/esp32-rendering.md`).
 
 ### Wi-Fi and hub (first bring-up)
 

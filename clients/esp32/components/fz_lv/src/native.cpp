@@ -44,7 +44,7 @@ TextStyle style(Face face, float size, Align align, float tracking, Color color,
 // An object with no theme style, no scrolling and no touch: the app's touch layer takes the touches.
 lv_obj_t* plain(lv_obj_t* parent) {
   lv_obj_t* o = lv_obj_create(parent);
-  if (o == nullptr) return nullptr;  // DRAM pool exhausted — caller must soft-fail
+  if (o == nullptr) return nullptr;  // LVGL OOM — caller must soft-fail
   lv_obj_remove_style_all(o);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
@@ -444,6 +444,7 @@ struct Native::Overview {
   std::size_t next = 0;                      // the next card whose picture to take, while shown
   int wait = 0;                              // ticks to wait first, so the overview is on screen before
   bool shrinking = false;                    // `snap` holds the next card's page, to be made small
+  bool refresh = false;                      // one pass after enter; static while browsing
   lv_draw_buf_t* snap = nullptr;             // a page, RGB565 over its background
 };
 
@@ -815,15 +816,8 @@ void Native::sync(ui::PanelView& view, std::int64_t now, std::int64_t wall) {
     build_rail(view);
   }
   if (!fonts_warmed_ && fonts_.complete()) {
-#if defined(ESP_PLATFORM)
-    // Prewarm creates one tiny_ttf cache (with a DRAM mutex) per face/size. Skip while the C6 SDIO
-    // pool is starving; glyphs still load on demand.
-    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= 64 * 1024) {
-      fonts_.prewarm(view.type());
-    }
-#else
+    // ESP: bitmap fonts in flash — prewarm is a no-op. Host: fills the tiny_ttf glyph cache.
     fonts_.prewarm(view.type());
-#endif
     fonts_warmed_ = true;
   }
   // Asleep at night: black with the assistant in its own space (eyes to the corner, big clock).
@@ -1306,10 +1300,13 @@ void Native::sync_overview(ui::PanelView& view, bool entered) {
     }
   }
   show(ov.layer, true);
-  if (entered) {  // fresh pictures of the pages that changed, after the overview is on screen
+  if (entered) {
+    // Alles is a static card layout: one snapshot refresh pass after enter, then hold pictures
+    // while browsing (no live mini-page remints on hub chatter).
     ov.next = 0;
     ov.wait = 2;
     ov.shrinking = false;
+    ov.refresh = true;
   }
   float content_x = static_cast<float>(pr.cell_x(0));
   float content_r = content_x + static_cast<float>(pr.span(pr.grid.cols));
@@ -1361,9 +1358,9 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
     return;
   }
   const theme::Theme& th = view.theme();
-  // The next page whose picture is old: built as a scratch tree (no press, no eyes), drawn into the
-  // buffer on this tick, made small on the next, then torn down. A page that has not changed keeps
-  // its picture (overview_dirty_). Full quality always — no DRAM skip.
+  // One scratch page tree at a time → RGB565 snapshot in PSRAM → tear down. Never keeps N live
+  // mini-pages under Alles. Only runs during the post-enter refresh pass.
+  if (!ov.refresh) return;
   while (ov.next < ov.cards.size()) {
     Overview::Card& c = *ov.cards[ov.next];
     const model::PageSpec* spec = template_->page(c.page);
@@ -1408,12 +1405,16 @@ void Native::overview_step(ui::PanelView& view, std::int64_t now) {
     ov.shrinking = true;
     return;
   }
+  ov.refresh = false;
 }
 
 void Native::overview_shrink(ui::PanelView& view) {
   Overview& ov = *overview_;
   ov.shrinking = false;
-  if (ov.next >= ov.cards.size() || ov.snap == nullptr) return;
+  if (ov.next >= ov.cards.size() || ov.snap == nullptr) {
+    ov.refresh = false;
+    return;
+  }
   Overview::Card& c = *ov.cards[ov.next++];
   ui::breadcrumb("overview:shrink");
   auto started = std::chrono::steady_clock::now();
@@ -1482,6 +1483,7 @@ void Native::overview_shrink(ui::PanelView& view) {
   out.show_at(ov.layer, px(c.preview.left), px(c.preview.top), c.hidden ? 0.55f : 1.0f);
   show(c.preview_box.obj, false);
   overview_stats_.shrinks.add(started);
+  if (ov.next >= ov.cards.size()) ov.refresh = false;
 }
 
 int Native::sleeping_z_shown() const {

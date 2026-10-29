@@ -6,10 +6,34 @@
 #include <cmath>
 #include <cstring>
 
+#if defined(ESP_PLATFORM)
+#include "fz_bitmap_fonts.h"
+#endif
+
 namespace fz::ui {
 
+#if defined(ESP_PLATFORM)
+
+Fonts::Fonts(std::vector<std::uint8_t> files[5]) {
+  // Bitmaps are linked from generated/; TTF files are no longer embedded on ESP.
+  (void)files;
+}
+
+Fonts::~Fonts() = default;
+
+bool Fonts::complete() const { return true; }
+
+const lv_font_t* Fonts::get(theme::Face face, int px) {
+  return fz_bitmap_font_get(static_cast<int>(face), std::max(1, px));
+}
+
+void Fonts::prewarm(const theme::TypeScale&) {
+  // Flash bitmaps need no cache fill.
+}
+
+#else
+
 namespace {
-// Glyphs kept per font. The panel uses a few dozen characters per size; prewarm fills the common set.
 constexpr std::size_t kGlyphCache = 96;
 
 // LVGL 9.2's stb_truetype reads past the end of Libre Franklin's GPOS table when it looks for
@@ -55,8 +79,6 @@ const lv_font_t* Fonts::get(theme::Face face, int px) {
 }
 
 void Fonts::prewarm(const theme::TypeScale& type) {
-  // Digits and punctuation for clocks / values; Latin + German for labels. Measuring pulls glyph
-  // bitmaps into the tiny_ttf cache (large → PSRAM via lv_mem_psram).
   static constexpr const char* kDigits = "0123456789:.,-+/%\xC2\xB0";
   static constexpr const char* kText =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -80,5 +102,7 @@ void Fonts::prewarm(const theme::TypeScale& type) {
   warm(theme::Face::Bold, type.rail_label, kText);
   warm(theme::Face::Bold, type.button, kText);
 }
+
+#endif
 
 }  // namespace fz::ui

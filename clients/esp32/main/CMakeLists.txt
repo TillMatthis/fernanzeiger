@@ -1,11 +1,8 @@
-# The design files and the template the firmware carries until the hub sends its own.
+# Design assets the firmware carries until the hub sends its own.
+# Fonts are baked LVGL bitmaps in fz_ui/generated (docs/esp32-memory-architecture.md); TTFs stay in
+# design/fonts for the host and for regenerating bitmaps.
 set(FZ_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../..")
 set(FZ_EMBED
-  "${FZ_ROOT}/design/fonts/gravitas-one/GravitasOne-Regular.ttf"
-  "${FZ_ROOT}/design/fonts/libre-franklin/LibreFranklin-Regular.ttf"
-  "${FZ_ROOT}/design/fonts/libre-franklin/LibreFranklin-SemiBold.ttf"
-  "${FZ_ROOT}/design/fonts/libre-franklin/LibreFranklin-Bold.ttf"
-  "${FZ_ROOT}/design/fonts/source-code-pro/SourceCodePro-Bold.ttf"
   "${FZ_ROOT}/design/motion/assistant-motion.json"
   "${FZ_ROOT}/protocol/templates/wand-7zoll-hochkant.json")
 

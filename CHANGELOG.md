@@ -8,7 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
-- ESP32 panel memory model (decision): bake bitmap fonts on-device, put the LVGL heap in PSRAM, keep one hot page and a static Alles snapshot — see `docs/esp32-memory-architecture.md`. Supersedes the DRAM freelist / font-eviction fix loop.
+- ESP32 panel memory architecture (implemented): bake LVGL bitmap fonts from `design/fonts` (`clients/esp32/tools/gen_lv_fonts.py`, linked on ESP; host keeps tiny_ttf for look tests), put the LVGL heap in PSRAM (no DRAM freelist by default), keep one hot page and a static Alles snapshot refresh-on-enter — see `docs/esp32-memory-architecture.md`. Supersedes the DRAM freelist / font-eviction fix loop (`cursor/esp32-dram-pool-harden-0b05`).
 
 ### Fixed
 
