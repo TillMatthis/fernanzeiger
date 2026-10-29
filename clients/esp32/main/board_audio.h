@@ -1,4 +1,6 @@
 // ES8311 speaker + ES7210 mics via the Waveshare BSP (bsp_audio_codec_*).
+// DMA owner B in docs/esp32-memory-architecture.md Phase E: claim once at boot (after C6 SDIO,
+// before display / hub). Never init from a tap or after hub traffic.
 #pragma once
 
 #include <cstddef>
@@ -25,7 +27,9 @@ bool audio_ready();
 int audio_read(void* dest, std::size_t bytes);
 int audio_write(const void* src, std::size_t bytes);
 
-// Re-open the speaker at a new rate (e.g. Piper 22050). Mic stays at capture rate.
+// No-op for rate changes after init (keeps capture rate). Voice path resamples in software.
 esp_err_t audio_set_playback_rate(int sample_rate);
+
+int audio_capture_rate();
 
 }  // namespace fz::board

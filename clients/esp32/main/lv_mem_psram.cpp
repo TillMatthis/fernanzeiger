@@ -1,7 +1,8 @@
 // LVGL's memory (CONFIG_LV_USE_CUSTOM_MALLOC).
 //
 // docs/esp32-memory-architecture.md: with runtime TTF gone, the LVGL heap lives in PSRAM.
-// Internal DRAM stays for C6 SDIO DMA (CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL) and FreeRTOS.
+// Internal DRAM stays for C6 SDIO + I2S DMA (Phase E) and FreeRTOS — see
+// docs/esp32-memory-architecture.md.
 //
 // Optional last-resort DRAM freelist: compile with -DFZ_LV_DRAM_POOL=1 only for A/B. Default off.
 #include <cstddef>

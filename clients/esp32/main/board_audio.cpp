@@ -3,6 +3,7 @@
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
 #include "esp_log.h"
+#include "fz/net/mem_budget.h"
 
 namespace fz::board {
 namespace {
@@ -13,6 +14,7 @@ esp_codec_dev_handle_t speaker = nullptr;
 esp_codec_dev_handle_t mic = nullptr;
 AudioConfig active{};
 bool ready = false;
+bool init_attempted = false;
 
 esp_codec_dev_sample_info_t sample_info(int rate, int channels, int bits) {
   esp_codec_dev_sample_info_t info = {};
@@ -26,7 +28,21 @@ esp_codec_dev_sample_info_t sample_info(int rate, int channels, int bits) {
 
 esp_err_t audio_init(const AudioConfig& cfg) {
   if (ready) return ESP_OK;
+  if (init_attempted) return ESP_ERR_INVALID_STATE;
+  init_attempted = true;
   active = cfg;
+
+  // DMA owner B (docs/esp32-memory-architecture.md Phase E). Claim once at boot — never after
+  // hub traffic. The Waveshare BSP aborts via ESP_ERROR_CHECK if I2S DMA alloc fails, so refuse
+  // before entering BSP when the contiguous DMA block is too small.
+  if (!fz::net::mem_allows_audio_init()) {
+    const auto s = fz::net::mem_snapshot();
+    ESP_LOGE(TAG, "refuse codec init: DMA largest %u (need >=%u); free internal %u KB",
+             static_cast<unsigned>(s.dma_largest), static_cast<unsigned>(fz::net::kMinDmaAudioInit),
+             static_cast<unsigned>(s.free_internal / 1024));
+    return ESP_ERR_NO_MEM;
+  }
+  fz::net::mem_log("codec-init");
 
   speaker = bsp_audio_codec_speaker_init();
   if (speaker == nullptr) {
@@ -61,6 +77,7 @@ esp_err_t audio_init(const AudioConfig& cfg) {
   }
 
   ready = true;
+  fz::net::mem_log("codec-ready");
   ESP_LOGI(TAG, "codec ready %d Hz %d ch", cfg.sample_rate, cfg.channels);
   return ESP_OK;
 }
@@ -75,6 +92,7 @@ void audio_deinit() {
     mic = nullptr;
   }
   ready = false;
+  // Keep init_attempted: never re-enter BSP after hub has spent the DMA freelist.
 }
 
 bool audio_ready() { return ready; }
@@ -92,21 +110,16 @@ int audio_write(const void* src, std::size_t bytes) {
 }
 
 esp_err_t audio_set_playback_rate(int sample_rate) {
+  // I2S stays at the capture rate for the panel lifetime (Phase E). Piper PCM is resampled in
+  // voice_task — reopening the codec after hub-up is not part of the budget.
   if (!ready || speaker == nullptr) return ESP_ERR_INVALID_STATE;
   if (sample_rate <= 0) return ESP_ERR_INVALID_ARG;
-  esp_codec_dev_close(speaker);
-  esp_codec_dev_sample_info_t info = sample_info(sample_rate, active.channels, active.bits);
-  esp_err_t err = esp_codec_dev_open(speaker, &info);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "reopen speaker at %d: %s", sample_rate, esp_err_to_name(err));
-    // Try to restore capture rate so the panel is not left mute forever.
-    info = sample_info(active.sample_rate, active.channels, active.bits);
-    (void)esp_codec_dev_open(speaker, &info);
-    return err;
-  }
-  (void)esp_codec_dev_set_out_vol(speaker, active.out_volume);
-  ESP_LOGI(TAG, "playback rate %d Hz", sample_rate);
+  if (sample_rate == active.sample_rate) return ESP_OK;
+  ESP_LOGI(TAG, "playback stays at %d Hz (hub asked %d; resample in software)", active.sample_rate,
+           sample_rate);
   return ESP_OK;
 }
+
+int audio_capture_rate() { return active.sample_rate > 0 ? active.sample_rate : 16000; }
 
 }  // namespace fz::board

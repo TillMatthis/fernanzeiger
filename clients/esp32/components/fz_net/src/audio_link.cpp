@@ -6,12 +6,15 @@
 #include "esp_websocket_client.h"
 #include "freertos/FreeRTOS.h"
 #include "fz/hub_address.h"
+#include "fz/net/mem_budget.h"
 #include "fz/net/psram_string.h"
 
 namespace fz::net {
 namespace {
 
 const char* const TAG = "fz_audio_ws";
+constexpr std::size_t kMaxHeard = 8;
+constexpr int kWsBufferBytes = 4 * 1024;
 
 }  // namespace
 
@@ -26,6 +29,7 @@ struct AudioLink::Impl {
 
   void push(Heard h) {
     std::lock_guard<std::mutex> lock(mutex);
+    if (heard.size() >= kMaxHeard) heard.pop_front();
     heard.push_back(std::move(h));
   }
 };
@@ -40,6 +44,11 @@ AudioLink::~AudioLink() {
 
 esp_err_t AudioLink::dial(const std::string& ws_url) {
   hang_up();
+  if (!mem_allows_audio_dial()) {
+    mem_log("audio-dial-refuse");
+    ESP_LOGW(TAG, "refuse /audio dial: DRAM/DMA below Phase E floor");
+    return ESP_ERR_NO_MEM;
+  }
   fz::hub::ParsedUrl parsed;
   if (!fz::hub::parse_ws_url(ws_url, &parsed)) {
     ESP_LOGE(TAG, "bad audio url: %s", ws_url.c_str());
@@ -49,7 +58,7 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
 
   esp_websocket_client_config_t cfg = {};
   cfg.uri = url_.c_str();
-  cfg.buffer_size = 16 * 1024;
+  cfg.buffer_size = kWsBufferBytes;
   cfg.task_stack = 6 * 1024;
   cfg.reconnect_timeout_ms = 10000;
   cfg.network_timeout_ms = 10000;
@@ -91,10 +100,9 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
         }
         if (data->payload_offset + data->data_len < data->payload_len) break;
         if (self->impl_->assemble_binary) {
-          std::string raw = self->impl_->assemble.take_string();
           Heard h;
           h.kind = Heard::Kind::Binary;
-          h.bytes.assign(raw.begin(), raw.end());
+          h.bytes = self->impl_->assemble.take_bytes();
           self->impl_->push(std::move(h));
         } else {
           self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string(), {}});

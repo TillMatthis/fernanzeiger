@@ -12,12 +12,14 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
-# Small non-LVGL allocs may still prefer internal RAM. LVGL itself uses PSRAM
-# (main/lv_mem_psram.cpp; docs/esp32-memory-architecture.md) now that runtime TTF is gone.
-CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+# Allocations ≤ this size always land in INTERNAL. Session/hub entity strings and short JSON
+# crumbs used to sit at 1 KB and drained DRAM after hub connect (Phase E). 256 keeps tiny
+# driver crumbs internal while medium protocol strings prefer PSRAM. Re-soak after changing.
+# NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — edit sdkconfig too.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
 # esp-hosted SDIO (C6) needs DMA-capable internal buffers for RX (~4 KB). Reserve a fat DMA pool.
 # NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — CMakeLists.txt refuses to
-# configure if this is still the IDF default (32 KB). Wi-Fi also starts before the display in main.cpp.
+# configure if this is still the IDF default (32 KB). Boot order: Wi-Fi → I2S → display (Phase E).
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072
 # Prefer PSRAM for Wi-Fi / lwIP buffers where the stack allows it (leaves DRAM for SDIO DMA).
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y

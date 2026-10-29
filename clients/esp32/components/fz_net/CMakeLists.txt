@@ -9,6 +9,7 @@ endif()
 
 idf_component_register(
   SRCS src/config.cpp src/wifi.cpp src/discover.cpp src/hub_link.cpp src/audio_link.cpp src/net.cpp
+       src/mem_budget.cpp
   INCLUDE_DIRS include
   REQUIRES fz_core nvs_flash esp_wifi esp_event esp_netif espressif__mdns
-           espressif__esp_websocket_client esp_timer lwip)
+           espressif__esp_websocket_client esp_timer lwip heap)
