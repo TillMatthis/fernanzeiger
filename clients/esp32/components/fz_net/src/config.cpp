@@ -39,6 +39,16 @@ constexpr bool kDefaultNetEnabled = true;
 #else
 constexpr bool kDefaultNetEnabled = false;
 #endif
+#ifdef CONFIG_FZ_AUDIO_TOKEN
+constexpr const char* kDefaultAudioToken = CONFIG_FZ_AUDIO_TOKEN;
+#else
+constexpr const char* kDefaultAudioToken = "";
+#endif
+#ifdef CONFIG_FZ_AUDIO_LISTEN_MS
+constexpr int kDefaultAudioListenMs = CONFIG_FZ_AUDIO_LISTEN_MS;
+#else
+constexpr int kDefaultAudioListenMs = 4000;
+#endif
 
 std::string get_str(nvs_handle_t handle, const char* key, const char* fallback) {
   size_t size = 0;
@@ -57,6 +67,8 @@ DeviceConfig load_config() {
   config.wifi_password = kDefaultPassword;
   config.hub_url = kDefaultHubUrl;
   config.frame_id = kDefaultFrameId;
+  config.audio_token = kDefaultAudioToken;
+  config.audio_listen_ms = kDefaultAudioListenMs;
   config.net_enabled = kDefaultNetEnabled;
 
   nvs_handle_t handle = 0;
@@ -69,12 +81,16 @@ DeviceConfig load_config() {
   config.wifi_password = get_str(handle, "wifi_pass", config.wifi_password.c_str());
   config.hub_url = get_str(handle, "hub_url", config.hub_url.c_str());
   config.frame_id = get_str(handle, "frame_id", config.frame_id.c_str());
+  config.audio_token = get_str(handle, "audio_tok", config.audio_token.c_str());
+  std::int32_t listen_ms = config.audio_listen_ms;
+  if (nvs_get_i32(handle, "audio_ms", &listen_ms) == ESP_OK) config.audio_listen_ms = listen_ms;
   std::uint8_t net = config.net_enabled ? 1 : 0;
   if (nvs_get_u8(handle, "net_en", &net) == ESP_OK) config.net_enabled = net != 0;
   nvs_close(handle);
-  ESP_LOGI(TAG, "config: ssid=%s hub=%s frame=%s net=%s", config.wifi_ssid.empty() ? "(none)" : config.wifi_ssid.c_str(),
+  ESP_LOGI(TAG, "config: ssid=%s hub=%s frame=%s net=%s voice=%s",
+           config.wifi_ssid.empty() ? "(none)" : config.wifi_ssid.c_str(),
            config.hub_url.empty() ? "(mdns)" : config.hub_url.c_str(), config.frame_id.c_str(),
-           config.net_enabled ? "on" : "off");
+           config.net_enabled ? "on" : "off", config.audio_token.empty() ? "off" : "on");
   return config;
 }
 
@@ -93,6 +109,8 @@ bool save_config(const DeviceConfig& config) {
   put("wifi_pass", config.wifi_password);
   put("hub_url", config.hub_url);
   put("frame_id", config.frame_id);
+  put("audio_tok", config.audio_token);
+  if (nvs_set_i32(handle, "audio_ms", config.audio_listen_ms) != ESP_OK) ok = false;
   if (nvs_set_u8(handle, "net_en", config.net_enabled ? 1 : 0) != ESP_OK) ok = false;
   if (ok && nvs_commit(handle) != ESP_OK) ok = false;
   nvs_close(handle);

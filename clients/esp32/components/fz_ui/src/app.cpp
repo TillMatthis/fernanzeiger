@@ -331,6 +331,7 @@ void App::handle(const std::vector<Intent>& intents, std::int64_t now) {
           assistant_.clear_message(*acked, now);
         } else {
           session_.send_tap(i.key);
+          if (on_voice_tap_) on_voice_tap_();
         }
         break;
       case Intent::Kind::Ack:

@@ -41,6 +41,7 @@
 #include "fz/ui/app.h"
 #include "fz/ui/fonts.h"
 #include "fz/ui/painter.h"
+#include "voice_task.h"
 
 namespace {
 
@@ -353,6 +354,14 @@ extern "C" void app_main(void) {
   lv_obj_t* screen = lv_screen_active();
   app->set_on_settings(cycle_night_mode);
   app->set_on_backlight(set_backlight);
+  if (!net_cfg.audio_token.empty()) {
+    fz::voice::Config voice_cfg;
+    voice_cfg.audio_token = net_cfg.audio_token;
+    voice_cfg.frame_id = frame_id;
+    voice_cfg.listen_ms = net_cfg.audio_listen_ms;
+    fz::voice::start(voice_cfg);
+    app->set_on_voice_tap([] { fz::voice::request_listen(); });
+  }
   app->attach(screen);
   demo::greet(*session, *hub, FZ_TEXT(wand_7zoll_hochkant_json), kProfile);
   panel.using_demo = true;

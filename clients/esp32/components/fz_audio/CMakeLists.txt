@@ -2,7 +2,7 @@
 # One file serves the ESP-IDF component build and the host build in ../../host.
 
 if(CMAKE_SCRIPT_MODE_FILE)
-  idf_component_register()
+  idf_component_register(REQUIRES fz_core)
   return()
 endif()
 
@@ -65,9 +65,11 @@ if(NOT FZ_EMBED_RC EQUAL 0)
 endif()
 
 if(ESP_PLATFORM)
-  idf_component_register(SRCS ${FZ_AUDIO_SOURCES} "${FZ_SOUNDS_EMBED_CPP}" INCLUDE_DIRS "include")
+  idf_component_register(SRCS ${FZ_AUDIO_SOURCES} "${FZ_SOUNDS_EMBED_CPP}" INCLUDE_DIRS "include"
+                         REQUIRES fz_core)
 else()
   add_library(fz_audio STATIC ${FZ_AUDIO_SOURCES} "${FZ_SOUNDS_EMBED_CPP}")
   target_include_directories(fz_audio PUBLIC "${CMAKE_CURRENT_LIST_DIR}/include")
   target_compile_features(fz_audio PUBLIC cxx_std_17)
+  target_link_libraries(fz_audio PUBLIC fz_core)
 endif()

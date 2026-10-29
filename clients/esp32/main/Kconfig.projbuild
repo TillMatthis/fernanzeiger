@@ -93,6 +93,23 @@ menu "Fernanzeiger"
             help
                 Must match a template the hub knows (protocol/templates/<id>.json). NVS key
                 fz/frame_id overrides this.
+
+        config FZ_AUDIO_TOKEN
+            string "Hub /audio token (empty = tap-to-talk off)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Must match FERNANZEIGER_AUDIO_TOKEN on the hub. NVS key fz/audio_tok overrides this.
+                Empty keeps voice off so a tap only does the bounce animation.
+
+        config FZ_AUDIO_LISTEN_MS
+            int "Tap-to-talk listen window (ms)"
+            default 4000
+            range 500 15000
+            depends on FZ_NET_ENABLE
+            help
+                Fixed capture length until on-device VAD (ESP-SR) lands. Speak within this window
+                after tapping the assistant.
     endmenu
 
 endmenu
