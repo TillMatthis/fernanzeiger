@@ -18,7 +18,7 @@ The first board is the ESP32-P4-WIFI6 7 inch panel. Every later ESP32 board, inc
 | Assistant rig: loader, springs and tweens, idle, sequences, clock, taps | E4 | Done. Passes the shared conformance files. |
 | Reference renderer for the eyes | S | Done as the readable version. Not yet measured on the board; that decides what gets optimised. |
 | Scene, cover and climate state; weather, clock and calendar text and time; navigation, rail and overview geometry; the assistant controller with messages (ports of the Android logic, same tests) | E5 | Done. |
-| The panel in LVGL (`fz_ui`): rail, pages, overview, every widget kind, the dimmer, heating and details sheets, the assistant tile with eyes, clock and messages, the takeover; touch; fonts from the TrueType files at run time; icons from `design/icons/lucide/icons.json` | E3, E4, E5 | Done on the host: image tests against pictures, behaviour tests through touches, `fz_shots`, and the simulator `fz_sim` against a real hub. Not yet on the board, so frame rate and touch feel are unknown (step S). |
+| The panel in LVGL (`fz_ui`): rail, pages, overview, every widget kind, the dimmer, heating and details sheets, the assistant tile with eyes, clock and messages, the takeover; touch; **bitmap fonts on ESP** (baked from `design/fonts` via `tools/gen_lv_fonts.py`); host still uses tiny_ttf for look tests; icons from `design/icons/lucide/icons.json` | E3, E4, E5 | Done on the host: image tests against pictures, behaviour tests through touches, `fz_shots`, and the simulator `fz_sim` against a real hub. Not yet on the board, so frame rate and touch feel are unknown (step S). |
 | `design/widgets/`: one spec per widget kind | E3 | Done. |
 | `hello.features` and `config.profile` in the hub (H1) | H1 | Done. |
 
@@ -47,7 +47,7 @@ Rules for the C++: C++17, no exceptions, no RTTI, no `iostream`. Errors are retu
 | --- | --- | --- |
 | Build, drivers, Wi-Fi, OTA | ESP-IDF, version pinned after bring-up | Vendor support for the P4. The version is whatever the vendor demo needs and the chip revision supports. |
 | UI | LVGL 9 (9.2.2 on the host) through `esp_lvgl_port` | The standard on ESP32, runs on the host with SDL and headless for image tests. The panel draws itself through LVGL's draw API (`fz_ui/painter.h`), one object for the whole screen, so the Android drawing code ports line by line. |
-| Fonts | LVGL's `tiny_ttf` | The TrueType files of `design/fonts` rendered at run time, so a font change is an asset change. LVGL 9.2's TrueType reader misreads Libre Franklin's `GPOS` table, so the client hides that table and draws without GPOS kerning. |
+| Fonts | Bitmap on ESP, TTF source in `design/fonts/` | On device: LVGL `lv_font_t` bitmaps from `clients/esp32/tools/gen_lv_fonts.py` (no runtime tiny_ttf — see `docs/esp32-memory-architecture.md`). Host look tests still use tiny_ttf from the same TTFs; LVGL 9.2's reader hides Libre Franklin's `GPOS` table there. |
 | Wi-Fi on the P4 | `esp_wifi_remote` with esp-hosted (C6 over SDIO) | The P4 has no radio. |
 | WebSocket | `esp_websocket_client` | IDF component, reconnect and ping built in. |
 | Discovery | `mdns` component | Browses `_fernanzeiger._tcp` as Android does. |

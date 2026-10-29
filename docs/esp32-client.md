@@ -34,7 +34,7 @@ Points that decide the shape:
 - The framebuffer is 1024×600, about 1.2 MB at RGB565 and 1.8 MB at RGB888. 32 MB PSRAM leaves room for double buffering and for caches.
 - The offline behaviour matches Android: draw the cached template and profile, toggle optimistically, roll back on an error `ack`, reconnect with backoff, show the status dot.
 - The C++ parser runs the golden files in `protocol/fixtures` in a host test. That is how the strictness stays the same on both clients.
-- Fonts are the Android families (Gravitas One, Libre Franklin, Source Code Pro, all OFL), either converted at build time or rendered with Tiny TTF. Icons are Lucide.
+- Fonts are the Android families (Gravitas One, Libre Franklin, Source Code Pro, all OFL): **bitmap fonts on ESP** (baked at build from `design/fonts`), Tiny TTF on the host for look tests. Icons are Lucide.
 - The assistant rig is the largest port. `RigRuntime.kt` draws it from the JSON; the firmware needs the same runtime in C++. The eyes are drawn by a small rasterizer of our own and composited by LVGL; step S in `docs/esp32-plan.md` measures it on the board before the rest is built.
 
 Checks before the first line of firmware (`docs/esp32-bringup.md` is the list to run on the board):
