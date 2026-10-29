@@ -2,7 +2,7 @@
 
 The 3D-printed wall case for the Waveshare ESP32-P4-WIFI6-Touch-LCD-7B, portrait, USB edge down. The design decisions are in `docs/esp32-board-7b.md` (section "Wall case"); this is the model.
 
-Status: cover↔bezel uses a **Bayer-style cantilever snap-fit**, adapted for FDM without supports (ramps ≥ 40° to the build plate). Board and display stay screwed to the back cover; the bezel only snaps on. Outer size unchanged. Open with a plastic pry tool through slots in the bezel. Legacy edge wedges remain as `--join tongues`.
+Status: cover↔bezel uses a **Bayer-style cantilever snap-fit**, adapted for FDM without supports (ramps ≥ 40° to the build plate). Ten clips (3×L/R, 2×B/T) sit clear of the keyhole bands. Board and display stay screwed to the back cover; the bezel only snaps on. Outer size unchanged. Open from the back with a plastic pry tool (no front slits). Legacy edge wedges remain as `--join tongues`.
 
 ## What to print
 
@@ -22,11 +22,11 @@ In each kit folder: `bezel.stl`, `plate.stl`, and **one** of `back_cover_3525.st
 2. Board onto the cover (4× M2.5 countersunk into the standoffs).
 3. Snap cover+board into the **bezel** (glass under the lip).
 4. **Plate** on the wall over the Unterputzdose(n). Hang the unit on the plate pegs through the keyholes in the back cover (lift, push on, drop 6 mm).
-5. To open: push each finger inward through the **pry slots** in the bezel with a plastic tool, then lift the cover out.
+5. To open: pry the **cover** from the back edge with a plastic tool (no front bezel slits), then lift the cover out.
 
 ## Snap-fit (FDM adaptation of Bayer)
 
-Six tapered cantilever fingers on the cover (2 per long side, 1 per short), each with a centered hook:
+Ten tapered cantilever fingers on the cover (3 per long side, 2 per short), each with a centered hook, placed clear of the keyhole bands:
 
 | | Value | Why |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Six tapered cantilever fingers on the cover (2 per long side, 1 per short), each
 | Tip flat | 0.7 mm | sits on the bezel ledge |
 | Finger | 8 × 12 mm, tip ≈ h/2 | width ≥ 5 mm; taper lowers root strain |
 | Clearance | 0.25 mm | FDM seat fit |
-| Pry slots | in bezel at each snap | tool release (intentional — holds firmly) |
+| Pry | from the back cover edge | no front bezel slits |
 
 Cover: outer face down. Bezel: face down. No supports on the snaps.
 

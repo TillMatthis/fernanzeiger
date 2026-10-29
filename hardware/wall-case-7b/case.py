@@ -12,10 +12,10 @@ The board sits at u 0..97, v 0..164 (the board's own frame is in board_7b.json).
   plate       screwed to the flush box; four pegs hang the unit through keyholes in the back cover
 
 Cover↔bezel join (no shell screws): default `--join snap` is a Bayer-style cantilever with a
-real undercut (steep return → holds firmly; release with a plastic pry tool through slots in
-the bezel). Board stays screwed to the back cover; the bezel only snaps on. `--join tongues`
-keeps the first-print edge wedges for comparison. Rabbet / thick-hook experiments did not
-work out; see archive/.
+real undercut (steep return → holds firmly; release by prying the cover from the back — no
+front bezel slits). Board stays screwed to the back cover; the bezel only snaps on.
+`--join tongues` keeps the first-print edge wedges for comparison. Rabbet / thick-hook
+experiments did not work out; see archive/.
 
 Run `python case.py --help`. `python case.py --check` also tests every part against the board
 (keep-out boxes from the STEP model) and against the speaker and the USB-C plug.
@@ -79,14 +79,17 @@ P = dict(
     screw_csk_d=5.4,  # countersunk M2.5 (DIN 7991) head 5.0 mm
     # Cover↔bezel join. Default: Bayer cantilever adapted for FDM (no supports).
     # Lead ≈ 30° insert (face ~60° to bed); return as steep as SNAP_OVERHANG_DEG allows
-    # (harder to open than to close → plastic pry tool through bezel slots).
+    # (harder to open than to close). Open from the back with a plastic pry tool — no
+    # front bezel slits (they cut the grill and look like vents).
     # "tongues" = first-print edge wedges (legacy). Board stays screwed to the cover either way.
+    # Snap sites stay clear of keyhole bands (v ≈ 53–67 and 125–139): low / mid / high on
+    # long sides, two each on short sides for even rim pull.
     join="snap",
     snaps=[
-        ("L", 50.0), ("L", 110.0),
-        ("R", 50.0), ("R", 110.0),
-        ("B", 52.0),
-        ("T", 68.0),
+        ("L", 38.0), ("L", 95.0), ("L", 148.0),
+        ("R", 38.0), ("R", 95.0), ("R", 148.0),
+        ("B", 35.0), ("B", 70.0),
+        ("T", 40.0), ("T", 75.0),
     ],
     snap_w=8.0,  # finger width along the edge (≥5 mm per Bayer/Hubs)
     snap_len=12.0,  # root (inward) to tip at the cover edge
@@ -96,7 +99,7 @@ P = dict(
     snap_seat=0.7,  # flat tip that sits on the bezel ledge
     snap_w0=0.3,
     snap_clear=0.25,  # FDM clearance around the hook in the seat
-    snap_pry=True,  # slots in the bezel so a plastic tool can push the finger in
+    snap_pry=False,  # no front slits; release by prying the cover back edge
     # Legacy tongues (first print that assembled).
     tongues=[
         ("L", 35.0), ("L", 80.0), ("L", 125.0),
@@ -868,6 +871,30 @@ def run_checks(parts, p, d):
                 ok = False
             print(f"  {status:9s} snap {side}@{pos:.0f}: hook {rooted:.2f}/{tv:.2f} mm3, "
                   f"root {hinge:.1f} mm3, seat fill {fill:.0%}")
+        # Finger footprint must not cut into a keyhole (large hole + travel slot).
+        kh_r = p["keyhole_hole_d"] / 2
+        half = p["snap_w"] / 2 + p["snap_slit"]
+        L = p["snap_len"]
+        for side, pos in p["snaps"]:
+            if side in ("L", "R"):
+                fu0, fu1 = (cu[0] - 0.5, cu[0] + L) if side == "L" else (cu[1] - L, cu[1] + 0.5)
+                fv0, fv1 = pos - half, pos + half
+            else:
+                fu0, fu1 = pos - half, pos + half
+                fv0, fv1 = (cv[0] - 0.5, cv[0] + L) if side == "B" else (cv[1] - L, cv[1] + 0.5)
+            hits = []
+            for pu, pv in p["pegs"]:
+                hu0, hu1 = pu - kh_r, pu + kh_r
+                hv0, hv1 = pv - p["keyhole_travel"] - kh_r, pv + kh_r
+                if fu0 < hu1 and fu1 > hu0 and fv0 < hv1 and fv1 > hv0:
+                    hits.append((pu, pv))
+            status = "ok" if not hits else "KEYHOLE"
+            if hits:
+                ok = False
+            detail = "clear of keyholes" if not hits else (
+                "hits peg " + ", ".join(f"({pu:.0f},{pv:.0f})" for pu, pv in hits)
+            )
+            print(f"  {status:9s} snap {side}@{pos:.0f} vs keyholes: {detail}")
     else:
         L, tw = p["tongue_len"], p["tongue_w"]
         for side, pos in p["tongues"]:
