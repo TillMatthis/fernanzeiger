@@ -1,8 +1,8 @@
 # ESP32 memory & rendering architecture
 
-Status: **Phases A–D implemented** (`cursor/esp32-memory-architecture-0e78`). **Phase E (DMA ownership + hub DRAM diet) in progress** on the voice panel path — board soak still required. Replaces the DRAM freelist / font-eviction fix loop on `cursor/esp32-dram-pool-harden-0b05` with a principled model.
+Status: **Phases A–D implemented** (`cursor/esp32-memory-architecture-0e78`). **Phase E** shipped on the voice path (boot DMA ownership) but **does not** stop post-hub INTERNAL collapse — see board logs Oct 2026. **Phase F** is the live-set contract: sequenced plan in `docs/esp32-memory-phase-f.md`.
 
-Related: `docs/esp32-rendering.md` (budgets, native renderer), `docs/esp32-board-7b.md` (hardware), `docs/esp32-bringup.md` (Wi‑Fi before display), `docs/voice-panel-test.md` (codec boot claim).
+Related: `docs/esp32-memory-phase-f.md` (F0–F3 plan), `docs/esp32-rendering.md`, `docs/esp32-board-7b.md`, `docs/esp32-bringup.md`, `docs/voice-panel-test.md`.
 
 ## Problem (one sentence)
 
@@ -183,8 +183,12 @@ Flash tip after Phase B at minimum:
 - Alles: cards visible; pool/DMA stats stable over minutes.
 - Log: no tiny_ttf; no freelist “exhausted”; DMA largest stays kilobytes-scale.
 
-After Phase E: Wi‑Fi → codec → panel → hub → tap-to-talk soak without SDIO/I2S panics (see Phase E acceptance).
+After Phase E: Wi‑Fi → codec → panel before hub (DMA owners OK). **Idle/hub DRAM survival and safe voice need Phase F** (`docs/esp32-memory-phase-f.md`).
+
+### Phase F — Live-set contract (planned)
+
+Sequence **F0 → F1 → F2 → F3** (isolation → frame-scoped snapshot → PSRAM protocol → hosted SPIRAM mempool). Full work items and acceptance: `docs/esp32-memory-phase-f.md`.
 
 ## Why this ends the loop
 
-The previous loop optimized **which** 64 KB crumbs to free. This plan removes the loads that made 64 KB necessary as a cage: **runtime TTF locks**, **fighting Wi‑Fi for DRAM for the LVGL heap**, and **late DMA claims / hub string storms after the freelist is gone**. Responsiveness stays on the existing ≤ 60 ms page-switch budget; capacity comes from PSRAM and flash; DMA owners claim once at boot.
+The previous loop optimized **which** 64 KB crumbs to free. A–E remove TTF locks, put LVGL in PSRAM, and claim DMA at boot. Phase F removes the remaining cage: **full HA catalogs and INTERNAL protocol crumbs after hub hello**. Responsiveness stays on the ≤ 60 ms page-switch budget; the panel holds a frame live set in PSRAM; DMA owners stay claimed once at boot.
