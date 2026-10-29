@@ -1,6 +1,6 @@
 # Phase F — Panel memory plan
 
-Status: **in progress** — item 1 merged (#60); item 2 on `cursor/frame-scoped-snapshot-3664`. Extends `docs/esp32-memory-architecture.md`.
+Status: **in progress** — item 1 merged (#60); item 2 merged (#61); item 3 on `cursor/psram-protocol-arena-3664`; item 4 docs/blocker track on `cursor/hosted-spiram-sdio-mempool-3664`. Extends `docs/esp32-memory-architecture.md`.
 
 The panel should hold a **live set for this frame**, not a copy of Home Assistant. INTERNAL DRAM stays for SDIO/I2S DMA and stacks. Protocol data goes in PSRAM. Hub sends only what this frame needs.
 
@@ -103,6 +103,28 @@ After hub hello + one voice turn, free internal ≥24 KB and DMA largest ≥4 KB
 ### Done when
 
 Wi‑Fi soak OK; no SDIO TX regression; measured INTERNAL headroom improved.
+
+### Investigation (Oct 2026) — **blocked; no version bump in-tree**
+
+| Pin today (`main/idf_component.yml`) | Registry tip (checked) | Notes |
+| --- | --- | --- |
+| `waveshare/esp32_p4_wifi6_touch_lcd_7b` **==3.0.1** | Still the bring-up pin; BSP deps do not list hosted | Board demos / C6 slave matched this stack |
+| `espressif/esp_hosted` **1.4.*** | Latest registry line is **3.0.x** (`esp-hosted-mcu`) | Different product line than 1.4 / the old ≥2.12.8 mempool docs |
+| `espressif/esp_wifi_remote` **==1.2.5** | Tip ~**1.6.x** | Needs a hosted pair that matches the C6 firmware |
+
+**Why we do not invent a bump here**
+
+1. `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM` is not on the 1.4.* pin we ship; enabling it without a hosted that defines the Kconfig is a no-op or a configure failure.
+2. Jumping to hosted **3.0.x** is a co-processor firmware + host rewrite, not a patch on 1.4 — needs Waveshare/C6 flash procedure and a full Wi‑Fi soak on the 7B.
+3. The documented intermediate path (hosted ≥ **2.12.8**, wifi_remote ≥ **1.3.1**, `CACHE_L2_CACHE_LINE_64B`) still requires a C6 image that matches; our bring-up used Waveshare’s **1.4.*** / **1.2.5** pair with **128 B** L2 lines (`sdkconfig.defaults`).
+
+**Enable recipe (when board-proven)**
+
+1. Pick a hosted + wifi_remote pair that Waveshare (or Espressif) documents for P4+C6 SDIO, with `MEMPOOL_PREFER_SPIRAM`.
+2. In `sdkconfig` / `sdkconfig.defaults`: set `CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y`, clear `CONFIG_CACHE_L2_CACHE_LINE_128B`, set `CONFIG_CACHE_L2_CACHE_LINE_64B=y`.
+3. Flash matching C6 slave firmware; soak Wi‑Fi + hub + voice; confirm no SDIO TX hang and better INTERNAL after Connected.
+
+Until then: keep 1.4.* / 1.2.5 / 128 B L2; rely on items 2–3 for the idle-hub DRAM fix.
 
 ---
 

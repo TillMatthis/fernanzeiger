@@ -101,7 +101,7 @@ Internal DRAM is scarce once esp-hosted SDIO is up. The rules the firmware follo
 3. **LVGL heap in PSRAM** (`main/lv_mem_psram.cpp`); bitmap fonts in flash — no tiny_ttf DRAM freelist. Optional `-DFZ_LV_DRAM_POOL=1` only for A/B if an OSAL lock still needs DRAM.
 4. **One hot page** and **static Alles snapshots** (`fz_lv`): cold trees are not kept; overview refreshes once after enter.
 5. **Hub URL skips mDNS** when configured; after a one-shot discovery, `mdns_free()` tears the stack down so its RX buffers do not fight SDIO. Dial gates in `fz/net/mem_budget.h`.
-6. **Hosted SPIRAM mempool** (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`) needs `esp_hosted` ≥ 2.12.8, `esp_wifi_remote` ≥ 1.3.1, and `CONFIG_CACHE_L2_CACHE_LINE_64B` (128 B L2 + SPIRAM mempool breaks SDIO TX). The Waveshare BSP still pins older components, so that path is not enabled yet.
+6. **Hosted SPIRAM mempool** (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`) needs a hosted build that defines that Kconfig (historically ≥ 2.12.8 / wifi_remote ≥ 1.3.1) and `CONFIG_CACHE_L2_CACHE_LINE_64B` (128 B L2 + SPIRAM mempool breaks SDIO TX). We still ship Waveshare’s **1.4.*** / **1.2.5** pair with **128 B** L2 — registry tip hosted **3.0.x** is a co-processor rewrite, not an in-place bump. Details and enable recipe: `docs/esp32-memory-phase-f.md` §4.
 
 ## Measuring
 
