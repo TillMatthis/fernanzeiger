@@ -1,5 +1,7 @@
 #include "fz/controls.h"
 
+#include "fz/psram_alloc.h"
+
 #include <algorithm>
 
 namespace fz::client {
@@ -47,14 +49,14 @@ void TileBoard::apply_template(const model::FrameTemplate& tmpl) {
 
 void TileBoard::apply_snapshot(const std::vector<proto::EntityState>& entities) {
   std::map<std::string, const proto::EntityState*> by_id;
-  for (const proto::EntityState& e : entities) by_id[e.id] = &e;
+  for (const proto::EntityState& e : entities) by_id[to_std(e.id)] = &e;
   for (auto& entry : slots_) {
     Slot& slot = entry.second;
     auto found = by_id.find(entry.first);
     const proto::EntityState* entity = found == by_id.end() ? nullptr : found->second;
     slot.confirmed_on = entity != nullptr && entity->state == "on";
     slot.confirmed_brightness = entity != nullptr ? entity->brightness : std::nullopt;
-    slot.unavailable = entity != nullptr && is_unavailable(entity->state);
+    slot.unavailable = entity != nullptr && is_unavailable(to_std(entity->state));
     if (entity != nullptr && entity->brightness) slot.saw_brightness = true;
     slot.pending.reset();
     slot.drag.reset();
@@ -64,14 +66,14 @@ void TileBoard::apply_snapshot(const std::vector<proto::EntityState>& entities) 
 
 void TileBoard::apply_delta(const std::vector<proto::EntityState>& entities) {
   for (const proto::EntityState& entity : entities) {
-    auto it = slots_.find(entity.id);
+    auto it = slots_.find(to_std(entity.id));
     if (it == slots_.end()) continue;
     Slot& slot = it->second;
     slot.confirmed_on = entity.state == "on";
     slot.confirmed_brightness = entity.brightness;
-    slot.unavailable = is_unavailable(entity.state);
+    slot.unavailable = is_unavailable(to_std(entity.state));
     if (entity.brightness) slot.saw_brightness = true;
-    if (!dragging_.count(entity.id)) slot.pending.reset();
+    if (!dragging_.count(to_std(entity.id))) slot.pending.reset();
   }
 }
 

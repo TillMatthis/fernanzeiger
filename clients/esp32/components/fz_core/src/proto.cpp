@@ -145,11 +145,32 @@ class Obj {
       err_.fail(std::string(key) + " must be a non-empty string");
       return {};
     }
+    return to_std(value->as_string());
+  }
+
+  // Same as text(), kept on the protocol allocator (entity ids / names / state).
+  fz::String text_psram(std::string_view key) {
+    const json::Value* value = get(key);
+    if (value == nullptr) return {};
+    if (!value->is_string() || value->as_string().empty()) {
+      err_.fail(std::string(key) + " must be a non-empty string");
+      return {};
+    }
     return value->as_string();
   }
 
   // A string that may be empty.
   std::string any_text(std::string_view key) {
+    const json::Value* value = get(key);
+    if (value == nullptr) return {};
+    if (!value->is_string()) {
+      err_.fail(std::string(key) + " must be a string");
+      return {};
+    }
+    return to_std(value->as_string());
+  }
+
+  fz::String any_text_psram(std::string_view key) {
     const json::Value* value = get(key);
     if (value == nullptr) return {};
     if (!value->is_string()) {
@@ -302,7 +323,7 @@ Hello parse_hello(const json::Value& body, Err& err) {
         for (const std::string& seen : out.features) {
           if (seen == item.as_string()) err.fail("features lists " + seen + " twice");
         }
-        out.features.push_back(item.as_string());
+        out.features.push_back(to_std(item.as_string()));
       }
     }
   }
@@ -353,10 +374,10 @@ std::vector<EntityState> parse_entities(Obj& body, Err& err) {
       entity.deny_null(key);
     }
     EntityState state;
-    state.id = entity.text("id");
+    state.id = entity.text_psram("id");
     state.kind = kind;
-    state.name = entity.text("name");
-    state.state = entity.any_text("state");
+    state.name = entity.text_psram("name");
+    state.state = entity.any_text_psram("state");
     if (entity.has("brightness")) {
       int value = entity.small_int("brightness");
       if (!err.failed() && (value < 0 || value > 255)) err.fail("brightness is out of range");
@@ -369,9 +390,9 @@ std::vector<EntityState> parse_entities(Obj& body, Err& err) {
     }
     if (entity.has("current_temperature")) state.current_temperature = entity.deci("current_temperature");
     if (entity.has("target_temperature")) state.target_temperature = entity.deci("target_temperature");
-    if (entity.has("hvac_action")) state.hvac_action = entity.text("hvac_action");
-    if (entity.has("unit")) state.unit = entity.text("unit");
-    if (entity.has("device_class")) state.device_class = entity.text("device_class");
+    if (entity.has("hvac_action")) state.hvac_action = entity.text_psram("hvac_action");
+    if (entity.has("unit")) state.unit = entity.text_psram("unit");
+    if (entity.has("device_class")) state.device_class = entity.text_psram("device_class");
     out.push_back(std::move(state));
   }
   return out;
@@ -694,7 +715,7 @@ ParseResult parse_document(const json::Value& root, bool from_hub) {
 
 // ---- write ----
 
-json::Value text_value(const std::string& text) { return json::Value::string(text); }
+json::Value text_value(std::string_view text) { return json::Value::string(text); }
 
 // 206 -> 20.6, 140 -> 14
 json::Value deci_value(int tenths) {

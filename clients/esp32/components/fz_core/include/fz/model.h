@@ -194,6 +194,10 @@ TemplateResult parse_template(const json::Value& root);
 // The same, then validate against `profile`.
 TemplateResult parse_template(const json::Value& root, const Profile& profile);
 
+// Compact JSON for NVS / Session::export_cache. Session keeps FrameTemplate only — not a second DOM.
+json::Value template_to_json(const FrameTemplate& t);
+std::string dump_template(const FrameTemplate& t);
+
 std::string widget_key(std::string_view page_id, std::string_view widget_id);
 
 }  // namespace fz::model

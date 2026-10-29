@@ -112,7 +112,7 @@ class Session {
   // ---- UI side ----
   Link link() const { return link_; }
   int entity_count() const { return static_cast<int>(entities_.size()); }
-  const proto::EntityState* entity(const std::string& id) const;
+  const proto::EntityState* entity(std::string_view id) const;
   const std::vector<proto::EntityState>& entities() const { return entities_; }
 
   const model::FrameTemplate* frame_template() const { return template_ ? &*template_ : nullptr; }
@@ -181,7 +181,7 @@ class Session {
   proto::ReconnectBackoff backoff_;
   std::vector<proto::EntityState> entities_;
   std::optional<model::FrameTemplate> template_;
-  std::optional<json::Value> template_json_;
+  // Intentionally no retained template DOM — export_cache rebuilds JSON from FrameTemplate (Phase F item 3).
   const model::Profile* profile_;
   proto::NightMode night_mode_ = proto::NightMode::Auto;
   TileBoard tiles_;

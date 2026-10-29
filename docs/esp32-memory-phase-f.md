@@ -1,6 +1,6 @@
 # Phase F — Panel memory plan
 
-Status: **in progress** — item 1 merged (#60); item 2 merged (#61); item 3 on `cursor/psram-protocol-arena-3664`; item 4 docs/blocker track on `cursor/hosted-spiram-sdio-mempool-3664`. Extends `docs/esp32-memory-architecture.md`.
+Status: **in progress** — items 1–3 merged (#60–#62); item 4 blocked on BSP (docs on `cursor/hosted-spiram-sdio-mempool-3664`). Extends `docs/esp32-memory-architecture.md`.
 
 The panel should hold a **live set for this frame**, not a copy of Home Assistant. INTERNAL DRAM stays for SDIO/I2S DMA and stacks. Protocol data goes in PSRAM. Hub sends only what this frame needs.
 
@@ -87,6 +87,15 @@ Idle hub no longer drains INTERNAL and panics SDIO. UI still shows every tile th
 ### Done when
 
 After hub hello + one voice turn, free internal ≥24 KB and DMA largest ≥4 KB.
+
+### Implementation notes
+
+- `fz::PsramAllocator` / `fz::String` (`fz/psram_alloc.h`): on ESP, `heap_caps_*` with `MALLOC_CAP_SPIRAM`; host uses `malloc` so the same types build in `fz_tests`
+- `json::Value` stores strings / arrays / objects with that allocator — parse DOMs and `dump_psram` land in PSRAM on the panel
+- `proto::EntityState` lasting string fields (`id`, `name`, `state`, …) are `fz::String`
+- `Session` no longer keeps `template_json_`; `export_cache()` rebuilds wire via `model::dump_template(FrameTemplate)`
+- Host: `templates: dump_template round-trips without a retained DOM` + existing session cache test
+- Board proof: after Connected, `fz_mem: after-snapshot` should not show a ~100 KB INTERNAL cliff; after one voice turn free internal ≥24 KB, DMA largest ≥4 KB
 
 ---
 

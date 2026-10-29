@@ -25,9 +25,9 @@ Value Value::number(double value) {
   return out;
 }
 
-Value Value::string(std::string value) {
+Value Value::string(std::string_view value) {
   Value out;
-  out.data_ = std::move(value);
+  out.data_ = String(value.data(), value.size());
   return out;
 }
 
@@ -35,6 +35,11 @@ Value Value::array(Array items) {
   Value out;
   out.data_ = std::move(items);
   return out;
+}
+
+Value Value::array(std::initializer_list<Value> items) {
+  Array copy(items);
+  return array(std::move(copy));
 }
 
 Value Value::object(Object members) {
@@ -51,8 +56,8 @@ const Value* Value::find(std::string_view key) const {
   return nullptr;
 }
 
-Value& Value::set(std::string key, Value value) {
-  members().emplace_back(std::move(key), std::move(value));
+Value& Value::set(std::string_view key, Value value) {
+  members().emplace_back(String(key.data(), key.size()), std::move(value));
   return members().back().second;
 }
 
@@ -152,7 +157,7 @@ class Parser {
       case '[':
         return array(out, depth);
       case '"': {
-        std::string text;
+        String text;
         if (!string(text)) return false;
         out = Value::string(std::move(text));
         return true;
@@ -187,7 +192,7 @@ class Parser {
     for (;;) {
       skip_space();
       if (pos_ >= text_.size() || text_[pos_] != '"') return bad("expected a key");
-      std::string key;
+      String key;
       if (!string(key)) return false;
       for (const auto& member : members) {
         if (member.first == key) return bad("repeated key");
@@ -243,7 +248,7 @@ class Parser {
     }
   }
 
-  static void put_utf8(std::string& out, unsigned code) {
+  static void put_utf8(String& out, unsigned code) {
     if (code < 0x80) {
       out += static_cast<char>(code);
     } else if (code < 0x800) {
@@ -282,7 +287,7 @@ class Parser {
     return true;
   }
 
-  bool string(std::string& out) {
+  bool string(String& out) {
     ++pos_;  // opening quote
     for (;;) {
       if (pos_ >= text_.size()) return bad("unterminated string");
@@ -380,7 +385,7 @@ class Parser {
   std::string error_;
 };
 
-void write_string(std::string& out, const std::string& text) {
+void write_string(String& out, std::string_view text) {
   out += '"';
   for (char raw : text) {
     unsigned char c = static_cast<unsigned char>(raw);
@@ -405,7 +410,7 @@ void write_string(std::string& out, const std::string& text) {
   out += '"';
 }
 
-void write_double(std::string& out, double value) {
+void write_double(String& out, double value) {
   // 17 significant digits always read back equal; try shorter first.
   char buf[40];
   for (int digits = 1; digits <= 17; ++digits) {
@@ -415,7 +420,7 @@ void write_double(std::string& out, double value) {
   out += buf;
 }
 
-void write(std::string& out, const Value& value) {
+void write(String& out, const Value& value) {
   switch (value.type()) {
     case Value::Type::Null:
       out += "null";
@@ -463,10 +468,12 @@ void write(std::string& out, const Value& value) {
 
 ParseResult parse(std::string_view text) { return Parser(text).run(); }
 
-std::string dump(const Value& value) {
-  std::string out;
+fz::String dump_psram(const Value& value) {
+  String out;
   write(out, value);
   return out;
 }
+
+std::string dump(const Value& value) { return to_std(dump_psram(value)); }
 
 }  // namespace fz::json

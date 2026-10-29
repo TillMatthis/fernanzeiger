@@ -33,7 +33,7 @@ std::vector<CoverOp> cover_buttons(const model::WidgetSpec& widget) {
   if (buttons != nullptr && buttons->is_array()) {
     for (const json::Value& node : buttons->items()) {
       if (!node.is_string()) continue;
-      auto op = cover_op_from_name(node.as_string());
+      auto op = cover_op_from_name(fz::to_std(node.as_string()));
       if (op && std::find(named.begin(), named.end(), *op) == named.end()) named.push_back(*op);
     }
   }

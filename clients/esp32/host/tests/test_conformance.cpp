@@ -31,7 +31,7 @@ double num(const Value& object, const char* key) { return need(object, key).as_d
 std::int64_t integer(const Value& object, const char* key) {
   return static_cast<std::int64_t>(need(object, key).as_double());
 }
-const std::string& str(const Value& object, const char* key) { return need(object, key).as_string(); }
+std::string str(const Value& object, const char* key) { return fz::to_std(need(object, key).as_string()); }
 
 void near(const std::string& label, double expected, double actual, double tol) {
   const bool close = std::fabs(expected - actual) <= tol;

@@ -2,31 +2,39 @@
 // on the host and in ESP-IDF alike. The v1 protocol rejects unknown fields and bans `null` for
 // optional fields, so the parser keeps what the protocol layer needs to check that: integers are
 // kept apart from fractions, and an object keeps its keys in order and refuses a repeated key.
+//
+// Heap for strings / arrays / objects uses fz::PsramAllocator so ESP32 protocol DOMs land in PSRAM
+// (docs/esp32-memory-phase-f.md item 3), not INTERNAL DMA headroom.
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "fz/psram_alloc.h"
+
 namespace fz::json {
 
 class Value {
  public:
   enum class Type { Null, Bool, Int, Double, String, Array, Object };
-  using Array = std::vector<Value>;
-  using Member = std::pair<std::string, Value>;
-  using Object = std::vector<Member>;
+  using String = fz::String;
+  using Array = std::vector<Value, PsramAllocator<Value>>;
+  using Member = std::pair<String, Value>;
+  using Object = std::vector<Member, PsramAllocator<Member>>;
 
   Value() = default;
   static Value null() { return Value(); }
   static Value boolean(bool value);
   static Value integer(std::int64_t value);
   static Value number(double value);
-  static Value string(std::string value);
+  static Value string(std::string_view value);
   static Value array(Array items = {});
+  static Value array(std::initializer_list<Value> items);
   static Value object(Object members = {});
 
   Type type() const { return static_cast<Type>(data_.index()); }
@@ -44,7 +52,7 @@ class Value {
   std::int64_t as_int() const { return std::get<std::int64_t>(data_); }
   // Any number as a double.
   double as_double() const { return is_int() ? static_cast<double>(as_int()) : std::get<double>(data_); }
-  const std::string& as_string() const { return std::get<std::string>(data_); }
+  const String& as_string() const { return std::get<String>(data_); }
   const Array& items() const { return std::get<Array>(data_); }
   Array& items() { return std::get<Array>(data_); }
   const Object& members() const { return std::get<Object>(data_); }
@@ -55,7 +63,7 @@ class Value {
   bool has(std::string_view key) const { return find(key) != nullptr; }
 
   // Append a member (object) or an item (array). No duplicate check; the parser does that.
-  Value& set(std::string key, Value value);
+  Value& set(std::string_view key, Value value);
   Value& push(Value value);
 
   // Structural equality. An Int equals a Double with the same value.
@@ -64,7 +72,7 @@ class Value {
 
  private:
   // The variant index is the Type, in this order.
-  std::variant<std::monostate, bool, std::int64_t, double, std::string, Array, Object> data_;
+  std::variant<std::monostate, bool, std::int64_t, double, String, Array, Object> data_;
 };
 
 struct ParseResult {
@@ -78,6 +86,9 @@ struct ParseResult {
 ParseResult parse(std::string_view text);
 
 // Compact output. Doubles print with the shortest text that reads back equal.
+// Builds in PSRAM on ESP, then copies to std::string for the existing call sites.
 std::string dump(const Value& value);
+// Same bytes, kept in the protocol allocator (prefer for large / retained wire).
+fz::String dump_psram(const Value& value);
 
 }  // namespace fz::json

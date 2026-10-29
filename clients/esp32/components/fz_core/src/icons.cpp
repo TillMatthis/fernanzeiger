@@ -344,7 +344,7 @@ std::optional<IconSet> IconSet::parse(const json::Value& doc, std::string* error
     for (const json::Value& part : parts.items()) {
       std::string why;
       if (part.is_string()) {
-        if (!parse_path(part.as_string(), icon, &why)) return fail(name + ": " + why);
+        if (!parse_path(fz::to_std(part.as_string()), icon, &why)) return fail(name + ": " + why);
         continue;
       }
       const json::Value* rect = part.is_object() ? part.find("rect") : nullptr;
@@ -367,12 +367,12 @@ std::optional<IconSet> IconSet::parse(const json::Value& doc, std::string* error
       }
       icon.insert(icon.end(), piece.begin(), piece.end());
     }
-    set.icons_[name] = std::move(icon);
+    set.icons_[fz::to_std(name)] = std::move(icon);
   }
   if (const json::Value* defaults = doc.find("kind_default"); defaults != nullptr && defaults->is_object()) {
     for (const auto& [kind, name] : defaults->members()) {
-      if (!name.is_string() || set.get(name.as_string()) == nullptr) return fail(kind + ": unknown default icon");
-      set.kind_default_[kind] = name.as_string();
+      if (!name.is_string() || set.get(fz::to_std(name.as_string())) == nullptr) return fail(kind + ": unknown default icon");
+      set.kind_default_[fz::to_std(kind)] = fz::to_std(name.as_string());
     }
   }
   return set;

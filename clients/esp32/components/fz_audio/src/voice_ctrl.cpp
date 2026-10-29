@@ -54,11 +54,11 @@ bool parse_ctrl(std::string_view json, CtrlMessage* out) {
   if (!parsed.ok || !parsed.value.is_object()) return false;
   const fz::json::Value* t = parsed.value.find("t");
   if (t == nullptr || !t->is_string()) return false;
-  const std::string& name = t->as_string();
+  const std::string name = fz::to_std(t->as_string());
   if (name == "start") {
     out->kind = CtrlKind::Start;
     if (const fz::json::Value* c = parsed.value.find("cause"); c && c->is_string()) {
-      out->cause = c->as_string();
+      out->cause = fz::to_std(c->as_string());
     }
   } else if (name == "end_of_speech") {
     out->kind = CtrlKind::EndOfSpeech;
@@ -68,22 +68,22 @@ bool parse_ctrl(std::string_view json, CtrlMessage* out) {
       out->rate = static_cast<std::uint32_t>(r->as_double());
     }
     if (const fz::json::Value* text = parsed.value.find("text"); text && text->is_string()) {
-      out->text = text->as_string();
+      out->text = fz::to_std(text->as_string());
     }
     if (const fz::json::Value* tr = parsed.value.find("transcript"); tr && tr->is_string()) {
-      out->transcript = tr->as_string();
+      out->transcript = fz::to_std(tr->as_string());
     }
   } else if (name == "playback_done") {
     out->kind = CtrlKind::PlaybackDone;
   } else if (name == "mode") {
     out->kind = CtrlKind::Mode;
     if (const fz::json::Value* m = parsed.value.find("mode"); m && m->is_string()) {
-      out->mode = m->as_string();
+      out->mode = fz::to_std(m->as_string());
     }
   } else if (name == "error") {
     out->kind = CtrlKind::Error;
     if (const fz::json::Value* text = parsed.value.find("text"); text && text->is_string()) {
-      out->text = text->as_string();
+      out->text = fz::to_std(text->as_string());
     }
   } else {
     out->kind = CtrlKind::Unknown;

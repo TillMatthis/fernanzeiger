@@ -188,6 +188,20 @@ TEST_CASE("templates: every file in protocol/templates is valid for the profile 
   CHECK(seen >= 3);
 }
 
+TEST_CASE("templates: dump_template round-trips without a retained DOM") {
+  // Phase F item 3: Session keeps FrameTemplate only; cache rebuilds JSON from it.
+  json::Value root = parse_json(support::read(support::repo("protocol/templates/wand-7zoll.json")));
+  TemplateResult parsed = parse_template(root, wall_1024());
+  REQUIRE_MESSAGE(parsed.value.has_value(), parsed.error);
+  std::string wire = dump_template(*parsed.value);
+  TemplateResult again = parse_template(parse_json(wire), wall_1024());
+  REQUIRE_MESSAGE(again.value.has_value(), again.error);
+  CHECK(again.value->frame_id == parsed.value->frame_id);
+  CHECK(again.value->pages.size() == parsed.value->pages.size());
+  CHECK(again.value->rail.size() == parsed.value->rail.size());
+  CHECK(again.value->idle.home_page == parsed.value->idle.home_page);
+}
+
 TEST_CASE("templates: the 7 inch wall template") {
   json::Value root = parse_json(support::read(support::repo("protocol/templates/wand-7zoll.json")));
   TemplateResult parsed = parse_template(root, wall_1024());

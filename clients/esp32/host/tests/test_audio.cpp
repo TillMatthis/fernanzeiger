@@ -22,7 +22,7 @@ TEST_CASE("audio catalog matches design/sounds/sounds.json") {
   CHECK(parsed.value.find("sample_rate")->as_double() == kSampleRate);
 
   for (const fz::json::Value& entry : sounds->items()) {
-    const std::string id = entry.find("id")->as_string();
+    const std::string id = fz::to_std(entry.find("id")->as_string());
     SoundId sid = parse_sound_name(id.c_str());
     REQUIRE_MESSAGE(sid != SoundId::None, id);
     const Sample* sample = builtin_sample(sid);
@@ -32,7 +32,7 @@ TEST_CASE("audio catalog matches design/sounds/sounds.json") {
     CHECK(sample->priority == static_cast<int>(entry.find("priority")->as_double()));
     CHECK(sample->pcm != nullptr);
     // Embedded bytes match the file on disk.
-    const std::string path = support::repo("design/sounds/" + entry.find("file")->as_string());
+    const std::string path = support::repo("design/sounds/" + fz::to_std(entry.find("file")->as_string()));
     const std::string raw = support::read(path);
     REQUIRE(raw.size() == sample->frames * 2);
     CHECK(std::memcmp(raw.data(), sample->pcm, raw.size()) == 0);
