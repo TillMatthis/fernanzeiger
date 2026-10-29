@@ -2,6 +2,8 @@
 
 Status: decided, being built. How the ESP32 panel draws the screen: what the first firmware measured on the board, what follows from it, and the budgets every renderer change is measured against. The client design is `docs/esp32-client.md`, the plan `docs/esp32-plan.md`, the board `docs/esp32-board-7b.md`.
 
+**Memory / Wi‑Fi capacity (next):** see `docs/esp32-memory-architecture.md` — bake bitmap fonts on ESP, LVGL heap in PSRAM, one hot page + static Alles; ends the DRAM freelist / font-eviction fix loop.
+
 ## What is shared and what is not
 
 Every client draws the same thing and may draw it its own way.

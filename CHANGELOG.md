@@ -6,6 +6,10 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ## [Unreleased]
 
+### Changed
+
+- ESP32 panel memory model (decision): bake bitmap fonts on-device, put the LVGL heap in PSRAM, keep one hot page and a static Alles snapshot — see `docs/esp32-memory-architecture.md`. Supersedes the DRAM freelist / font-eviction fix loop.
+
 ### Fixed
 
 - The ESP32 panel asserted in FreeRTOS `xQueueTakeMutexRecursive` while measuring calendar text (for example `Friseur Till`) after a hub snapshot: LVGL's custom malloc preferred PSRAM for every size, so tiny_ttf / cache lock mutexes landed in PSRAM. Small LVGL allocations (≤1 KB) now stay in internal RAM; larger ones still prefer PSRAM (`main/lv_mem_psram.cpp`). Hub WebSocket text frames assemble in PSRAM (`fz_net` `PsramAssemble`) so snapshot JSON does not spike internal DRAM.
