@@ -136,7 +136,7 @@ STT+HA (to switch)              863.2 ms OK
 STT alone is ~120 ms over the 500 ms budget; **STT+HA to switch (863 ms) is under the 1.3 s budget**, so V0 is accepted. xAI STT not measured yet (V3). Pronunciation-guess warnings for English / junk Assist names are expected until Assist exposure is cleaned further.
 
 | V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. Hub side done (mock Wyoming tests). Left: `fz_sim` mic client against a live Zotac + HA. | A command spoken into the laptop switches a light and the answer plays. |
-| V2 | Panel: codec in and out, ESP-SR front end, tap to talk, playback, the three presets, the microphone mark. | The same on the board. |
+| V2 | Panel: codec in/out (BSP ES8311/ES7210), tap to talk → `/audio`, playback. Fixed listen window (no ESP-SR VAD yet). Set `FZ_AUDIO_TOKEN` to match the hub. | Tap the assistant on the board; a spoken house command switches a light and the answer plays. |
 | V3 | Grok mode: entry phrase and tile, xAI STT and chat, the follow-up window, the external mark. | A short conversation with Grok from the panel. |
 | S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |
 | V4 | `speak` and the announcement sounds. | An agent makes the panel speak. |

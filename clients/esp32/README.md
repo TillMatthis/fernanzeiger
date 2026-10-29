@@ -34,7 +34,7 @@ idf.py set-target esp32p4                  # once
 idf.py menuconfig                          # Fernanzeiger > Network: SSID, password, optional hub URL
 # If you already had an sdkconfig from before Wi-Fi, force the DMA reserve (defaults do not override):
 sed -i '' 's/^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=.*/CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072/' sdkconfig
-sed -i '' 's/^CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=.*/CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024/' sdkconfig
+sed -i '' 's/^CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=.*/CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256/' sdkconfig
 grep -q '^CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' sdkconfig || echo 'CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' >> sdkconfig
 idf.py -p /dev/cu.usbmodemXXXX build flash monitor
 ```
@@ -52,8 +52,8 @@ Boot must log `Reserving pool of 128K of internal memory` (not 32K). **Set a man
 
 Monitor lines to expect:
 
-- `Wi-Fi before display (C6 SDIO needs internal DMA); free internal …` then `fz_wifi: got ip …` **before** the panel UI comes up (SSID set). Bringing the C6 up after the MIPI display starves DMA RAM and reboots in a loop.
-- `panel up: wand-7zoll-hochkant on wall-600x1024, … net starting` (or `demo-only` if no SSID).
+- `fz_mem: pre-wifi` / `post-wifi`, then (if audio token set) `fz_codec: codec ready` **before** the panel UI. Bringing C6 or I2S up after MIPI/hub starves DMA and reboots (`sdio_rx_get_buffer` / `i2s_alloc_dma_desc`). See `docs/esp32-memory-architecture.md` Phase E.
+- `panel up: wand-7zoll-hochkant on wall-600x1024, …` then `fz_mem: net-start` (or `demo-only` if no SSID).
 - Then either `fz_mdns: found hub at ws://…` or `using configured hub …`.
 - `fz_ws: connected to …` and `hub: session hello`.
 - Every second: `NN.N fps, …`. Leave the monitor with `Ctrl+T`, `Ctrl+X`.

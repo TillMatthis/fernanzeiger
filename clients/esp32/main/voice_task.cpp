@@ -1,0 +1,247 @@
+#include "voice_task.h"
+
+#include <algorithm>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "board_audio.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "fz/audio/voice_ctrl.h"
+#include "fz/net/audio_link.h"
+#include "fz/net/mem_budget.h"
+#include "fz/net/net.h"
+
+namespace fz::voice {
+namespace {
+
+const char* const TAG = "fz_voice";
+
+enum class Cmd : std::uint8_t { Listen };
+
+Config g_cfg{};
+QueueHandle_t g_cmd = nullptr;
+bool g_started = false;
+
+constexpr int kStereoBytesPerMs = 16000 * 2 * 2 / 1000;  // 16 kHz, 2 ch, s16
+constexpr int kChunkMs = 100;
+constexpr int kChunkStereoBytes = kStereoBytesPerMs * kChunkMs;
+
+template <typename T>
+T* psram_alloc(std::size_t count) {
+  return static_cast<T*>(heap_caps_malloc(count * sizeof(T), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+}
+
+bool wait_open(fz::net::AudioLink& link, int timeout_ms) {
+  const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+  while (xTaskGetTickCount() < deadline) {
+    for (fz::net::AudioLink::Heard& h : link.take()) {
+      if (h.kind == fz::net::AudioLink::Heard::Kind::Opened) return true;
+      if (h.kind == fz::net::AudioLink::Heard::Kind::Closed) return false;
+    }
+    if (link.connected()) return true;
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  return link.connected();
+}
+
+std::optional<std::string> wait_hub_url(int timeout_ms) {
+  const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(timeout_ms);
+  for (;;) {
+    auto url = fz::net::hub_url();
+    if (url) return url;
+    if (xTaskGetTickCount() >= deadline) return std::nullopt;
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+// Play hub mono PCM at `src_rate`, resampled to the codec capture rate (no I2S reopen).
+void write_mono_pcm(const std::uint8_t* bytes, std::size_t len, std::uint32_t src_rate) {
+  if (bytes == nullptr || len < 2) return;
+  const int dst_rate = fz::board::audio_capture_rate();
+  if (src_rate == 0) src_rate = static_cast<std::uint32_t>(dst_rate);
+
+  const std::size_t src_samples = len / 2;
+  const auto* src = reinterpret_cast<const std::int16_t*>(bytes);
+
+  if (static_cast<int>(src_rate) == dst_rate) {
+    auto* stereo = psram_alloc<std::int16_t>(src_samples * 2);
+    if (stereo == nullptr) return;
+    fz::audio::mono_to_stereo(src, src_samples, stereo);
+    (void)fz::board::audio_write(stereo, src_samples * 2 * sizeof(std::int16_t));
+    heap_caps_free(stereo);
+    return;
+  }
+
+  const std::size_t dst_samples =
+      static_cast<std::size_t>((static_cast<std::uint64_t>(src_samples) * static_cast<std::uint32_t>(dst_rate)) /
+                               src_rate);
+  if (dst_samples == 0) return;
+  auto* mono = psram_alloc<std::int16_t>(dst_samples);
+  auto* stereo = psram_alloc<std::int16_t>(dst_samples * 2);
+  if (mono == nullptr || stereo == nullptr) {
+    heap_caps_free(mono);
+    heap_caps_free(stereo);
+    return;
+  }
+  for (std::size_t i = 0; i < dst_samples; ++i) {
+    const std::size_t j = static_cast<std::size_t>((static_cast<std::uint64_t>(i) * src_rate) /
+                                                   static_cast<std::uint32_t>(dst_rate));
+    mono[i] = src[std::min(j, src_samples - 1)];
+  }
+  fz::audio::mono_to_stereo(mono, dst_samples, stereo);
+  (void)fz::board::audio_write(stereo, dst_samples * 2 * sizeof(std::int16_t));
+  heap_caps_free(mono);
+  heap_caps_free(stereo);
+}
+
+void play_reply(fz::net::AudioLink& link) {
+  std::uint32_t rate = static_cast<std::uint32_t>(fz::board::audio_capture_rate());
+  bool started = false;
+  const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(20000);
+  while (xTaskGetTickCount() < deadline) {
+    bool saw = false;
+    for (fz::net::AudioLink::Heard& h : link.take()) {
+      saw = true;
+      if (h.kind == fz::net::AudioLink::Heard::Kind::Text) {
+        fz::audio::CtrlMessage ctrl;
+        if (!fz::audio::parse_ctrl(h.text, &ctrl)) continue;
+        if (ctrl.kind == fz::audio::CtrlKind::PlaybackStart) {
+          started = true;
+          if (ctrl.rate > 0) rate = ctrl.rate;
+          ESP_LOGI(TAG, "playback_start rate=%u text=%s", static_cast<unsigned>(rate),
+                   ctrl.text.c_str());
+          (void)fz::board::audio_set_playback_rate(static_cast<int>(rate));
+        } else if (ctrl.kind == fz::audio::CtrlKind::PlaybackDone) {
+          link.send_text(fz::audio::make_playback_done());
+          return;
+        } else if (ctrl.kind == fz::audio::CtrlKind::Error) {
+          ESP_LOGW(TAG, "hub audio error: %s", ctrl.text.c_str());
+          return;
+        }
+      } else if (h.kind == fz::net::AudioLink::Heard::Kind::Binary) {
+        if (!started) started = true;
+        write_mono_pcm(h.bytes.data(), h.bytes.size(), rate);
+      } else if (h.kind == fz::net::AudioLink::Heard::Kind::Closed) {
+        ESP_LOGW(TAG, "audio socket closed during playback");
+        return;
+      }
+    }
+    if (!saw) vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  ESP_LOGW(TAG, "playback timed out");
+}
+
+void run_listen_turn() {
+  // Codec is DMA owner B — claimed at boot. Never call audio_init here.
+  if (!fz::board::audio_ready()) {
+    ESP_LOGE(TAG, "codec not ready (boot claim missing)");
+    return;
+  }
+
+  auto frame_url = wait_hub_url(8000);
+  if (!frame_url) {
+    ESP_LOGW(TAG, "no hub url yet");
+    return;
+  }
+  auto audio_url = fz::audio::audio_websocket_url(*frame_url, g_cfg.audio_token, g_cfg.frame_id);
+  if (!audio_url) {
+    ESP_LOGW(TAG, "cannot build /audio url");
+    return;
+  }
+  if (!fz::net::mem_allows_audio_dial()) {
+    fz::net::mem_log("listen-refuse");
+    ESP_LOGW(TAG, "skip listen: DRAM/DMA below Phase E floor");
+    return;
+  }
+
+  fz::net::AudioLink link;
+  if (link.dial(*audio_url) != ESP_OK || !wait_open(link, 5000)) {
+    ESP_LOGE(TAG, "dial /audio failed");
+    return;
+  }
+
+  link.send_text(fz::audio::make_start("tap"));
+  ESP_LOGI(TAG, "listening %d ms", g_cfg.listen_ms);
+
+  auto* stereo = psram_alloc<std::uint8_t>(static_cast<std::size_t>(kChunkStereoBytes));
+  auto* mono = psram_alloc<std::int16_t>(static_cast<std::size_t>(kChunkStereoBytes / 4));
+  if (stereo == nullptr || mono == nullptr) {
+    ESP_LOGE(TAG, "PSRAM capture buffers failed");
+    heap_caps_free(stereo);
+    heap_caps_free(mono);
+    link.hang_up();
+    return;
+  }
+
+  const int chunks = std::max(1, g_cfg.listen_ms / kChunkMs);
+  for (int i = 0; i < chunks; ++i) {
+    int n = fz::board::audio_read(stereo, static_cast<std::size_t>(kChunkStereoBytes));
+    if (n <= 0) {
+      ESP_LOGW(TAG, "mic read failed at chunk %d", i);
+      break;
+    }
+    const std::size_t stereo_samples = static_cast<std::size_t>(n) / sizeof(std::int16_t);
+    fz::audio::stereo_to_mono(reinterpret_cast<const std::int16_t*>(stereo), stereo_samples, mono);
+    const std::size_t mono_bytes = (stereo_samples / 2) * sizeof(std::int16_t);
+    link.send_binary(mono, mono_bytes);
+  }
+  heap_caps_free(stereo);
+  heap_caps_free(mono);
+
+  link.send_text(fz::audio::make_end_of_speech());
+  ESP_LOGI(TAG, "end_of_speech sent; waiting for reply");
+  play_reply(link);
+  link.hang_up();
+}
+
+void voice_task(void*) {
+  ESP_LOGI(TAG, "voice task up (listen_ms=%d)", g_cfg.listen_ms);
+  for (;;) {
+    Cmd cmd = Cmd::Listen;
+    if (xQueueReceive(g_cmd, &cmd, portMAX_DELAY) != pdTRUE) continue;
+    if (cmd == Cmd::Listen) run_listen_turn();
+  }
+}
+
+}  // namespace
+
+void start(const Config& config) {
+  if (config.audio_token.empty()) {
+    ESP_LOGI(TAG, "audio token empty; voice off");
+    return;
+  }
+  if (g_started) return;
+  g_cfg = config;
+  if (g_cfg.listen_ms < 500) g_cfg.listen_ms = 500;
+  if (g_cfg.listen_ms > 15000) g_cfg.listen_ms = 15000;
+  g_cmd = xQueueCreate(4, sizeof(Cmd));
+  if (g_cmd == nullptr) {
+    ESP_LOGE(TAG, "cmd queue failed");
+    return;
+  }
+  BaseType_t ok = xTaskCreatePinnedToCore(voice_task, "fz_voice", 8192, nullptr, 5, nullptr, 0);
+  if (ok != pdPASS) {
+    ESP_LOGE(TAG, "voice task create failed");
+    return;
+  }
+  g_started = true;
+  ESP_LOGI(TAG, "voice enabled for frame %s", g_cfg.frame_id.c_str());
+}
+
+void request_listen() {
+  if (!g_started || g_cmd == nullptr) return;
+  Cmd cmd = Cmd::Listen;
+  if (xQueueSend(g_cmd, &cmd, 0) != pdTRUE) {
+    ESP_LOGW(TAG, "listen already queued");
+  }
+}
+
+bool enabled() { return g_started; }
+
+}  // namespace fz::voice

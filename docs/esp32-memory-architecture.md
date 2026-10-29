@@ -1,24 +1,27 @@
 # ESP32 memory & rendering architecture
 
-Status: **implemented** (Phases A–D on `cursor/esp32-memory-architecture-0e78`; board flash verification still required). Replaces the DRAM freelist / font-eviction fix loop on `cursor/esp32-dram-pool-harden-0b05` with a principled model.
+Status: **Phases A–D implemented** (`cursor/esp32-memory-architecture-0e78`). **Phase E** shipped on the voice path (boot DMA ownership) but **does not** stop post-hub INTERNAL collapse — see board logs Oct 2026. **Phase F** is the live-set contract: sequenced plan in `docs/esp32-memory-phase-f.md`.
 
-Related: `docs/esp32-rendering.md` (budgets, native renderer), `docs/esp32-board-7b.md` (hardware), `docs/esp32-bringup.md` (Wi‑Fi before display).
+Related: `docs/esp32-memory-phase-f.md` (F0–F3 plan), `docs/esp32-rendering.md`, `docs/esp32-board-7b.md`, `docs/esp32-bringup.md`, `docs/voice-panel-test.md`.
 
 ## Problem (one sentence)
 
-After C6 SDIO Wi‑Fi, internal DRAM is reserved for DMA; runtime TrueType + a full retained LVGL tree do not fit in the leftover DRAM, and pool-eviction patches cannot create capacity.
+After C6 SDIO Wi‑Fi, internal DRAM is reserved for DMA; runtime TrueType + a full retained LVGL tree do not fit in the leftover DRAM, and pool-eviction patches cannot create capacity. Voice (I2S) is a second DMA owner and must claim at boot — hub traffic must not spend the freelist that SDIO and I2S need.
 
 ## Non-goals
 
 - Dropping rooms, widget kinds, or design-token look from a metre away.
 - Growing the LVGL DRAM freelist (128 KB already starved SDIO on-device).
 - Another soft-fail / drip / evict-fonts treadmill.
+- Tap-time “skip codec if thin” or bumping `RESERVE_INTERNAL` as the product fix.
+- Lazy I2S init on first listen / reopening I2S for Piper sample rates.
 
 ## Goals
 
 | Goal | Measure |
 | --- | --- |
 | Wi‑Fi + UI coexist | DMA largest ≥ 4 KB steady; no `sdio_rx_get_buffer` |
+| Wi‑Fi + UI + hub + voice | Free internal ≥ 24 KB, DMA largest ≥ 4 KB after hub Connected; tap-to-talk works |
 | Page switch feels instant | ≤ 60 ms to first useful paint (existing budget) |
 | Complete current page | No blank labels / missing cards after switch settles |
 | Dimmer / heat sheets open | Real sheet, not toggle-only fallback |
@@ -33,13 +36,16 @@ After C6 SDIO Wi‑Fi, internal DRAM is reserved for DMA; runtime TrueType + a f
 │  • LVGL heap (objects, styles, strings)                     │
 │  • Framebuffers (BSP / adapter — already here)              │
 │  • Overview / Alles snapshots                               │
-│  • Icon rasters, hub JSON                                   │
+│  • Icon rasters, hub JSON assemble, PCM scratch             │
+│  • Protocol / entity strings above ALWAYSINTERNAL           │
 └─────────────────────────────────────────────────────────────┘
 ┌─────────────────────────────────────────────────────────────┐
 │ Internal DRAM (scarce)                                      │
-│  • C6 SDIO DMA (+ SPIRAM malloc reserve)                    │
+│  • C6 SDIO DMA (owner A, claimed at Wi‑Fi bring-up)         │
+│  • I2S TX+RX DMA (owner B, claimed after Wi‑Fi, before UI)  │
 │  • FreeRTOS / stacks that must stay internal                │
-│  • No runtime TTF lock tables                               │
+│  • Tiny driver crumbs (ALWAYSINTERNAL)                      │
+│  • Headroom: ≥24 KB free, DMA largest ≥4 KB steady          │
 └─────────────────────────────────────────────────────────────┘
 ┌─────────────────────────────────────────────────────────────┐
 │ Flash                                                       │
@@ -126,6 +132,46 @@ Do in order; each phase must be flash-verified on the 7B board before the next.
 2. Close or supersede DRAM-harden PR tips that only move freelist headroom.
 3. Changelog: architecture change, not another “freeze drip at N KB”.
 
+### Phase E — DMA ownership & hub DRAM diet
+
+A–D fixed LVGL vs SDIO. Hub WebSocket + session strings + lazy I2S broke the same budgets again (Oct 2026: free internal ~117 KB at panel-up → ~0–5 KB after hub hello; `sdio_rx_get_buffer` assert; tap → `i2s_alloc_dma_desc` / BSP abort).
+
+#### DMA owners
+
+| Owner | Claim stage | Hold | Symbols |
+| --- | --- | --- | --- |
+| A — C6 SDIO | Early Wi‑Fi, before display | Forever while linked | `fz::net::wifi_start_sta` |
+| B — I2S codec | After Wi‑Fi, before display (if `FZ_AUDIO_TOKEN` set) | Panel lifetime | `fz::board::audio_init` |
+| (temporary) mDNS | Only if floors allow; always `mdns_free()` | One-shot | `discover_hub` |
+
+Hub `/frame` and `/audio` WebSockets are **not** DMA owners. They dial only when floors allow (`fz::net::mem_budget`).
+
+#### Boot order
+
+`NVS` → Wi‑Fi (A) → codec (B) → display/LVGL → UI/voice task → settle → `fz::net::start` (mDNS optional, hub dial).
+
+#### Floors (`fz/net/mem_budget.h`)
+
+| Gate | Free internal | DMA largest |
+| --- | --- | --- |
+| Before `audio_init` | — | ≥ 16 KB |
+| Hub /audio dial, steady fps | ≥ 24 KB | ≥ 4 KB |
+| mDNS | ≥ 64 KB | ≥ 8 KB |
+
+#### Hub DRAM diet
+
+- `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256` (was 1024) so medium protocol strings prefer PSRAM.
+- WebSocket `buffer_size` 4 KB (assemble stays in `PsramAssemble`).
+- Audio binary path: `take_bytes()` — no `std::string` bounce.
+- PCM capture/resample buffers: `MALLOC_CAP_SPIRAM`.
+- Piper rate changes: software resample; never reopen I2S after boot.
+
+#### Acceptance (board)
+
+- Boot log: `fz_mem: post-wifi`, `fz_codec: codec ready`, `fz_mem: panel-up` **before** hub hello.
+- After hub Connected + one voice turn: free internal ≥ 24 KB, DMA largest ≥ 4 KB; no SDIO assert; no I2S `NO_MEM`.
+- Prefer configured Hub URL; mDNS one-shot only when floors allow.
+
 ## Success criteria (board)
 
 Flash tip after Phase B at minimum:
@@ -137,6 +183,12 @@ Flash tip after Phase B at minimum:
 - Alles: cards visible; pool/DMA stats stable over minutes.
 - Log: no tiny_ttf; no freelist “exhausted”; DMA largest stays kilobytes-scale.
 
+After Phase E: Wi‑Fi → codec → panel before hub (DMA owners OK). **Idle/hub DRAM survival and safe voice need Phase F** (`docs/esp32-memory-phase-f.md`).
+
+### Phase F — Live-set contract (planned)
+
+Four items, in order: (1) temporal isolation, (2) frame-scoped snapshot, (3) PSRAM protocol arena, (4) hosted SPIRAM SDIO mempool. Details: `docs/esp32-memory-phase-f.md`.
+
 ## Why this ends the loop
 
-The previous loop optimized **which** 64 KB crumbs to free. This plan removes the two loads that made 64 KB necessary as a cage: **runtime TTF locks** and **fighting Wi‑Fi for DRAM for the LVGL heap**. Responsiveness stays on the existing ≤ 60 ms page-switch budget; capacity comes from PSRAM and flash, which is how this class of P4 panel apps is meant to run.
+The previous loop optimized **which** 64 KB crumbs to free. A–E remove TTF locks, put LVGL in PSRAM, and claim DMA at boot. Phase F removes the remaining cage: **full HA catalogs and INTERNAL protocol crumbs after hub hello**. Responsiveness stays on the ≤ 60 ms page-switch budget; the panel holds a frame live set in PSRAM; DMA owners stay claimed once at boot.

@@ -94,13 +94,14 @@ Every change to the renderer is measured on the board against these.
 
 ## RAM and PSRAM (Wi-Fi on the C6)
 
-Internal DRAM is scarce once esp-hosted SDIO is up. The rules the firmware follows:
+Internal DRAM is scarce once esp-hosted SDIO is up. The rules the firmware follows (see `docs/esp32-memory-architecture.md` Phase E):
 
-1. **Wi-Fi before the display** (`main/main.cpp`), with `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072` so SDIO RX keeps a DMA pool.
-2. **LVGL heap in PSRAM** (`main/lv_mem_psram.cpp`); bitmap fonts in flash — no tiny_ttf DRAM freelist. Optional `-DFZ_LV_DRAM_POOL=1` only for A/B if an OSAL lock still needs DRAM.
-3. **One hot page** and **static Alles snapshots** (`fz_lv`): cold trees are not kept; overview refreshes once after enter.
-4. **Hub URL skips mDNS** when configured; after a one-shot discovery, `mdns_free()` tears the stack down so its RX buffers do not fight SDIO.
-5. **Hosted SPIRAM mempool** (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`) needs `esp_hosted` ≥ 2.12.8, `esp_wifi_remote` ≥ 1.3.1, and `CONFIG_CACHE_L2_CACHE_LINE_64B` (128 B L2 + SPIRAM mempool breaks SDIO TX). The Waveshare BSP still pins older components, so that path is not enabled yet.
+1. **DMA owners at boot** (`main/main.cpp`): Wi‑Fi/C6 SDIO first, then I2S codec (if voice token set), then display. Never claim I2S on tap.
+2. **`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072`** and **`ALWAYSINTERNAL=256`** so SDIO keeps a DMA pool and medium hub/session strings prefer PSRAM.
+3. **LVGL heap in PSRAM** (`main/lv_mem_psram.cpp`); bitmap fonts in flash — no tiny_ttf DRAM freelist. Optional `-DFZ_LV_DRAM_POOL=1` only for A/B if an OSAL lock still needs DRAM.
+4. **One hot page** and **static Alles snapshots** (`fz_lv`): cold trees are not kept; overview refreshes once after enter.
+5. **Hub URL skips mDNS** when configured; after a one-shot discovery, `mdns_free()` tears the stack down so its RX buffers do not fight SDIO. Dial gates in `fz/net/mem_budget.h`.
+6. **Hosted SPIRAM mempool** (`CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM`) needs `esp_hosted` ≥ 2.12.8, `esp_wifi_remote` ≥ 1.3.1, and `CONFIG_CACHE_L2_CACHE_LINE_64B` (128 B L2 + SPIRAM mempool breaks SDIO TX). The Waveshare BSP still pins older components, so that path is not enabled yet.
 
 ## Measuring
 

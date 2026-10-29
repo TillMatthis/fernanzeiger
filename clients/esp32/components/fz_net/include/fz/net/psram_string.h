@@ -8,6 +8,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "esp_heap_caps.h"
 
@@ -63,6 +64,19 @@ class PsramAssemble {
     }
     out.reserve(size_);
     out.assign(data_, size_);
+    clear();
+    return out;
+  }
+
+  // Binary take without a std::string bounce (audio PCM).
+  std::vector<std::uint8_t> take_bytes() {
+    std::vector<std::uint8_t> out;
+    if (size_ == 0) {
+      clear();
+      return out;
+    }
+    out.resize(size_);
+    std::memcpy(out.data(), data_, size_);
     clear();
     return out;
   }

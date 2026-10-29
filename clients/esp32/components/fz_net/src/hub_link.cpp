@@ -6,12 +6,16 @@
 #include "esp_websocket_client.h"
 #include "freertos/FreeRTOS.h"
 #include "fz/hub_address.h"
+#include "fz/net/mem_budget.h"
 #include "fz/net/psram_string.h"
 
 namespace fz::net {
 namespace {
 
 const char* const TAG = "fz_ws";
+constexpr std::size_t kMaxHeard = 16;
+// Payload assemble is in PSRAM; keep the client RX buffer small so it does not fight SDIO DMA.
+constexpr int kWsBufferBytes = 4 * 1024;
 
 }  // namespace
 
@@ -25,6 +29,7 @@ struct HubLink::Impl {
 
   void push(Heard h) {
     std::lock_guard<std::mutex> lock(mutex);
+    if (heard.size() >= kMaxHeard) heard.pop_front();
     heard.push_back(std::move(h));
   }
 };
@@ -39,6 +44,11 @@ HubLink::~HubLink() {
 
 esp_err_t HubLink::dial(const std::string& ws_url) {
   hang_up();
+  if (!mem_allows_hub_dial()) {
+    mem_log("hub-dial-refuse");
+    ESP_LOGW(TAG, "refuse dial: DRAM/DMA below Phase E floor");
+    return ESP_ERR_NO_MEM;
+  }
   fz::hub::ParsedUrl parsed;
   if (!fz::hub::parse_ws_url(ws_url, &parsed)) {
     ESP_LOGE(TAG, "bad hub url: %s", ws_url.c_str());
@@ -48,7 +58,7 @@ esp_err_t HubLink::dial(const std::string& ws_url) {
 
   esp_websocket_client_config_t cfg = {};
   cfg.uri = url_.c_str();
-  cfg.buffer_size = 16 * 1024;
+  cfg.buffer_size = kWsBufferBytes;
   cfg.task_stack = 6 * 1024;
   cfg.reconnect_timeout_ms = 10000;
   cfg.network_timeout_ms = 10000;

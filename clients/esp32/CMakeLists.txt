@@ -32,7 +32,7 @@ if(EXISTS "${FZ_SDKCONFIG}")
         "CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL is ${FZ_RESERVE_VAL} (need >= 131072 for C6 SDIO + panel).\n"
         "sdkconfig.defaults does not override an existing sdkconfig. On macOS:\n"
         "  sed -i '' 's/^CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=.*/CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072/' sdkconfig\n"
-        "  sed -i '' 's/^CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=.*/CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024/' sdkconfig\n"
+        "  sed -i '' 's/^CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=.*/CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256/' sdkconfig\n"
         "  grep -q '^CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' sdkconfig || echo 'CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y' >> sdkconfig\n"
         "Then: idf.py reconfigure build")
     endif()

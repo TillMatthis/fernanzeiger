@@ -1,0 +1,64 @@
+# Voice panel test (V2)
+
+Hub `/audio` + engines must already be up (`voice: true` on `/health`). Then flash firmware with the audio token.
+
+Codec I2S is a **boot-time DMA owner** (with C6 SDIO) — see `docs/esp32-memory-architecture.md` Phase E. Do not expect codec init on first tap.
+
+## Build / flash
+
+In `menuconfig` → Fernanzeiger → Network:
+
+- Wi-Fi SSID / password
+- **Hub URL** preferred (`ws://<hub-lan-ip>:8787/frame`) — avoids mDNS on a thin heap
+- Frame id: `wand-7zoll-hochkant`
+- **Hub /audio token:** same as `FERNANZEIGER_AUDIO_TOKEN` on the hub (e.g. `dev-audio-token`)
+- Listen window: 4000 ms (speak right after the tap)
+
+Also confirm (or re-apply) in `sdkconfig`:
+
+```bash
+# sdkconfig.defaults pins these; an old sdkconfig will not pick them up alone
+grep SPIRAM_MALLOC_ sdkconfig
+# expect RESERVE_INTERNAL=131072 and ALWAYSINTERNAL=256
+```
+
+```bash
+cd clients/esp32
+idf.py set-target esp32p4
+idf.py menuconfig
+idf.py build flash monitor
+```
+
+Speaker on the `SPK` PH2.0 header.
+
+## Boot log (order matters)
+
+1. `fz_mem: pre-wifi` / `post-wifi`
+2. `fz_codec: codec ready 16000 Hz …` (and `fz_mem: codec-ready`)
+3. Display / `panel up` / `fz_mem: panel-up`
+4. `fz_voice: voice enabled for frame wand-7zoll-hochkant`
+5. Later: hub hello — free internal must stay above the Phase E floor (fps line warns if not)
+
+If you only see `codec init failed` / no `codec ready` before panel-up, do not chase tap bugs — boot DRAM claim failed.
+
+## On the wall
+
+1. Panel online (`/health` → `"frames":1`).
+2. Tap the assistant tile (after hub is connected).
+3. Within ~4 s say a house command (e.g. „Schalte das Licht in der Küche aus“).
+4. Expect: eyes → listening / thinking / speaking (hub cues), light changes, spoken reply on the speaker.
+
+## If it fails
+
+| Symptom | Check |
+| --- | --- |
+| No `voice enabled` | `FZ_AUDIO_TOKEN` empty, or codec not ready at boot |
+| No `codec ready` before panel-up | DMA too thin at boot; confirm Wi‑Fi-before-display and reserve |
+| `sdio_rx_get_buffer` / free internal ~0–5 KB | Hub DRAM diet / ALWAYSINTERNAL; set Hub URL; reflash with Phase E |
+| `dial /audio failed` | Hub `voice:true`, token match, same LAN; or DRAM floor refuse |
+| `skip listen: DRAM/DMA below…` | Steady floor breached — soak fps line; prefer Hub URL |
+| Empty / wrong STT | Speak sooner; raise listen ms; Assist phrases |
+| No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
+| Wrong pitch | Piper rate ≠ 16 kHz — panel resamples in software (no I2S reopen) |
+
+ESP-SR (VAD, AEC) is not in this cut — the listen window is fixed.
