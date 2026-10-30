@@ -64,8 +64,16 @@ cargo test --workspace --locked
 
 ## Deploy
 
+On a Linux host (e.g. Proxmox VM) with Docker:
+
 ```bash
-docker compose -f deploy/compose.yaml up --build
+cp deploy/.env.example deploy/.env   # once: HA URL/token, audio token, Wyoming
+# edit deploy/.env
+docker compose -f deploy/compose.yaml up --build -d
 ```
 
-`network_mode: host` lets the mDNS advertisement reach the LAN on a Linux host. Docker Desktop on macOS or Windows cannot do that (see Discovery above). Port publishing does nothing in that mode. Set `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` in the Compose environment when Home Assistant is on the LAN.
+`deploy/compose.yaml` always mounts `protocol/templates` as `FERNANZEIGER_TEMPLATES` so each frame gets a live-set snapshot (not the full HA catalog). Secrets stay in `deploy/.env` (gitignored). After code updates: `git pull` then the same `up --build -d`.
+
+`network_mode: host` lets the mDNS advertisement reach the LAN. Docker Desktop on macOS or Windows cannot do that (see Discovery above). Port publishing does nothing in that mode.
+
+On hub start you should see templates loaded from `/etc/fernanzeiger/templates`. When a panel connects: `live-set snapshot scoped to N entities` (≈22 for `wand-7zoll-hochkant`).
