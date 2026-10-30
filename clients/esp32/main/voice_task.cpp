@@ -61,8 +61,9 @@ std::optional<std::string> wait_hub_url(int timeout_ms) {
   }
 }
 
-// Play hub mono PCM. Wire contract is 16 kHz (1:1). Fallback: linear resample if rate differs.
-void write_mono_pcm(const std::uint8_t* bytes, std::size_t len, std::uint32_t src_rate) {
+// Convert hub mono PCM to codec stereo in one PSRAM buffer, then feed I2S in tight slices
+// (no per-slice alloc/convert — that caused underruns between chunks).
+void play_mono_buffer(const std::uint8_t* bytes, std::size_t len, std::uint32_t src_rate) {
   if (bytes == nullptr || len < 2) return;
   const int dst_rate = fz::board::audio_capture_rate();
   if (src_rate == 0) src_rate = static_cast<std::uint32_t>(dst_rate);
@@ -70,42 +71,56 @@ void write_mono_pcm(const std::uint8_t* bytes, std::size_t len, std::uint32_t sr
   const std::size_t src_samples = len / 2;
   const auto* src = reinterpret_cast<const std::int16_t*>(bytes);
 
+  std::int16_t* stereo = nullptr;
+  std::size_t stereo_samples = 0;
+
   if (static_cast<int>(src_rate) == dst_rate) {
-    auto* stereo = psram_alloc<std::int16_t>(src_samples * 2);
+    stereo_samples = src_samples * 2;
+    stereo = psram_alloc<std::int16_t>(stereo_samples);
     if (stereo == nullptr) return;
     fz::audio::mono_to_stereo(src, src_samples, stereo);
-    (void)fz::board::audio_write(stereo, src_samples * 2 * sizeof(std::int16_t));
-    heap_caps_free(stereo);
-    return;
+  } else {
+    const std::size_t dst_samples =
+        static_cast<std::size_t>((static_cast<std::uint64_t>(src_samples) * static_cast<std::uint32_t>(dst_rate)) /
+                                 src_rate);
+    if (dst_samples == 0) return;
+    auto* mono = psram_alloc<std::int16_t>(dst_samples);
+    stereo = psram_alloc<std::int16_t>(dst_samples * 2);
+    if (mono == nullptr || stereo == nullptr) {
+      heap_caps_free(mono);
+      heap_caps_free(stereo);
+      return;
+    }
+    const std::uint32_t dst_u = static_cast<std::uint32_t>(dst_rate);
+    for (std::size_t i = 0; i < dst_samples; ++i) {
+      const std::uint64_t numer = static_cast<std::uint64_t>(i) * src_rate;
+      const std::size_t j = static_cast<std::size_t>(numer / dst_u);
+      const std::uint32_t frac = static_cast<std::uint32_t>(numer % dst_u);
+      const std::size_t j0 = std::min(j, src_samples - 1);
+      const std::size_t j1 = std::min(j + 1, src_samples - 1);
+      const std::int32_t a = src[j0];
+      const std::int32_t b = src[j1];
+      const std::int32_t mixed =
+          (j0 == j1 || frac == 0)
+              ? a
+              : (a + ((b - a) * static_cast<std::int32_t>(frac)) / static_cast<std::int32_t>(dst_u));
+      mono[i] = static_cast<std::int16_t>(std::max(std::int32_t{-32768}, std::min(std::int32_t{32767}, mixed)));
+    }
+    fz::audio::mono_to_stereo(mono, dst_samples, stereo);
+    heap_caps_free(mono);
+    stereo_samples = dst_samples * 2;
   }
 
-  const std::size_t dst_samples =
-      static_cast<std::size_t>((static_cast<std::uint64_t>(src_samples) * static_cast<std::uint32_t>(dst_rate)) /
-                               src_rate);
-  if (dst_samples == 0) return;
-  auto* mono = psram_alloc<std::int16_t>(dst_samples);
-  auto* stereo = psram_alloc<std::int16_t>(dst_samples * 2);
-  if (mono == nullptr || stereo == nullptr) {
-    heap_caps_free(mono);
-    heap_caps_free(stereo);
-    return;
+  constexpr std::size_t kStereoSliceSamples = 2048;  // 1024 frames
+  const auto* p = reinterpret_cast<const std::uint8_t*>(stereo);
+  std::size_t bytes_left = stereo_samples * sizeof(std::int16_t);
+  std::size_t off = 0;
+  while (bytes_left > 0) {
+    const std::size_t n = std::min(kStereoSliceSamples * sizeof(std::int16_t), bytes_left);
+    (void)fz::board::audio_write(p + off, n);
+    off += n;
+    bytes_left -= n;
   }
-  const std::uint32_t dst_u = static_cast<std::uint32_t>(dst_rate);
-  for (std::size_t i = 0; i < dst_samples; ++i) {
-    const std::uint64_t numer = static_cast<std::uint64_t>(i) * src_rate;
-    const std::size_t j = static_cast<std::size_t>(numer / dst_u);
-    const std::uint32_t frac = static_cast<std::uint32_t>(numer % dst_u);
-    const std::size_t j0 = std::min(j, src_samples - 1);
-    const std::size_t j1 = std::min(j + 1, src_samples - 1);
-    const std::int32_t a = src[j0];
-    const std::int32_t b = src[j1];
-    const std::int32_t mixed =
-        (j0 == j1 || frac == 0) ? a : (a + ((b - a) * static_cast<std::int32_t>(frac)) / static_cast<std::int32_t>(dst_u));
-    mono[i] = static_cast<std::int16_t>(std::max(std::int32_t{-32768}, std::min(std::int32_t{32767}, mixed)));
-  }
-  fz::audio::mono_to_stereo(mono, dst_samples, stereo);
-  (void)fz::board::audio_write(stereo, dst_samples * 2 * sizeof(std::int16_t));
-  heap_caps_free(mono);
   heap_caps_free(stereo);
 }
 
