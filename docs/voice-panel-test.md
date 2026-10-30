@@ -6,7 +6,7 @@ Codec I2S is a **boot-time DMA owner** (with C6 SDIO) — see `docs/esp32-memory
 
 ## V1a wire contract (16 kHz + ACK)
 
-After pulling a build that includes Voice V1a (hub resample + playback ACK):
+After pulling a build that includes Voice V1a (hub resample + playback ACK + panel PCM inbox):
 
 **Hub (Proxmox):**
 ```bash
@@ -15,7 +15,7 @@ docker compose -f deploy/compose.yaml up --build -d
 docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|turn|playback)'
 ```
 
-**Panel:** flash the same commit, then tap-to-talk.
+**Panel:** flash **current `main`** (must include `playback pcm N bytes` log — older builds drop TTS chunks). Then tap-to-talk.
 
 | Expect | Log |
 | --- | --- |

@@ -29,19 +29,31 @@ struct AudioLink::Impl {
   bool assemble_binary = false;
   bool open = false;
 
-  void push(Heard h) {
+  bool append_pcm(const char* bytes, std::size_t n) {
+    if (bytes == nullptr || n == 0) return true;
+    if (pcm_inbox.size() + n > kMaxPcmBytes) {
+      ESP_LOGW(TAG, "PCM inbox full (%u B); drop %u B", static_cast<unsigned>(pcm_inbox.size()),
+               static_cast<unsigned>(n));
+      return false;
+    }
+    if (!pcm_inbox.append(bytes, n)) {
+      ESP_LOGE(TAG, "PCM inbox append failed");
+      return false;
+    }
+    return true;
+  }
+
+  void push_control(Heard h) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (h.kind == Heard::Kind::Binary) {
-      if (pcm_inbox.size() + h.bytes.size() > kMaxPcmBytes) {
-        ESP_LOGW(TAG, "PCM inbox full (%u B); drop chunk", static_cast<unsigned>(pcm_inbox.size()));
-        return;
-      }
-      if (!pcm_inbox.append(reinterpret_cast<const char*>(h.bytes.data()), h.bytes.size())) {
-        ESP_LOGE(TAG, "PCM inbox append failed");
-      }
+    // Never drop Closed — voice_task must see socket death.
+    while (heard.size() >= kMaxHeard) {
+      if (heard.front().kind == Heard::Kind::Closed) break;
+      heard.pop_front();
+    }
+    if (heard.size() >= kMaxHeard) {
+      ESP_LOGW(TAG, "control queue full; drop incoming %d", static_cast<int>(h.kind));
       return;
     }
-    if (heard.size() >= kMaxHeard) heard.pop_front();
     heard.push_back(std::move(h));
   }
 };
