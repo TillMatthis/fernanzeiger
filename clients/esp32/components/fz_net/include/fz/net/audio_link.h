@@ -31,6 +31,8 @@ class AudioLink {
   void hang_up();
 
   std::deque<Heard> take();
+  /// Drain staged reply PCM (binary frames are appended here, not into `take()`).
+  std::vector<std::uint8_t> take_pcm();
   bool connected() const;
   const std::string& url() const { return url_; }
 

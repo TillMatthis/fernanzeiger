@@ -14,6 +14,7 @@ namespace {
 
 const char* const TAG = "fz_audio_ws";
 constexpr std::size_t kMaxHeard = 8;
+constexpr std::size_t kMaxPcmBytes = 512 * 1024;  // ~16 s @ 16 kHz mono s16
 constexpr int kWsBufferBytes = 4 * 1024;
 
 }  // namespace
@@ -23,12 +24,23 @@ struct AudioLink::Impl {
   std::mutex mutex;
   std::deque<Heard> heard;
   PsramAssemble assemble;
+  PsramAssemble pcm_inbox;
   std::uint32_t assemble_expected = 0;
   bool assemble_binary = false;
   bool open = false;
 
   void push(Heard h) {
     std::lock_guard<std::mutex> lock(mutex);
+    if (h.kind == Heard::Kind::Binary) {
+      if (pcm_inbox.size() + h.bytes.size() > kMaxPcmBytes) {
+        ESP_LOGW(TAG, "PCM inbox full (%u B); drop chunk", static_cast<unsigned>(pcm_inbox.size()));
+        return;
+      }
+      if (!pcm_inbox.append(reinterpret_cast<const char*>(h.bytes.data()), h.bytes.size())) {
+        ESP_LOGE(TAG, "PCM inbox append failed");
+      }
+      return;
+    }
     if (heard.size() >= kMaxHeard) heard.pop_front();
     heard.push_back(std::move(h));
   }
@@ -159,6 +171,11 @@ void AudioLink::hang_up() {
   impl_->open = false;
   impl_->assemble.clear();
   impl_->assemble_expected = 0;
+  {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    impl_->pcm_inbox.clear();
+    impl_->heard.clear();
+  }
 }
 
 std::deque<AudioLink::Heard> AudioLink::take() {
@@ -166,6 +183,11 @@ std::deque<AudioLink::Heard> AudioLink::take() {
   std::deque<Heard> out;
   out.swap(impl_->heard);
   return out;
+}
+
+std::vector<std::uint8_t> AudioLink::take_pcm() {
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  return impl_->pcm_inbox.take_bytes();
 }
 
 bool AudioLink::connected() const { return impl_ != nullptr && impl_->open; }

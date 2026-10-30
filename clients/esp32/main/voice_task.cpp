@@ -110,8 +110,9 @@ void write_mono_pcm(const std::uint8_t* bytes, std::size_t len, std::uint32_t sr
 }
 
 void play_reply(fz::net::AudioLink& link) {
+  // Binary PCM is staged in AudioLink (not the 8-slot control queue). Wait for
+  // playback_done, then write continuously — avoids underruns and dropped chunks.
   std::uint32_t rate = static_cast<std::uint32_t>(fz::board::audio_capture_rate());
-  bool started = false;
   const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(20000);
   while (xTaskGetTickCount() < deadline) {
     bool saw = false;
@@ -121,31 +122,38 @@ void play_reply(fz::net::AudioLink& link) {
         fz::audio::CtrlMessage ctrl;
         if (!fz::audio::parse_ctrl(h.text, &ctrl)) continue;
         if (ctrl.kind == fz::audio::CtrlKind::PlaybackStart) {
-          started = true;
           if (ctrl.rate > 0) rate = ctrl.rate;
           ESP_LOGI(TAG, "playback_start rate=%u text=%s", static_cast<unsigned>(rate),
                    ctrl.text.c_str());
           (void)fz::board::audio_set_playback_rate(static_cast<int>(rate));
         } else if (ctrl.kind == fz::audio::CtrlKind::PlaybackDone) {
-          // Let I2S DMA drain the last queued frames before ACK / hang_up.
-          vTaskDelay(pdMS_TO_TICKS(80));
+          std::vector<std::uint8_t> pcm = link.take_pcm();
+          ESP_LOGI(TAG, "playback pcm %u bytes @ %u Hz", static_cast<unsigned>(pcm.size()),
+                   static_cast<unsigned>(rate));
+          constexpr std::size_t kSlice = 4096;
+          for (std::size_t off = 0; off < pcm.size(); off += kSlice) {
+            const std::size_t n = std::min(kSlice, pcm.size() - off);
+            write_mono_pcm(pcm.data() + off, n, rate);
+          }
+          // Blocking write fills the codec; short DMA tail before ACK/hang_up.
+          vTaskDelay(pdMS_TO_TICKS(120));
           link.send_text(fz::audio::make_playback_done());
           return;
         } else if (ctrl.kind == fz::audio::CtrlKind::Error) {
           ESP_LOGW(TAG, "hub audio error: %s", ctrl.text.c_str());
+          (void)link.take_pcm();
           return;
         }
-      } else if (h.kind == fz::net::AudioLink::Heard::Kind::Binary) {
-        if (!started) started = true;
-        write_mono_pcm(h.bytes.data(), h.bytes.size(), rate);
       } else if (h.kind == fz::net::AudioLink::Heard::Kind::Closed) {
         ESP_LOGW(TAG, "audio socket closed during playback");
+        (void)link.take_pcm();
         return;
       }
     }
     if (!saw) vTaskDelay(pdMS_TO_TICKS(20));
   }
   ESP_LOGW(TAG, "playback timed out");
+  (void)link.take_pcm();
 }
 
 void run_listen_turn() {

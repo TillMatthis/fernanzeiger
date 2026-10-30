@@ -86,7 +86,7 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | Empty / wrong STT | Speak sooner; raise listen ms; Assist phrases |
 | No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
 | Wrong pitch / crackle | Hub must send `playback_start rate=16000`; if log shows 22050, redeploy hub (wire resample). Panel fallback-resamples only as defense. |
-| Early `TCP_CLOSED_FIN` mid-reply | Hub should wait for panel `playback_done` ACK; redeploy hub+flash if still closing early. |
+| Early `TCP_CLOSED_FIN` / cut-off / stutter @ rate=16000 | Flash panel with PCM inbox fix (AudioLink no longer drops binary chunks). Expect `playback pcm N bytes` then full reply. |
 | Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
 | Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
 | Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |
