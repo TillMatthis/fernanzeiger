@@ -121,4 +121,29 @@ void mono_to_stereo(const std::int16_t* mono, std::size_t mono_samples, std::int
   }
 }
 
+std::uint32_t mean_abs_s16(const std::int16_t* samples, std::size_t count) {
+  if (samples == nullptr || count == 0) return 0;
+  std::uint64_t sum = 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const std::int32_t v = samples[i];
+    sum += static_cast<std::uint32_t>(v < 0 ? -v : v);
+  }
+  return static_cast<std::uint32_t>(sum / count);
+}
+
+bool EnergyVad::on_chunk(const std::int16_t* mono, std::size_t samples) {
+  ++chunks_seen;
+  const std::uint32_t level = mean_abs_s16(mono, samples);
+  if (level >= speech_thresh) {
+    heard_speech = true;
+    ++speech_chunks;
+    silence_after_speech = 0;
+    return false;
+  }
+  if (!heard_speech) return false;
+  ++silence_after_speech;
+  return speech_chunks >= min_speech_chunks && silence_after_speech >= silence_chunks_end &&
+         chunks_seen >= min_chunks_before_end;
+}
+
 }  // namespace fz::audio

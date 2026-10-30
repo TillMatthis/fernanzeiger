@@ -15,7 +15,7 @@ struct AudioConfig {
   int channels = 2;  // BSP example uses stereo I2S
   int bits = 16;
   int out_volume = 70;   // 0–100
-  float in_gain_db = 30; // mic gain
+  float in_gain_db = 36; // mic gain (raised for Speech-to-Phrase on quiet rooms)
 };
 
 esp_err_t audio_init(const AudioConfig& cfg = {});

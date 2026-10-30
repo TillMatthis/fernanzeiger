@@ -203,6 +203,7 @@ void run_listen_turn() {
   }
 
   const int chunks = std::max(1, g_cfg.listen_ms / kChunkMs);
+  fz::audio::EnergyVad vad;
   for (int i = 0; i < chunks; ++i) {
     int n = fz::board::audio_read(stereo, static_cast<std::size_t>(kChunkStereoBytes));
     if (n <= 0) {
@@ -218,6 +219,10 @@ void run_listen_turn() {
     }
     const std::size_t mono_bytes = frames * sizeof(std::int16_t);
     link.send_binary(mono, mono_bytes);
+    if (vad.on_chunk(mono, frames)) {
+      ESP_LOGI(TAG, "energy VAD end after %d chunks (speech=%d)", vad.chunks_seen, vad.speech_chunks);
+      break;
+    }
   }
   heap_caps_free(stereo);
   heap_caps_free(mono);

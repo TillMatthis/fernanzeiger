@@ -47,4 +47,23 @@ void stereo_to_mono(const std::int16_t* stereo, std::size_t stereo_samples, std:
 // Mono → stereo by duplicating each sample.
 void mono_to_stereo(const std::int16_t* mono, std::size_t mono_samples, std::int16_t* stereo_out);
 
+/// Mean absolute sample level (0 … 32767).
+std::uint32_t mean_abs_s16(const std::int16_t* samples, std::size_t count);
+
+/// Fixed-window energy VAD: end after speech followed by trailing silence.
+struct EnergyVad {
+  std::uint32_t speech_thresh = 800;
+  int min_speech_chunks = 3;      // ~300 ms at 100 ms chunks
+  int silence_chunks_end = 5;     // ~500 ms silence after speech
+  int min_chunks_before_end = 8;  // ignore early noise blips (~800 ms)
+
+  int chunks_seen = 0;
+  int speech_chunks = 0;
+  int silence_after_speech = 0;
+  bool heard_speech = false;
+
+  /// Feed one mono chunk. True → send `end_of_speech` now.
+  bool on_chunk(const std::int16_t* mono, std::size_t samples);
+};
+
 }  // namespace fz::audio
