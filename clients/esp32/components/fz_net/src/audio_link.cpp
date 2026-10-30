@@ -97,7 +97,7 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
     switch (event_id) {
       case WEBSOCKET_EVENT_CONNECTED:
         self->impl_->open = true;
-        self->impl_->push({Heard::Kind::Opened, {}, {}});
+        self->impl_->push_control({Heard::Kind::Opened, {}, {}});
         ESP_LOGI(TAG, "connected to %s", self->url_.c_str());
         break;
       case WEBSOCKET_EVENT_DATA: {
@@ -124,12 +124,14 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
         }
         if (data->payload_offset + data->data_len < data->payload_len) break;
         if (self->impl_->assemble_binary) {
-          Heard h;
-          h.kind = Heard::Kind::Binary;
-          h.bytes = self->impl_->assemble.take_bytes();
-          self->impl_->push(std::move(h));
+          std::lock_guard<std::mutex> lock(self->impl_->mutex);
+          const std::size_t n = self->impl_->assemble.size();
+          (void)self->impl_->append_pcm(self->impl_->assemble.data(), n);
+          self->impl_->assemble.clear();
+          ESP_LOGD(TAG, "PCM inbox now %u B", static_cast<unsigned>(self->impl_->pcm_inbox.size()));
         } else {
-          self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string(), {}});
+          self->impl_->push_control(
+              {Heard::Kind::Text, self->impl_->assemble.take_string(), {}});
         }
         self->impl_->assemble_expected = 0;
         break;
@@ -138,10 +140,10 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
       case WEBSOCKET_EVENT_ERROR:
         if (self->impl_->open) {
           self->impl_->open = false;
-          self->impl_->push({Heard::Kind::Closed, {}, {}});
+          self->impl_->push_control({Heard::Kind::Closed, {}, {}});
           ESP_LOGW(TAG, "audio socket closed (event %d)", static_cast<int>(event_id));
         } else if (event_id == WEBSOCKET_EVENT_ERROR) {
-          self->impl_->push({Heard::Kind::Closed, {}, {}});
+          self->impl_->push_control({Heard::Kind::Closed, {}, {}});
           ESP_LOGW(TAG, "audio socket error before open");
         }
         break;
