@@ -175,14 +175,23 @@ void AudioLink::send_binary(const void* data, std::size_t len) {
 }
 
 void AudioLink::hang_up() {
+  // Mark closed first so DISCONNECTED/ERROR after a normal hang-up does not
+  // look like a mid-playback failure (IDF still prints transport E lines).
+  impl_->open = false;
   if (impl_->client != nullptr) {
+    const esp_log_level_t prev_ws = esp_log_level_get("websocket_client");
+    const esp_log_level_t prev_tr = esp_log_level_get("transport_ws");
+    // NONE: IDF prints TCP_CLOSED_FIN at ERROR; WARN would still show red E lines.
+    esp_log_level_set("websocket_client", ESP_LOG_NONE);
+    esp_log_level_set("transport_ws", ESP_LOG_NONE);
     if (esp_websocket_client_is_connected(impl_->client)) {
       esp_websocket_client_close(impl_->client, pdMS_TO_TICKS(1000));
     }
     esp_websocket_client_destroy(impl_->client);
     impl_->client = nullptr;
+    esp_log_level_set("websocket_client", prev_ws);
+    esp_log_level_set("transport_ws", prev_tr);
   }
-  impl_->open = false;
   impl_->assemble.clear();
   impl_->assemble_expected = 0;
   {

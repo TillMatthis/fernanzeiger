@@ -20,10 +20,12 @@ docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|tu
 | Expect | Log |
 | --- | --- |
 | Wire rate | Panel: `playback_start rate=16000` (not 22050) |
-| Full reply | No early `TCP_CLOSED_FIN` mid-phrase; hub: `voice playback ack` |
+| Full reply | `playback pcm N bytes @ 16000 Hz` then spoken answer; hub: `voice playback ack` |
 | STT diagnosis | Hub: `voice utterance … peak=… mean_abs=…` then `voice turn stt=empty\|unmatched\|ok …` |
 
-`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases. `stt=unmatched` → Assist.
+`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases (V1b: expand sentences — keep STP). `stt=unmatched` → Assist.
+
+**Board (Oct 2026):** wire+playback OK. Working transcript example: `schalte Licht in der Küche aus/ein`. High-peak `stt=empty` = wording outside the trained phrase list, not a mic failure. Red `TCP_CLOSED_FIN` / `transport_ws` **after** `playback pcm` + ACK is normal socket hang-up — only mid-phrase FIN was the old cut-off bug.
 
 ## Build / flash
 
@@ -90,6 +92,7 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
 | Wrong pitch / crackle | Hub must send `playback_start rate=16000`; if log shows 22050, redeploy hub (wire resample). Panel fallback-resamples only as defense. |
 | Early `TCP_CLOSED_FIN` / cut-off / stutter @ rate=16000 | Flash panel with PCM inbox fix (AudioLink no longer drops binary chunks). Expect `playback pcm N bytes` then full reply. |
+| Red `TCP_CLOSED_FIN` **after** full `playback pcm` + hub ack | Expected: panel `hang_up` / peer close. Ignore unless audio was cut mid-phrase. |
 | Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
 | Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
 | Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |
