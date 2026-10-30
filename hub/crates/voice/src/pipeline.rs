@@ -13,6 +13,12 @@ pub const SAMPLE_RATE: u32 = 16_000;
 /// Spoken when STT is empty or the phrase is unknown.
 pub const NO_MATCH_DE: &str = "Das habe ich nicht verstanden";
 
+/// True when Assist (or our fallback) admits it did not understand.
+pub fn is_no_match_reply(text: &str) -> bool {
+    let lower = text.trim().to_lowercase();
+    lower.contains("nicht verstanden") || lower.contains("not understand")
+}
+
 /// Inputs for one utterance after `end_of_speech`.
 pub struct HouseTurn<'a> {
     pub pcm: &'a [u8],
@@ -76,7 +82,8 @@ where
         Ok(text) if !text.trim().is_empty() => text,
         Ok(_) | Err(_) => NO_MATCH_DE.to_string(),
     };
-    let matched = reply_text != NO_MATCH_DE;
+    // HA often says "Entschuldigung, das habe ich nicht verstanden" — still a miss.
+    let matched = !is_no_match_reply(&reply_text);
     let (reply_pcm, reply_rate) =
         wyoming::synthesize(turn.tts_host, turn.tts_port, &reply_text).await?;
     let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
@@ -236,6 +243,45 @@ mod tests {
         let (out, rate) = normalize_reply_pcm(pcm, 22_050);
         assert_eq!(rate, SAMPLE_RATE);
         assert_eq!(out.len() / 2, 16_000);
+    }
+
+    #[test]
+    fn ha_entschuldigung_counts_as_no_match() {
+        assert!(is_no_match_reply(
+            "Entschuldigung, das habe ich nicht verstanden"
+        ));
+        assert!(is_no_match_reply(NO_MATCH_DE));
+        assert!(!is_no_match_reply("Okay, Licht ist aus"));
+    }
+
+    #[tokio::test]
+    async fn ha_no_match_phrase_sets_matched_false() {
+        let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asr_addr = asr.local_addr().unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_asr(asr, "lichter ausschalten"));
+        tokio::spawn(fake_tts(tts));
+        let pcm = loud_pcm(64);
+
+        let result = run_house_turn(
+            HouseTurn {
+                pcm: &pcm,
+                asr_host: "127.0.0.1",
+                asr_port: asr_addr.port(),
+                tts_host: "127.0.0.1",
+                tts_port: tts_addr.port(),
+                language: "de",
+            },
+            |_text| async {
+                Ok("Entschuldigung, das habe ich nicht verstanden".into())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(!result.matched);
+        assert_eq!(result.transcript, "lichter ausschalten");
     }
 
     #[tokio::test]

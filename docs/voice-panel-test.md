@@ -90,7 +90,8 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
 | Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
 | Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |
-| Hub `stt=unmatched` | Assist / Speech-to-Phrase phrases for that command. |
+| Hub `stt=unmatched` | Assist did not run the intent (HA „nicht verstanden“ variants count). |
+| Hub `stt=ok` + odd transcript (e.g. `lichter ausschalten`) | Expose the light to Assist / retrain Speech-to-Phrase; use the Assist sentence form. |
 | Hub `stt=ok` but wrong action | HA intent / area exposure. |
 
-ESP-SR (VAD, AEC) is not in this cut — the listen window is fixed.
+ESP-SR (VAD, AEC) is not in this cut — energy VAD may end early after speech; max window is still `listen_ms`.
