@@ -2,9 +2,11 @@
 //!
 //! The Home Assistant call is injected so tests do not need a live HA socket.
 
+use crate::resample::resample_s16le_mono;
 use crate::wyoming::{self, WyomingError};
 
-/// PCM sample rate on `/audio` and into Speech-to-Phrase.
+/// PCM sample rate on `/audio` both ways (capture in, playback out) and into Speech-to-Phrase.
+/// Piper may synthesize at another rate; [`normalize_reply_pcm`] converts before the panel sees it.
 pub const SAMPLE_RATE: u32 = 16_000;
 
 /// Spoken when STT is empty or the phrase is unknown.
@@ -54,6 +56,7 @@ where
     if transcript.is_empty() {
         let (reply_pcm, reply_rate) =
             wyoming::synthesize(turn.tts_host, turn.tts_port, NO_MATCH_DE).await?;
+        let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
         return Ok(HouseTurnResult {
             transcript,
             reply_text: NO_MATCH_DE.to_string(),
@@ -70,6 +73,7 @@ where
     let matched = reply_text != NO_MATCH_DE;
     let (reply_pcm, reply_rate) =
         wyoming::synthesize(turn.tts_host, turn.tts_port, &reply_text).await?;
+    let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
     Ok(HouseTurnResult {
         transcript,
         reply_text,
@@ -77,6 +81,14 @@ where
         reply_rate,
         matched,
     })
+}
+
+/// Panel wire contract: always [`SAMPLE_RATE`] s16le mono out.
+fn normalize_reply_pcm(pcm: Vec<u8>, rate: u32) -> (Vec<u8>, u32) {
+    if rate == SAMPLE_RATE || rate == 0 {
+        return (pcm, SAMPLE_RATE);
+    }
+    (resample_s16le_mono(&pcm, rate, SAMPLE_RATE), SAMPLE_RATE)
 }
 
 #[cfg(test)]
@@ -166,6 +178,7 @@ mod tests {
         assert!(!result.matched);
         assert_eq!(result.reply_text, NO_MATCH_DE);
         assert_eq!(result.reply_pcm, b"REPLY");
+        assert_eq!(result.reply_rate, SAMPLE_RATE);
     }
 
     #[tokio::test]
@@ -197,5 +210,14 @@ mod tests {
         assert!(result.matched);
         assert_eq!(result.transcript, "Licht Küche aus");
         assert_eq!(result.reply_text, "Okay");
+        assert_eq!(result.reply_rate, SAMPLE_RATE);
+    }
+
+    #[test]
+    fn normalize_downsamples_to_wire_rate() {
+        let pcm = vec![0_u8; 22050 * 2];
+        let (out, rate) = normalize_reply_pcm(pcm, 22_050);
+        assert_eq!(rate, SAMPLE_RATE);
+        assert_eq!(out.len() / 2, 16_000);
     }
 }

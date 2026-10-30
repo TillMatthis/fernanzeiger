@@ -61,7 +61,7 @@ std::optional<std::string> wait_hub_url(int timeout_ms) {
   }
 }
 
-// Play hub mono PCM at `src_rate`, resampled to the codec capture rate (no I2S reopen).
+// Play hub mono PCM. Wire contract is 16 kHz (1:1). Fallback: linear resample if rate differs.
 void write_mono_pcm(const std::uint8_t* bytes, std::size_t len, std::uint32_t src_rate) {
   if (bytes == nullptr || len < 2) return;
   const int dst_rate = fz::board::audio_capture_rate();
@@ -90,10 +90,18 @@ void write_mono_pcm(const std::uint8_t* bytes, std::size_t len, std::uint32_t sr
     heap_caps_free(stereo);
     return;
   }
+  const std::uint32_t dst_u = static_cast<std::uint32_t>(dst_rate);
   for (std::size_t i = 0; i < dst_samples; ++i) {
-    const std::size_t j = static_cast<std::size_t>((static_cast<std::uint64_t>(i) * src_rate) /
-                                                   static_cast<std::uint32_t>(dst_rate));
-    mono[i] = src[std::min(j, src_samples - 1)];
+    const std::uint64_t numer = static_cast<std::uint64_t>(i) * src_rate;
+    const std::size_t j = static_cast<std::size_t>(numer / dst_u);
+    const std::uint32_t frac = static_cast<std::uint32_t>(numer % dst_u);
+    const std::size_t j0 = std::min(j, src_samples - 1);
+    const std::size_t j1 = std::min(j + 1, src_samples - 1);
+    const std::int32_t a = src[j0];
+    const std::int32_t b = src[j1];
+    const std::int32_t mixed =
+        (j0 == j1 || frac == 0) ? a : (a + ((b - a) * static_cast<std::int32_t>(frac)) / static_cast<std::int32_t>(dst_u));
+    mono[i] = static_cast<std::int16_t>(std::max(std::int32_t{-32768}, std::min(std::int32_t{32767}, mixed)));
   }
   fz::audio::mono_to_stereo(mono, dst_samples, stereo);
   (void)fz::board::audio_write(stereo, dst_samples * 2 * sizeof(std::int16_t));

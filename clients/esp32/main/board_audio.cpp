@@ -110,13 +110,13 @@ int audio_write(const void* src, std::size_t bytes) {
 }
 
 esp_err_t audio_set_playback_rate(int sample_rate) {
-  // I2S stays at the capture rate for the panel lifetime (Phase E). Piper PCM is resampled in
-  // voice_task — reopening the codec after hub-up is not part of the budget.
+  // I2S stays at the capture rate for the panel lifetime (Phase E). Hub wire contract is 16 kHz;
+  // voice_task falls back to linear resample only if a non-matching rate arrives.
   if (!ready || speaker == nullptr) return ESP_ERR_INVALID_STATE;
   if (sample_rate <= 0) return ESP_ERR_INVALID_ARG;
   if (sample_rate == active.sample_rate) return ESP_OK;
-  ESP_LOGI(TAG, "playback stays at %d Hz (hub asked %d; resample in software)", active.sample_rate,
-           sample_rate);
+  ESP_LOGW(TAG, "playback stays at %d Hz (hub asked %d; unexpected — fallback resample)",
+           active.sample_rate, sample_rate);
   return ESP_OK;
 }
 

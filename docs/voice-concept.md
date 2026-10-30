@@ -108,7 +108,7 @@ What keeps it fast:
 ## Protocol and hub changes
 
 - `hello.features`: `audio_in`, `audio_out` (constants in `fernanzeiger-proto`; reserved in `docs/clients.md`).
-- `/audio`: as in `docs/esp32-client.md`. Auth today is a shared secret `FERNANZEIGER_AUDIO_TOKEN` as query `token=` plus `frame_id=` (first piece of per-client tokens). Control messages (JSON text): `start` (optional `cause`: `tap` or `wake`), `end_of_speech`, `playback_start` (hub → panel, with `rate` / `transcript` / `text`), `playback_done`, `mode` (`house` or `external`), `error`. Binary frames are PCM s16le mono (16 kHz in, Piper’s rate out).
+- `/audio`: as in `docs/esp32-client.md`. Auth today is a shared secret `FERNANZEIGER_AUDIO_TOKEN` as query `token=` plus `frame_id=` (first piece of per-client tokens). Control messages (JSON text): `start` (optional `cause`: `tap` or `wake`), `end_of_speech`, `playback_start` (hub → panel, with `rate` / `transcript` / `text`), `playback_done` (hub → panel: stream ended; panel → hub: playback drained ACK), `mode` (`house` or `external`), `error`. Binary frames are PCM s16le mono **16 kHz both ways**. Piper may synthesize at 22.05 kHz; the hub resamples to 16 kHz before streaming and keeps the socket open until the panel ACKs `playback_done`.
 - Hub: `fernanzeiger-voice` (Wyoming STT/TTS) and `HaHandle::conversation_process`. Env: `FERNANZEIGER_AUDIO_TOKEN`, `FERNANZEIGER_WYOMING_ASR`, `FERNANZEIGER_WYOMING_TTS`, optional `FERNANZEIGER_VOICE_LANGUAGE` (default `de`). Still open: xAI client, per-frame Grok history, `speak`, per-device tokens.
 - Fixtures for every new *frame* message in `protocol/fixtures/`. `/audio` control is not on the `/frame` envelope.
 
@@ -136,6 +136,8 @@ STT+HA (to switch)              863.2 ms OK
 STT alone is ~120 ms over the 500 ms budget; **STT+HA to switch (863 ms) is under the 1.3 s budget**, so V0 is accepted. xAI STT not measured yet (V3). Pronunciation-guess warnings for English / junk Assist names are expected until Assist exposure is cleaned further.
 
 | V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. Hub side done (mock Wyoming tests). Left: `fz_sim` mic client against a live Zotac + HA. | A command spoken into the laptop switches a light and the answer plays. |
+| V1a | Wire contract: hub always emits 16 kHz to the panel (resample Piper if needed); wait for panel `playback_done` ACK before FIN; hub logs transcript/matched per turn. Panel plays 1:1 at capture rate. | `playback_start rate=16000`; full reply without crackle/cut-off; hub log shows transcript. |
+| V1b | STT/Assist diagnosis from hub transcript logs (listen_ms, phrases). Optional panel PCM ringbuffer if UI still starves I2S. | House commands match; „nicht verstanden“ only when truly unmatched. |
 | V2 | Panel: codec in/out (BSP ES8311/ES7210), tap to talk → `/audio`, playback. Fixed listen window (no ESP-SR VAD yet). Set `FZ_AUDIO_TOKEN` to match the hub. | Tap the assistant on the board; a spoken house command switches a light and the answer plays. |
 | V3 | Grok mode: entry phrase and tile, xAI STT and chat, the follow-up window, the external mark. | A short conversation with Grok from the panel. |
 | S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |
