@@ -15,7 +15,7 @@ docker compose -f deploy/compose.yaml up --build -d
 docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|turn|playback)'
 ```
 
-**Panel:** flash **current `main`** (must include `playback pcm N bytes` log — older builds drop TTS chunks). Then tap-to-talk.
+**Panel:** flash PR **#69** tip (`cursor/audio-pcm-inbox-harden-3664`, commit `c52b397` or later) until that lands on `main`. Must log `playback pcm N bytes` — older builds drop TTS chunks. Then tap-to-talk.
 
 | Expect | Log |
 | --- | --- |
@@ -44,10 +44,13 @@ grep SPIRAM_MALLOC_ sdkconfig
 ```
 
 ```bash
+# PCM inbox harden (PR #69) — until merged, do not flash plain main for playback proof
+git fetch && git checkout cursor/audio-pcm-inbox-harden-3664 && git pull
 cd clients/esp32
-idf.py set-target esp32p4
-idf.py menuconfig
-idf.py build flash monitor
+idf.py set-target esp32p4   # once per tree
+# idf.py menuconfig         # only if Wi-Fi / hub URL / audio token need a change
+idf.py -p /dev/cu.usbmodem5CF71088221 build flash monitor
+# tip must include c52b397 (or later); expect: playback pcm NNNNN bytes @ 16000 Hz
 ```
 
 Speaker on the `SPK` PH2.0 header.
