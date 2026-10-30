@@ -145,12 +145,8 @@ void play_reply(fz::net::AudioLink& link) {
           std::vector<std::uint8_t> pcm = link.take_pcm();
           ESP_LOGI(TAG, "playback pcm %u bytes @ %u Hz", static_cast<unsigned>(pcm.size()),
                    static_cast<unsigned>(rate));
-          constexpr std::size_t kSlice = 4096;
-          for (std::size_t off = 0; off < pcm.size(); off += kSlice) {
-            const std::size_t n = std::min(kSlice, pcm.size() - off);
-            write_mono_pcm(pcm.data() + off, n, rate);
-          }
-          // Blocking write fills the codec; short DMA tail before ACK/hang_up.
+          play_mono_buffer(pcm.data(), pcm.size(), rate);
+          // Blocking write filled the codec; short DMA tail before ACK/hang_up.
           vTaskDelay(pdMS_TO_TICKS(120));
           link.send_text(fz::audio::make_playback_done());
           return;
