@@ -164,7 +164,7 @@ Hub `/frame` and `/audio` WebSockets are **not** DMA owners. They dial only when
 - WebSocket `buffer_size` 4 KB (assemble stays in `PsramAssemble`).
 - Audio binary path: `take_bytes()` — no `std::string` bounce.
 - PCM capture/resample buffers: `MALLOC_CAP_SPIRAM`.
-- Piper rate changes: software resample; never reopen I2S after boot.
+- Playback rate: hub wire is 16 kHz; never reopen I2S after boot (panel fallback-resamples only if a non-16 kHz rate arrives).
 
 #### Acceptance (board)
 

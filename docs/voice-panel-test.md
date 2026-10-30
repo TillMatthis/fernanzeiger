@@ -4,6 +4,27 @@ Hub `/audio` + engines must already be up (`voice: true` on `/health`). Then fla
 
 Codec I2S is a **boot-time DMA owner** (with C6 SDIO) — see `docs/esp32-memory-architecture.md` Phase E. Do not expect codec init on first tap.
 
+## V1a wire contract (16 kHz + ACK)
+
+After pulling a build that includes Voice V1a (hub resample + playback ACK):
+
+**Hub (Proxmox):**
+```bash
+cd ~/fernanzeiger && git pull
+docker compose -f deploy/compose.yaml up --build -d
+docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|turn|playback)'
+```
+
+**Panel:** flash the same commit, then tap-to-talk.
+
+| Expect | Log |
+| --- | --- |
+| Wire rate | Panel: `playback_start rate=16000` (not 22050) |
+| Full reply | No early `TCP_CLOSED_FIN` mid-phrase; hub: `voice playback ack` |
+| STT diagnosis | Hub: `voice utterance … peak=… mean_abs=…` then `voice turn stt=empty\|unmatched\|ok …` |
+
+`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases. `stt=unmatched` → Assist.
+
 ## Build / flash
 
 In `menuconfig` → Fernanzeiger → Network:
@@ -63,6 +84,12 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | `skip listen: DRAM/DMA below…` | Steady floor breached — soak fps line; prefer Hub URL |
 | Empty / wrong STT | Speak sooner; raise listen ms; Assist phrases |
 | No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
-| Wrong pitch | Piper rate ≠ 16 kHz — panel resamples in software (no I2S reopen) |
+| Wrong pitch / crackle | Hub must send `playback_start rate=16000`; if log shows 22050, redeploy hub (wire resample). Panel fallback-resamples only as defense. |
+| Early `TCP_CLOSED_FIN` mid-reply | Hub should wait for panel `playback_done` ACK; redeploy hub+flash if still closing early. |
+| Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
+| Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
+| Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |
+| Hub `stt=unmatched` | Assist / Speech-to-Phrase phrases for that command. |
+| Hub `stt=ok` but wrong action | HA intent / area exposure. |
 
 ESP-SR (VAD, AEC) is not in this cut — the listen window is fixed.

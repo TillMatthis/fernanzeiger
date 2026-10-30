@@ -2,9 +2,12 @@
 //!
 //! The Home Assistant call is injected so tests do not need a live HA socket.
 
+use crate::asr_pcm::prepare_for_asr;
+use crate::resample::resample_s16le_mono;
 use crate::wyoming::{self, WyomingError};
 
-/// PCM sample rate on `/audio` and into Speech-to-Phrase.
+/// PCM sample rate on `/audio` both ways (capture in, playback out) and into Speech-to-Phrase.
+/// Piper may synthesize at another rate; [`normalize_reply_pcm`] converts before the panel sees it.
 pub const SAMPLE_RATE: u32 = 16_000;
 
 /// Spoken when STT is empty or the phrase is unknown.
@@ -42,18 +45,24 @@ where
     F: FnOnce(String) -> Fut,
     Fut: std::future::Future<Output = Result<String, String>>,
 {
-    let transcript = wyoming::transcribe(
-        turn.asr_host,
-        turn.asr_port,
-        turn.pcm,
-        SAMPLE_RATE,
-        turn.language,
-    )
-    .await?;
+    let asr_pcm = prepare_for_asr(turn.pcm);
+    let transcript = if asr_pcm.is_empty() {
+        String::new()
+    } else {
+        wyoming::transcribe(
+            turn.asr_host,
+            turn.asr_port,
+            &asr_pcm,
+            SAMPLE_RATE,
+            turn.language,
+        )
+        .await?
+    };
 
     if transcript.is_empty() {
         let (reply_pcm, reply_rate) =
             wyoming::synthesize(turn.tts_host, turn.tts_port, NO_MATCH_DE).await?;
+        let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
         return Ok(HouseTurnResult {
             transcript,
             reply_text: NO_MATCH_DE.to_string(),
@@ -70,6 +79,7 @@ where
     let matched = reply_text != NO_MATCH_DE;
     let (reply_pcm, reply_rate) =
         wyoming::synthesize(turn.tts_host, turn.tts_port, &reply_text).await?;
+    let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
     Ok(HouseTurnResult {
         transcript,
         reply_text,
@@ -77,6 +87,14 @@ where
         reply_rate,
         matched,
     })
+}
+
+/// Panel wire contract: always [`SAMPLE_RATE`] s16le mono out.
+fn normalize_reply_pcm(pcm: Vec<u8>, rate: u32) -> (Vec<u8>, u32) {
+    if rate == SAMPLE_RATE || rate == 0 {
+        return (pcm, SAMPLE_RATE);
+    }
+    (resample_s16le_mono(&pcm, rate, SAMPLE_RATE), SAMPLE_RATE)
 }
 
 #[cfg(test)]
@@ -115,29 +133,38 @@ mod tests {
     }
 
     async fn fake_tts(listener: TcpListener) {
+        fake_tts_pcm(listener, 16_000, b"REPLY".to_vec()).await;
+    }
+
+    async fn fake_tts_pcm(listener: TcpListener, rate: u32, pcm: Vec<u8>) {
         let (mut socket, _) = listener.accept().await.unwrap();
         {
             let mut reader = BufReader::new(&mut socket);
             let mut line = String::new();
             reader.read_line(&mut line).await.unwrap();
         }
-        let pcm = b"REPLY";
-        socket
-            .write_all(
-                b"{\"type\":\"audio-start\",\"data\":{\"rate\":16000,\"width\":2,\"channels\":1}}\n",
-            )
-            .await
-            .unwrap();
+        let start = format!(
+            "{{\"type\":\"audio-start\",\"data\":{{\"rate\":{rate},\"width\":2,\"channels\":1}}}}\n"
+        );
+        socket.write_all(start.as_bytes()).await.unwrap();
         let chunk = format!(
-            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":16000,\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
+            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":{rate},\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
             pcm.len()
         );
         socket.write_all(chunk.as_bytes()).await.unwrap();
-        socket.write_all(pcm).await.unwrap();
+        socket.write_all(&pcm).await.unwrap();
         socket
             .write_all(b"{\"type\":\"audio-stop\",\"data\":{}}\n")
             .await
             .unwrap();
+    }
+
+    fn loud_pcm(samples: usize) -> Vec<u8> {
+        let mut pcm = Vec::with_capacity(samples * 2);
+        for _ in 0..samples {
+            pcm.extend_from_slice(&1_000_i16.to_le_bytes());
+        }
+        pcm
     }
 
     #[tokio::test]
@@ -149,6 +176,7 @@ mod tests {
         tokio::spawn(fake_asr(asr, ""));
         tokio::spawn(fake_tts(tts));
 
+        // Silence is trimmed → no ASR call → empty transcript.
         let result = run_house_turn(
             HouseTurn {
                 pcm: &[0; 32],
@@ -166,6 +194,7 @@ mod tests {
         assert!(!result.matched);
         assert_eq!(result.reply_text, NO_MATCH_DE);
         assert_eq!(result.reply_pcm, b"REPLY");
+        assert_eq!(result.reply_rate, SAMPLE_RATE);
     }
 
     #[tokio::test]
@@ -176,10 +205,11 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "Licht Küche aus"));
         tokio::spawn(fake_tts(tts));
+        let pcm = loud_pcm(64);
 
         let result = run_house_turn(
             HouseTurn {
-                pcm: &[0; 32],
+                pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
                 tts_host: "127.0.0.1",
@@ -197,5 +227,42 @@ mod tests {
         assert!(result.matched);
         assert_eq!(result.transcript, "Licht Küche aus");
         assert_eq!(result.reply_text, "Okay");
+        assert_eq!(result.reply_rate, SAMPLE_RATE);
+    }
+
+    #[test]
+    fn normalize_downsamples_to_wire_rate() {
+        let pcm = vec![0_u8; 22050 * 2];
+        let (out, rate) = normalize_reply_pcm(pcm, 22_050);
+        assert_eq!(rate, SAMPLE_RATE);
+        assert_eq!(out.len() / 2, 16_000);
+    }
+
+    #[tokio::test]
+    async fn piper_22050_reply_is_normalized_on_the_wire() {
+        let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asr_addr = asr.local_addr().unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_asr(asr, "Licht aus"));
+        tokio::spawn(fake_tts_pcm(tts, 22_050, vec![0_u8; 22_050 * 2]));
+        let pcm = loud_pcm(64);
+
+        let result = run_house_turn(
+            HouseTurn {
+                pcm: &pcm,
+                asr_host: "127.0.0.1",
+                asr_port: asr_addr.port(),
+                tts_host: "127.0.0.1",
+                tts_port: tts_addr.port(),
+                language: "de",
+            },
+            |_text| async { Ok("Okay".into()) },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result.reply_rate, SAMPLE_RATE);
+        assert_eq!(result.reply_pcm.len() / 2, 16_000);
     }
 }

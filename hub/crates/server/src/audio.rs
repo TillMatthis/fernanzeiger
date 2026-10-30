@@ -4,6 +4,8 @@
 //! Auth is `?token=` matching `FERNANZEIGER_AUDIO_TOKEN` plus `?frame_id=`.
 //! See `docs/voice-concept.md` (V1) and `docs/esp32-client.md` (Voice).
 
+use std::time::Duration;
+
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -12,11 +14,14 @@ use axum::routing::get;
 use axum::Router;
 use fernanzeiger_core::FrameTarget;
 use fernanzeiger_proto::Assistant;
-use fernanzeiger_voice::{run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE};
+use fernanzeiger_voice::{
+    peak_mean_abs, run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
+};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
+use tokio::time::{timeout_at, Instant};
 
 use crate::AppState;
 
@@ -25,6 +30,9 @@ const MAX_UTTERANCE_BYTES: usize = 16_000 * 2 * 30;
 
 /// Binary chunks sent back to the panel during playback.
 const PLAYBACK_CHUNK: usize = 4096;
+
+/// How long to wait for the panel's `playback_done` ACK after the last PCM chunk.
+const PLAYBACK_ACK_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct AudioQuery {
@@ -106,8 +114,28 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                         capturing = false;
                         cue_preset(&state, &frame_id, "denkt_laedt");
                         let utterance = std::mem::take(&mut pcm);
+                        let pcm_bytes = utterance.len();
+                        let pcm_ms = pcm_bytes / ((SAMPLE_RATE as usize) * 2 / 1000).max(1);
+                        let (peak, mean_abs) = peak_mean_abs(&utterance);
+                        eprintln!(
+                            "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms} peak={peak} mean_abs={mean_abs}"
+                        );
                         match process_turn(&state, &voice, utterance).await {
                             Ok(result) => {
+                                let stt = if result.transcript.is_empty() {
+                                    "empty"
+                                } else if result.matched {
+                                    "ok"
+                                } else {
+                                    "unmatched"
+                                };
+                                eprintln!(
+                                    "voice turn frame={frame_id} stt={stt} matched={} rate={} transcript={:?} reply={:?}",
+                                    result.matched,
+                                    result.reply_rate,
+                                    result.transcript,
+                                    result.reply_text
+                                );
                                 cue_preset(&state, &frame_id, "spricht");
                                 let _ = out_tx
                                     .send(Outbound::Text(
@@ -129,6 +157,9 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                                 let _ = out_tx
                                     .send(Outbound::Text(json!({"t":"playback_done"}).to_string()))
                                     .await;
+                                // Keep the socket open until the panel ACKs (or times out),
+                                // so the TCP FIN does not land mid-I2S drain.
+                                wait_playback_ack(&mut stream, &frame_id).await;
                             }
                             Err(err) => {
                                 let _ = out_tx.send(Outbound::Text(error_msg(&err))).await;
@@ -136,7 +167,7 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                         }
                     }
                     "playback_done" => {
-                        // Panel finished playing; nothing else for house mode.
+                        // Late ACK outside an active wait; ignore.
                     }
                     other => {
                         let _ = out_tx
@@ -178,6 +209,46 @@ enum Outbound {
 
 fn error_msg(text: &str) -> String {
     json!({"t":"error","text": text}).to_string()
+}
+
+fn is_playback_done_ctrl(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("t")
+                .and_then(Value::as_str)
+                .map(|t| t == "playback_done")
+        })
+        .unwrap_or(false)
+}
+
+/// Block until the panel ACKs `playback_done`, the socket closes, or [`PLAYBACK_ACK_TIMEOUT`].
+async fn wait_playback_ack(
+    stream: &mut futures_util::stream::SplitStream<WebSocket>,
+    frame_id: &str,
+) {
+    let deadline = Instant::now() + PLAYBACK_ACK_TIMEOUT;
+    loop {
+        match timeout_at(deadline, stream.next()).await {
+            Ok(Some(Ok(Message::Text(text)))) => {
+                if is_playback_done_ctrl(&text) {
+                    eprintln!("voice playback ack frame={frame_id}");
+                    return;
+                }
+            }
+            Ok(Some(Ok(Message::Close(_)))) | Ok(None) => {
+                eprintln!("voice playback ack: socket closed frame={frame_id}");
+                return;
+            }
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(_))) => return,
+            Err(_) => {
+                eprintln!("voice playback ack timeout frame={frame_id}");
+                return;
+            }
+        }
+    }
 }
 
 fn cue_preset(state: &AppState, frame_id: &str, preset: &str) {
