@@ -209,9 +209,14 @@ void run_listen_turn() {
       ESP_LOGW(TAG, "mic read failed at chunk %d", i);
       break;
     }
+    // Left I2S slot only — averaging MIC1+MIC2 can dilute speech if one slot is quiet.
     const std::size_t stereo_samples = static_cast<std::size_t>(n) / sizeof(std::int16_t);
-    fz::audio::stereo_to_mono(reinterpret_cast<const std::int16_t*>(stereo), stereo_samples, mono);
-    const std::size_t mono_bytes = (stereo_samples / 2) * sizeof(std::int16_t);
+    const std::size_t frames = stereo_samples / 2;
+    const auto* interleaved = reinterpret_cast<const std::int16_t*>(stereo);
+    for (std::size_t f = 0; f < frames; ++f) {
+      mono[f] = interleaved[f * 2];
+    }
+    const std::size_t mono_bytes = frames * sizeof(std::int16_t);
     link.send_binary(mono, mono_bytes);
   }
   heap_caps_free(stereo);

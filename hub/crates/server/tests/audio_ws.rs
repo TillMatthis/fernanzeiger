@@ -54,6 +54,10 @@ async fn fake_asr(listener: TcpListener, text: &'static str) {
 }
 
 async fn fake_tts(listener: TcpListener) {
+    fake_tts_at_rate(listener, 16_000, b"TTS-BYTES".to_vec()).await;
+}
+
+async fn fake_tts_at_rate(listener: TcpListener, rate: u32, pcm: Vec<u8>) {
     loop {
         let Ok((mut socket, _)) = listener.accept().await else {
             break;
@@ -63,18 +67,16 @@ async fn fake_tts(listener: TcpListener) {
             let mut line = String::new();
             let _ = reader.read_line(&mut line).await;
         }
-        let pcm = b"TTS-BYTES";
-        let _ = socket
-            .write_all(
-                b"{\"type\":\"audio-start\",\"data\":{\"rate\":16000,\"width\":2,\"channels\":1}}\n",
-            )
-            .await;
+        let start = format!(
+            "{{\"type\":\"audio-start\",\"data\":{{\"rate\":{rate},\"width\":2,\"channels\":1}}}}\n"
+        );
+        let _ = socket.write_all(start.as_bytes()).await;
         let chunk = format!(
-            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":16000,\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
+            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":{rate},\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
             pcm.len()
         );
         let _ = socket.write_all(chunk.as_bytes()).await;
-        let _ = socket.write_all(pcm).await;
+        let _ = socket.write_all(&pcm).await;
         let _ = socket
             .write_all(b"{\"type\":\"audio-stop\",\"data\":{}}\n")
             .await;
@@ -186,6 +188,71 @@ async fn empty_utterance_plays_no_match() {
 
     let done = next_text(&mut socket).await;
     assert_eq!(done["t"], "playback_done");
+
+    // ACK so the hub can leave wait_playback_ack; connection should stay usable.
+    socket
+        .send(Message::Text(json!({"t":"playback_done"}).to_string()))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    socket.close(None).await.unwrap();
+}
+
+#[tokio::test]
+async fn piper_22050_is_resampled_to_16khz_on_the_wire() {
+    let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let asr_port = asr.local_addr().unwrap().port();
+    let tts_port = tts.local_addr().unwrap().port();
+    // One second of silence at Piper's native rate.
+    tokio::spawn(fake_asr(asr, ""));
+    tokio::spawn(fake_tts_at_rate(tts, 22_050, vec![0_u8; 22_050 * 2]));
+    let addr = spawn_voice_hub(asr_port, tts_port).await;
+
+    let mut socket = connect_audio(addr, "secret", "panel-kitchen").await;
+    socket
+        .send(Message::Text(
+            json!({"t":"start","cause":"tap"}).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(next_text(&mut socket).await["t"], "mode");
+
+    socket.send(Message::Binary(vec![0_u8; 64])).await.unwrap();
+    socket
+        .send(Message::Text(json!({"t":"end_of_speech"}).to_string()))
+        .await
+        .unwrap();
+
+    let start = next_text(&mut socket).await;
+    assert_eq!(start["t"], "playback_start");
+    assert_eq!(start["rate"], 16000);
+    assert_eq!(start["text"], NO_MATCH_DE);
+
+    let mut pcm = Vec::new();
+    loop {
+        let message = timeout(WAIT, socket.next())
+            .await
+            .expect("timed out")
+            .expect("closed")
+            .expect("socket error");
+        match message {
+            Message::Binary(bytes) => pcm.extend_from_slice(&bytes),
+            Message::Text(text) => {
+                let value: Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(value["t"], "playback_done");
+                break;
+            }
+            Message::Ping(_) | Message::Pong(_) => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(pcm.len() / 2, 16_000);
+
+    socket
+        .send(Message::Text(json!({"t":"playback_done"}).to_string()))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
