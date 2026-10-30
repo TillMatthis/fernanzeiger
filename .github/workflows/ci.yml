@@ -1,12 +1,15 @@
 # Sanity CI: hub, Android frame unit checks, ESP32 host tests.
 # No remote firmware build (flash locally when needed).
+#
+# Auto runs are off while GitHub Actions is over budget. Re-enable `push` /
+# `pull_request` below when billing allows. Until then use:
+#   scripts/voice_v1a_smoke.sh
+#   or Actions → ci → Run workflow
 
 name: ci
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
