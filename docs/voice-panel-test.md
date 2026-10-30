@@ -23,9 +23,17 @@ docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|tu
 | Full reply | `playback pcm N bytes @ 16000 Hz` then spoken answer; hub: `voice playback ack` |
 | STT diagnosis | Hub: `voice utterance … peak=… mean_abs=…` then `voice turn stt=empty\|unmatched\|ok …` |
 
-`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases (V1b: expand sentences — keep STP). `stt=unmatched` → Assist.
+`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases (V1b: expand `deploy/voice/custom_sentences/de/sentences.yaml`, recreate STP). `stt=unmatched` → Assist.
 
 **Board (Oct 2026):** wire+playback OK. Working transcript example: `schalte Licht in der Küche aus/ein`. High-peak `stt=empty` = wording outside the trained phrase list, not a mic failure. Red `TCP_CLOSED_FIN` / `transport_ws` **after** `playback pcm` + ACK is normal socket hang-up — only mid-phrase FIN was the old cut-off bug.
+
+**V1b retrain (hub host):**
+```bash
+cd ~/fernanzeiger && git pull   # pick up custom_sentences
+cd deploy/voice && docker compose up -d --force-recreate speech-to-phrase
+docker compose logs -f speech-to-phrase   # wait for train
+```
+Then retry natural variants („Schalte das Licht…“, „Licht Küche aus“, „mach das Licht…“).
 
 ## Build / flash
 

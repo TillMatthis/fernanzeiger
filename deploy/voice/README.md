@@ -31,7 +31,22 @@ docker compose logs -f speech-to-phrase   # wait until training finishes
 
 First Speech-to-Phrase start downloads models and trains on HA entities; that can take several minutes. Piper downloads Thorsten on first synthesize.
 
-For **Frag Grok** (V3 later): add an HA sentence trigger / custom sentence on the Pi so Speech-to-Phrase trains it; `custom_sentences/de/` is only for optional list overrides.
+### V1b — wider German house phrases
+
+`custom_sentences/de/sentences.yaml` extends Speech-to-Phrase with natural light/area wording
+(e.g. with/without „das“, „mach …“, „Licht Küche aus“). After editing:
+
+```bash
+cd deploy/voice
+docker compose up -d --force-recreate speech-to-phrase
+docker compose logs -f speech-to-phrase   # wait until retrain finishes
+```
+
+Hub diagnosis: `stt=empty` + high `peak` → wording still outside the trained list (add more
+sentences here). `stt=ok` + HA „nicht verstanden“ → Assist exposure / intent, not STT.
+Do **not** swap ASR in V1 — freer STT stays V3 (Wyoming / xAI).
+
+For **Frag Grok** (V3 later): also add an HA sentence trigger on the Pi so training picks it up.
 
 ## Measure
 
