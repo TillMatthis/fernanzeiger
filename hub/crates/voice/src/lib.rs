@@ -14,6 +14,8 @@ mod wyoming;
 
 pub use asr_pcm::{peak_mean_abs, prepare_for_asr};
 pub use config::VoiceConfig;
-pub use pipeline::{run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE, SAMPLE_RATE};
+pub use pipeline::{
+    is_no_match_reply, run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE, SAMPLE_RATE,
+};
 pub use resample::resample_s16le_mono;
 pub use wyoming::{synthesize, transcribe, WyomingError};

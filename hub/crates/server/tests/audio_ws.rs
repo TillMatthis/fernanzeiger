@@ -256,6 +256,50 @@ async fn piper_22050_is_resampled_to_16khz_on_the_wire() {
 }
 
 #[tokio::test]
+async fn hub_keeps_socket_open_until_playback_ack() {
+    let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let asr_port = asr.local_addr().unwrap().port();
+    let tts_port = tts.local_addr().unwrap().port();
+    tokio::spawn(fake_asr(asr, ""));
+    tokio::spawn(fake_tts(tts));
+    let addr = spawn_voice_hub(asr_port, tts_port).await;
+
+    let mut socket = connect_audio(addr, "secret", "panel-kitchen").await;
+    socket
+        .send(Message::Text(
+            json!({"t":"start","cause":"tap"}).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(next_text(&mut socket).await["t"], "mode");
+    socket.send(Message::Binary(vec![0_u8; 64])).await.unwrap();
+    socket
+        .send(Message::Text(json!({"t":"end_of_speech"}).to_string()))
+        .await
+        .unwrap();
+
+    assert_eq!(next_text(&mut socket).await["t"], "playback_start");
+    let _ = next_binary(&mut socket).await;
+    assert_eq!(next_text(&mut socket).await["t"], "playback_done");
+
+    // Hub must not FIN while waiting for ACK — socket stays readable/open.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let still_open = timeout(Duration::from_millis(50), socket.next()).await;
+    assert!(
+        matches!(still_open, Err(_)),
+        "expected idle open socket (timeout), got {still_open:?}"
+    );
+
+    socket
+        .send(Message::Text(json!({"t":"playback_done"}).to_string()))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    socket.close(None).await.unwrap();
+}
+
+#[tokio::test]
 async fn audio_absent_without_voice_config() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

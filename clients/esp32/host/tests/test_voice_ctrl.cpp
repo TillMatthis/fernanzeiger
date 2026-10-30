@@ -42,3 +42,23 @@ TEST_CASE("voice_ctrl: stereo mono round trip") {
   CHECK(back[2] == -75);
   CHECK(back[3] == -75);
 }
+
+TEST_CASE("voice_ctrl: energy VAD ends after speech then silence") {
+  EnergyVad vad;
+  vad.min_speech_chunks = 2;
+  vad.silence_chunks_end = 2;
+  vad.min_chunks_before_end = 4;
+  vad.speech_thresh = 500;
+
+  std::int16_t quiet[8] = {};
+  std::int16_t loud[8];
+  for (auto& s : loud) s = 2000;
+
+  CHECK_FALSE(vad.on_chunk(quiet, 8));
+  CHECK_FALSE(vad.on_chunk(loud, 8));
+  CHECK_FALSE(vad.on_chunk(loud, 8));
+  CHECK_FALSE(vad.on_chunk(quiet, 8));
+  CHECK(vad.on_chunk(quiet, 8));
+  CHECK(vad.heard_speech);
+  CHECK(vad.speech_chunks >= 2);
+}

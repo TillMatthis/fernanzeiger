@@ -68,7 +68,8 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 2. Wait for log `fz_voice: hub live set ready; /audio allowed` (after first Snapshot+Config).  
    Taps before that log `tap ignored: wait for hub snapshot+config` and do **not** open `/audio`.
 3. Tap the assistant tile.
-4. Within ~4 s say a house command (e.g. „Schalte das Licht in der Küche aus“).
+4. Within ~4 s say a house command (e.g. „Schalte das Licht in der Küche aus“).  
+   The panel ends early after speech + ~0.5 s silence (`energy VAD end` in the log); the 4 s window is only the max.
 5. Expect: eyes → listening / thinking / speaking (hub cues), light changes, spoken reply on the speaker.
 
 **Note:** Temporal isolation (item 1) only orders voice vs hub dump. Idle hub DRAM crash is fixed by item 2 (frame-scoped snapshot) — see `docs/esp32-memory-phase-f.md`.
@@ -85,11 +86,12 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | Empty / wrong STT | Speak sooner; raise listen ms; Assist phrases |
 | No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
 | Wrong pitch / crackle | Hub must send `playback_start rate=16000`; if log shows 22050, redeploy hub (wire resample). Panel fallback-resamples only as defense. |
-| Early `TCP_CLOSED_FIN` mid-reply | Hub should wait for panel `playback_done` ACK; redeploy hub+flash if still closing early. |
+| Early `TCP_CLOSED_FIN` / cut-off / stutter @ rate=16000 | Flash panel with PCM inbox fix (AudioLink no longer drops binary chunks). Expect `playback pcm N bytes` then full reply. |
 | Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
 | Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
 | Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |
-| Hub `stt=unmatched` | Assist / Speech-to-Phrase phrases for that command. |
+| Hub `stt=unmatched` | Assist did not run the intent (HA „nicht verstanden“ variants count). |
+| Hub `stt=ok` + odd transcript (e.g. `lichter ausschalten`) | Expose the light to Assist / retrain Speech-to-Phrase; use the Assist sentence form. |
 | Hub `stt=ok` but wrong action | HA intent / area exposure. |
 
-ESP-SR (VAD, AEC) is not in this cut — the listen window is fixed.
+ESP-SR (VAD, AEC) is not in this cut — energy VAD may end early after speech; max window is still `listen_ms`.
