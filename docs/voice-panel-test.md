@@ -4,6 +4,27 @@ Hub `/audio` + engines must already be up (`voice: true` on `/health`). Then fla
 
 Codec I2S is a **boot-time DMA owner** (with C6 SDIO) — see `docs/esp32-memory-architecture.md` Phase E. Do not expect codec init on first tap.
 
+## V1a wire contract (16 kHz + ACK)
+
+After pulling a build that includes Voice V1a (hub resample + playback ACK):
+
+**Hub (Proxmox):**
+```bash
+cd ~/fernanzeiger && git pull
+docker compose -f deploy/compose.yaml up --build -d
+docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|turn|playback)'
+```
+
+**Panel:** flash the same commit, then tap-to-talk.
+
+| Expect | Log |
+| --- | --- |
+| Wire rate | Panel: `playback_start rate=16000` (not 22050) |
+| Full reply | No early `TCP_CLOSED_FIN` mid-phrase; hub: `voice playback ack` |
+| STT diagnosis | Hub: `voice utterance … peak=… mean_abs=…` then `voice turn stt=empty\|unmatched\|ok …` |
+
+`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases. `stt=unmatched` → Assist.
+
 ## Build / flash
 
 In `menuconfig` → Fernanzeiger → Network:

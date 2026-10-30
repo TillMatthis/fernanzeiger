@@ -14,7 +14,9 @@ use axum::routing::get;
 use axum::Router;
 use fernanzeiger_core::FrameTarget;
 use fernanzeiger_proto::Assistant;
-use fernanzeiger_voice::{run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE};
+use fernanzeiger_voice::{
+    peak_mean_abs, run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
+};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -114,9 +116,9 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                         let utterance = std::mem::take(&mut pcm);
                         let pcm_bytes = utterance.len();
                         let pcm_ms = pcm_bytes / ((SAMPLE_RATE as usize) * 2 / 1000).max(1);
-                        let (peak, rms) = pcm_peak_rms(&utterance);
+                        let (peak, mean_abs) = peak_mean_abs(&utterance);
                         eprintln!(
-                            "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms} peak={peak} rms={rms}"
+                            "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms} peak={peak} mean_abs={mean_abs}"
                         );
                         match process_turn(&state, &voice, utterance).await {
                             Ok(result) => {
@@ -207,26 +209,6 @@ enum Outbound {
 
 fn error_msg(text: &str) -> String {
     json!({"t":"error","text": text}).to_string()
-}
-
-/// Peak and mean absolute sample level for STT diagnosis (silence vs loud miss).
-fn pcm_peak_rms(pcm: &[u8]) -> (i16, u32) {
-    let samples = pcm.len() / 2;
-    if samples == 0 {
-        return (0, 0);
-    }
-    let mut peak: u32 = 0;
-    let mut sum_abs: u64 = 0;
-    for i in 0..samples {
-        let s = i16::from_le_bytes([pcm[i * 2], pcm[i * 2 + 1]]);
-        let a = u32::from(s.unsigned_abs());
-        if a > peak {
-            peak = a;
-        }
-        sum_abs += u64::from(a);
-    }
-    let mean_abs = (sum_abs / samples as u64) as u32;
-    (peak.min(u32::from(i16::MAX as u16)) as i16, mean_abs)
 }
 
 fn is_playback_done_ctrl(text: &str) -> bool {

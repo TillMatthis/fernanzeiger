@@ -2,6 +2,7 @@
 //!
 //! The Home Assistant call is injected so tests do not need a live HA socket.
 
+use crate::asr_pcm::prepare_for_asr;
 use crate::resample::resample_s16le_mono;
 use crate::wyoming::{self, WyomingError};
 
@@ -44,14 +45,19 @@ where
     F: FnOnce(String) -> Fut,
     Fut: std::future::Future<Output = Result<String, String>>,
 {
-    let transcript = wyoming::transcribe(
-        turn.asr_host,
-        turn.asr_port,
-        turn.pcm,
-        SAMPLE_RATE,
-        turn.language,
-    )
-    .await?;
+    let asr_pcm = prepare_for_asr(turn.pcm);
+    let transcript = if asr_pcm.is_empty() {
+        String::new()
+    } else {
+        wyoming::transcribe(
+            turn.asr_host,
+            turn.asr_port,
+            &asr_pcm,
+            SAMPLE_RATE,
+            turn.language,
+        )
+        .await?
+    };
 
     if transcript.is_empty() {
         let (reply_pcm, reply_rate) =
@@ -153,6 +159,14 @@ mod tests {
             .unwrap();
     }
 
+    fn loud_pcm(samples: usize) -> Vec<u8> {
+        let mut pcm = Vec::with_capacity(samples * 2);
+        for _ in 0..samples {
+            pcm.extend_from_slice(&1_000_i16.to_le_bytes());
+        }
+        pcm
+    }
+
     #[tokio::test]
     async fn empty_transcript_skips_conversation() {
         let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -162,6 +176,7 @@ mod tests {
         tokio::spawn(fake_asr(asr, ""));
         tokio::spawn(fake_tts(tts));
 
+        // Silence is trimmed → no ASR call → empty transcript.
         let result = run_house_turn(
             HouseTurn {
                 pcm: &[0; 32],
@@ -190,10 +205,11 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "Licht Küche aus"));
         tokio::spawn(fake_tts(tts));
+        let pcm = loud_pcm(64);
 
         let result = run_house_turn(
             HouseTurn {
-                pcm: &[0; 32],
+                pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
                 tts_host: "127.0.0.1",
@@ -230,10 +246,11 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "Licht aus"));
         tokio::spawn(fake_tts_pcm(tts, 22_050, vec![0_u8; 22_050 * 2]));
+        let pcm = loud_pcm(64);
 
         let result = run_house_turn(
             HouseTurn {
-                pcm: &[0; 32],
+                pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
                 tts_host: "127.0.0.1",
