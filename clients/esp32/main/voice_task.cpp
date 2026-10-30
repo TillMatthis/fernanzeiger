@@ -127,6 +127,8 @@ void play_reply(fz::net::AudioLink& link) {
                    ctrl.text.c_str());
           (void)fz::board::audio_set_playback_rate(static_cast<int>(rate));
         } else if (ctrl.kind == fz::audio::CtrlKind::PlaybackDone) {
+          // Let I2S DMA drain the last queued frames before ACK / hang_up.
+          vTaskDelay(pdMS_TO_TICKS(80));
           link.send_text(fz::audio::make_playback_done());
           return;
         } else if (ctrl.kind == fz::audio::CtrlKind::Error) {

@@ -65,7 +65,8 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
 | Wrong pitch / crackle | Hub must send `playback_start rate=16000`; if log shows 22050, redeploy hub (wire resample). Panel fallback-resamples only as defense. |
 | Early `TCP_CLOSED_FIN` mid-reply | Hub should wait for panel `playback_done` ACK; redeploy hub+flash if still closing early. |
-| `voice turn … transcript=` empty in hub log | Mic timing / listen_ms / gain — not Assist. |
-| Transcript set but reply is „nicht verstanden“ | Assist / Speech-to-Phrase phrases for that command. |
+| Hub `stt=empty` (transcript `""`) | Mic timing / listen_ms / gain; check `voice utterance … ms≈` (very short ≈ silence). |
+| Hub `stt=unmatched` | Assist / Speech-to-Phrase phrases for that command. |
+| Hub `stt=ok` but wrong action | HA intent / area exposure. |
 
 ESP-SR (VAD, AEC) is not in this cut — the listen window is fixed.

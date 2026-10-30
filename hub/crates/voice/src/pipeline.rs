@@ -127,25 +127,26 @@ mod tests {
     }
 
     async fn fake_tts(listener: TcpListener) {
+        fake_tts_pcm(listener, 16_000, b"REPLY".to_vec()).await;
+    }
+
+    async fn fake_tts_pcm(listener: TcpListener, rate: u32, pcm: Vec<u8>) {
         let (mut socket, _) = listener.accept().await.unwrap();
         {
             let mut reader = BufReader::new(&mut socket);
             let mut line = String::new();
             reader.read_line(&mut line).await.unwrap();
         }
-        let pcm = b"REPLY";
-        socket
-            .write_all(
-                b"{\"type\":\"audio-start\",\"data\":{\"rate\":16000,\"width\":2,\"channels\":1}}\n",
-            )
-            .await
-            .unwrap();
+        let start = format!(
+            "{{\"type\":\"audio-start\",\"data\":{{\"rate\":{rate},\"width\":2,\"channels\":1}}}}\n"
+        );
+        socket.write_all(start.as_bytes()).await.unwrap();
         let chunk = format!(
-            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":16000,\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
+            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":{rate},\"width\":2,\"channels\":1}},\"payload_length\":{}}}\n",
             pcm.len()
         );
         socket.write_all(chunk.as_bytes()).await.unwrap();
-        socket.write_all(pcm).await.unwrap();
+        socket.write_all(&pcm).await.unwrap();
         socket
             .write_all(b"{\"type\":\"audio-stop\",\"data\":{}}\n")
             .await
@@ -219,5 +220,32 @@ mod tests {
         let (out, rate) = normalize_reply_pcm(pcm, 22_050);
         assert_eq!(rate, SAMPLE_RATE);
         assert_eq!(out.len() / 2, 16_000);
+    }
+
+    #[tokio::test]
+    async fn piper_22050_reply_is_normalized_on_the_wire() {
+        let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asr_addr = asr.local_addr().unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_asr(asr, "Licht aus"));
+        tokio::spawn(fake_tts_pcm(tts, 22_050, vec![0_u8; 22_050 * 2]));
+
+        let result = run_house_turn(
+            HouseTurn {
+                pcm: &[0; 32],
+                asr_host: "127.0.0.1",
+                asr_port: asr_addr.port(),
+                tts_host: "127.0.0.1",
+                tts_port: tts_addr.port(),
+                language: "de",
+            },
+            |_text| async { Ok("Okay".into()) },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result.reply_rate, SAMPLE_RATE);
+        assert_eq!(result.reply_pcm.len() / 2, 16_000);
     }
 }

@@ -112,10 +112,22 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                         capturing = false;
                         cue_preset(&state, &frame_id, "denkt_laedt");
                         let utterance = std::mem::take(&mut pcm);
+                        let pcm_bytes = utterance.len();
+                        let pcm_ms = pcm_bytes / ((SAMPLE_RATE as usize) * 2 / 1000).max(1);
+                        eprintln!(
+                            "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms}"
+                        );
                         match process_turn(&state, &voice, utterance).await {
                             Ok(result) => {
+                                let stt = if result.transcript.is_empty() {
+                                    "empty"
+                                } else if result.matched {
+                                    "ok"
+                                } else {
+                                    "unmatched"
+                                };
                                 eprintln!(
-                                    "voice turn frame={frame_id} matched={} rate={} transcript={:?} reply={:?}",
+                                    "voice turn frame={frame_id} stt={stt} matched={} rate={} transcript={:?} reply={:?}",
                                     result.matched,
                                     result.reply_rate,
                                     result.transcript,
