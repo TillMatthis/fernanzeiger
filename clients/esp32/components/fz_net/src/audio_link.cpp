@@ -29,19 +29,31 @@ struct AudioLink::Impl {
   bool assemble_binary = false;
   bool open = false;
 
-  void push(Heard h) {
+  bool append_pcm(const char* bytes, std::size_t n) {
+    if (bytes == nullptr || n == 0) return true;
+    if (pcm_inbox.size() + n > kMaxPcmBytes) {
+      ESP_LOGW(TAG, "PCM inbox full (%u B); drop %u B", static_cast<unsigned>(pcm_inbox.size()),
+               static_cast<unsigned>(n));
+      return false;
+    }
+    if (!pcm_inbox.append(bytes, n)) {
+      ESP_LOGE(TAG, "PCM inbox append failed");
+      return false;
+    }
+    return true;
+  }
+
+  void push_control(Heard h) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (h.kind == Heard::Kind::Binary) {
-      if (pcm_inbox.size() + h.bytes.size() > kMaxPcmBytes) {
-        ESP_LOGW(TAG, "PCM inbox full (%u B); drop chunk", static_cast<unsigned>(pcm_inbox.size()));
-        return;
-      }
-      if (!pcm_inbox.append(reinterpret_cast<const char*>(h.bytes.data()), h.bytes.size())) {
-        ESP_LOGE(TAG, "PCM inbox append failed");
-      }
+    // Never drop Closed — voice_task must see socket death.
+    while (heard.size() >= kMaxHeard) {
+      if (heard.front().kind == Heard::Kind::Closed) break;
+      heard.pop_front();
+    }
+    if (heard.size() >= kMaxHeard) {
+      ESP_LOGW(TAG, "control queue full; drop incoming %d", static_cast<int>(h.kind));
       return;
     }
-    if (heard.size() >= kMaxHeard) heard.pop_front();
     heard.push_back(std::move(h));
   }
 };
@@ -85,7 +97,7 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
     switch (event_id) {
       case WEBSOCKET_EVENT_CONNECTED:
         self->impl_->open = true;
-        self->impl_->push({Heard::Kind::Opened, {}, {}});
+        self->impl_->push_control({Heard::Kind::Opened, {}, {}});
         ESP_LOGI(TAG, "connected to %s", self->url_.c_str());
         break;
       case WEBSOCKET_EVENT_DATA: {
@@ -112,12 +124,14 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
         }
         if (data->payload_offset + data->data_len < data->payload_len) break;
         if (self->impl_->assemble_binary) {
-          Heard h;
-          h.kind = Heard::Kind::Binary;
-          h.bytes = self->impl_->assemble.take_bytes();
-          self->impl_->push(std::move(h));
+          std::lock_guard<std::mutex> lock(self->impl_->mutex);
+          const std::size_t n = self->impl_->assemble.size();
+          (void)self->impl_->append_pcm(self->impl_->assemble.data(), n);
+          self->impl_->assemble.clear();
+          ESP_LOGD(TAG, "PCM inbox now %u B", static_cast<unsigned>(self->impl_->pcm_inbox.size()));
         } else {
-          self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string(), {}});
+          self->impl_->push_control(
+              {Heard::Kind::Text, self->impl_->assemble.take_string(), {}});
         }
         self->impl_->assemble_expected = 0;
         break;
@@ -126,10 +140,10 @@ esp_err_t AudioLink::dial(const std::string& ws_url) {
       case WEBSOCKET_EVENT_ERROR:
         if (self->impl_->open) {
           self->impl_->open = false;
-          self->impl_->push({Heard::Kind::Closed, {}, {}});
+          self->impl_->push_control({Heard::Kind::Closed, {}, {}});
           ESP_LOGW(TAG, "audio socket closed (event %d)", static_cast<int>(event_id));
         } else if (event_id == WEBSOCKET_EVENT_ERROR) {
-          self->impl_->push({Heard::Kind::Closed, {}, {}});
+          self->impl_->push_control({Heard::Kind::Closed, {}, {}});
           ESP_LOGW(TAG, "audio socket error before open");
         }
         break;
@@ -161,14 +175,23 @@ void AudioLink::send_binary(const void* data, std::size_t len) {
 }
 
 void AudioLink::hang_up() {
+  // Mark closed first so DISCONNECTED/ERROR after a normal hang-up does not
+  // look like a mid-playback failure (IDF still prints transport E lines).
+  impl_->open = false;
   if (impl_->client != nullptr) {
+    const esp_log_level_t prev_ws = esp_log_level_get("websocket_client");
+    const esp_log_level_t prev_tr = esp_log_level_get("transport_ws");
+    // NONE: IDF prints TCP_CLOSED_FIN at ERROR; WARN would still show red E lines.
+    esp_log_level_set("websocket_client", ESP_LOG_NONE);
+    esp_log_level_set("transport_ws", ESP_LOG_NONE);
     if (esp_websocket_client_is_connected(impl_->client)) {
       esp_websocket_client_close(impl_->client, pdMS_TO_TICKS(1000));
     }
     esp_websocket_client_destroy(impl_->client);
     impl_->client = nullptr;
+    esp_log_level_set("websocket_client", prev_ws);
+    esp_log_level_set("transport_ws", prev_tr);
   }
-  impl_->open = false;
   impl_->assemble.clear();
   impl_->assemble_expected = 0;
   {

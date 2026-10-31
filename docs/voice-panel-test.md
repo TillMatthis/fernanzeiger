@@ -6,7 +6,7 @@ Codec I2S is a **boot-time DMA owner** (with C6 SDIO) — see `docs/esp32-memory
 
 ## V1a wire contract (16 kHz + ACK)
 
-After pulling a build that includes Voice V1a (hub resample + playback ACK):
+After pulling a build that includes Voice V1a (hub resample + playback ACK + panel PCM inbox):
 
 **Hub (Proxmox):**
 ```bash
@@ -15,15 +15,25 @@ docker compose -f deploy/compose.yaml up --build -d
 docker compose -f deploy/compose.yaml logs -f hub | grep -E 'voice (utterance|turn|playback)'
 ```
 
-**Panel:** flash the same commit, then tap-to-talk.
+**Panel:** flash PR **#69** tip (`cursor/audio-pcm-inbox-harden-3664`, commit `c52b397` or later) until that lands on `main`. Must log `playback pcm N bytes` — older builds drop TTS chunks. Then tap-to-talk.
 
 | Expect | Log |
 | --- | --- |
 | Wire rate | Panel: `playback_start rate=16000` (not 22050) |
-| Full reply | No early `TCP_CLOSED_FIN` mid-phrase; hub: `voice playback ack` |
+| Full reply | `playback pcm N bytes @ 16000 Hz` then spoken answer; hub: `voice playback ack` |
 | STT diagnosis | Hub: `voice utterance … peak=… mean_abs=…` then `voice turn stt=empty\|unmatched\|ok …` |
 
-`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases. `stt=unmatched` → Assist.
+`stt=empty` + low `peak` → mic/gain/timing. `stt=empty` + high `peak` → Speech-to-Phrase phrases (V1b: expand `deploy/voice/custom_sentences/de/sentences.yaml`, recreate STP). `stt=unmatched` → Assist.
+
+**Board (Oct 2026):** wire+playback OK. Working transcript example: `schalte Licht in der Küche aus/ein`. High-peak `stt=empty` = wording outside the trained phrase list, not a mic failure. Red `TCP_CLOSED_FIN` / `transport_ws` **after** `playback pcm` + ACK is normal socket hang-up — only mid-phrase FIN was the old cut-off bug.
+
+**V1b retrain (hub host):**
+```bash
+cd ~/fernanzeiger && git pull   # pick up custom_sentences
+cd deploy/voice && docker compose up -d --force-recreate speech-to-phrase
+docker compose logs -f speech-to-phrase   # wait for train
+```
+Then retry natural variants („Schalte das Licht…“, „Licht Küche aus“, „mach das Licht…“).
 
 ## Build / flash
 
@@ -44,10 +54,13 @@ grep SPIRAM_MALLOC_ sdkconfig
 ```
 
 ```bash
+# PCM inbox harden (PR #69) — until merged, do not flash plain main for playback proof
+git fetch && git checkout cursor/audio-pcm-inbox-harden-3664 && git pull
 cd clients/esp32
-idf.py set-target esp32p4
-idf.py menuconfig
-idf.py build flash monitor
+idf.py set-target esp32p4   # once per tree
+# idf.py menuconfig         # only if Wi-Fi / hub URL / audio token need a change
+idf.py -p /dev/cu.usbmodem5CF71088221 build flash monitor
+# tip must include c52b397 (or later); expect: playback pcm NNNNN bytes @ 16000 Hz
 ```
 
 Speaker on the `SPK` PH2.0 header.
@@ -87,6 +100,7 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | No sound | Speaker wiring / `PA_CTRL`; volume in `board_audio` |
 | Wrong pitch / crackle | Hub must send `playback_start rate=16000`; if log shows 22050, redeploy hub (wire resample). Panel fallback-resamples only as defense. |
 | Early `TCP_CLOSED_FIN` / cut-off / stutter @ rate=16000 | Flash panel with PCM inbox fix (AudioLink no longer drops binary chunks). Expect `playback pcm N bytes` then full reply. |
+| Red `TCP_CLOSED_FIN` **after** full `playback pcm` + hub ack | Expected: panel `hang_up` / peer close. Ignore unless audio was cut mid-phrase. |
 | Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
 | Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
 | Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |

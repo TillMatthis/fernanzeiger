@@ -82,6 +82,7 @@ class PsramAssemble {
   }
 
   std::size_t size() const { return size_; }
+  const char* data() const { return data_; }
 
  private:
   static constexpr std::uint32_t kCaps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;

@@ -136,10 +136,10 @@ STT+HA (to switch)              863.2 ms OK
 STT alone is ~120 ms over the 500 ms budget; **STT+HA to switch (863 ms) is under the 1.3 s budget**, so V0 is accepted. xAI STT not measured yet (V3). Pronunciation-guess warnings for English / junk Assist names are expected until Assist exposure is cleaned further.
 
 | V1 | Hub: `/audio`, the token, Wyoming, `conversation/process`, Piper back. Hub side done (mock Wyoming tests). Left: `fz_sim` mic client against a live Zotac + HA. | A command spoken into the laptop switches a light and the answer plays. |
-| V1a | Wire contract: hub always emits 16 kHz to the panel (resample Piper if needed); wait for panel `playback_done` ACK before FIN; hub logs transcript/matched per turn. Panel plays 1:1 at capture rate. | `playback_start rate=16000`; full reply without crackle/cut-off; hub log shows transcript. |
-| V1b | STT/Assist diagnosis from hub transcript logs (listen_ms, phrases). Optional panel PCM ringbuffer if UI still starves I2S. | House commands match; „nicht verstanden“ only when truly unmatched. |
+| V1a | Wire contract: hub always emits 16 kHz to the panel (resample Piper if needed); wait for panel `playback_done` ACK before FIN; hub logs transcript/matched per turn. Panel plays 1:1 at capture rate. PCM inbox so TTS chunks are not dropped. | **Board OK (Oct 2026):** `playback_start rate=16000`, `playback pcm N bytes @ 16000 Hz`, full reply, hub `voice playback ack`. Post-ACK `TCP_CLOSED_FIN` is normal hang-up, not mid-phrase cut-off. |
+| V1b | STT/Assist diagnosis from hub transcript logs (listen_ms, phrases). Expand Speech-to-Phrase via `deploy/voice/custom_sentences/de/sentences.yaml` when logs show high-peak `stt=empty` (do not swap ASR — freer STT stays V3/Wyoming). | After STP retrain: natural light/area wording matches; „nicht verstanden“ only when truly unmatched. |
 | V2 | Panel: codec in/out (BSP ES8311/ES7210), tap to talk → `/audio`, playback. Fixed listen window (no ESP-SR VAD yet). Set `FZ_AUDIO_TOKEN` to match the hub. | Tap the assistant on the board; a spoken house command switches a light and the answer plays. |
-| V3 | Grok mode: entry phrase and tile, xAI STT and chat, the follow-up window, the external mark. | A short conversation with Grok from the panel. |
+| V3 | Freer STT path (Wyoming swap and/or xAI): house commands without exact STP wording; plus Grok mode (entry phrase/tile, chat window, external mark). | Natural German house commands work; short Grok conversation from the panel. |
 | S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |
 | V4 | `speak` and the announcement sounds. | An agent makes the panel speak. |
 | V5 | Wake word: stock WakeNet, then the microWakeWord spike and the character name. | The panel wakes on the name, also while it plays audio. |
@@ -151,7 +151,7 @@ V0 and V1 need no board. V6 can run in parallel as soon as the samples exist.
 
 | Risk | Answer |
 | --- | --- |
-| Speech-to-Phrase misses German commands said differently | Its phrases follow Home Assistant's sentence templates; add our own sentences. V0 measures the hit rate. |
+| Speech-to-Phrase misses German commands said differently | Its phrases follow Home Assistant's sentence templates; add our own sentences (V1b). Board (Oct 2026): exact `schalte Licht in der Küche aus/ein` works; other wording → `stt=empty` with high `peak`. Product preference: freer house STT (not phrase-locked) — that is a Wyoming/xAI swap (V3), not more V1 phrase training. |
 | The N5100 is too slow for something added later (local free speech) | The engines are behind Wyoming; a faster box takes them over without a change in the hub. |
 | microWakeWord does not port to the P4 without ESPHome | Stock WakeNet stays; Espressif's training for a custom word. |
 | The cloned voice set has artefacts, and Piper learns them | Filter harder; more and cleaner samples; fewer sentences of higher quality. |
