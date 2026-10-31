@@ -108,7 +108,46 @@ Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach
 - Schritt 1 (Hub stateful Resampler) baut auf aktuellem `main` auf.
 - Ältere #69-Docs („freies STT = V3“) werden durch diesen Plan überstimmt.
 
-## Bezug zum alten Konzept
+## Mehrphasen-Gesamtplan (gemeinsam)
+
+Das ist der **eine** Bau-Fahrplan. Alte Konzept-Phasen (V0–V6) und dieser Stufenplan
+sind zusammengeführt: Erledigtes bleibt erledigt; der freie lokale Pfad läuft über
+Schritte 1–6 (dann optional 7–9).
+
+```
+Erledigt (Konzept + Board)
+  V0     Engines/Messung auf Zotac (STP+Piper)
+  V1/V2  /audio Hub+Panel Tap-to-Talk
+  V1a    16 kHz Wire + ACK + Panel-PCM-Inbox  ← PR #69 auf main
+
+Nächste Bau-Phasen (dieser Plan)
+  1  Hub: stateful gefilterter Resampler (16 kHz Policy)
+  2  SttEngine + Whistle (Cactus), STP Fallback
+  3  HouseBrain: conversation/process + klare Miss-Fehler
+  4  TtsEngine + Piper (Ports) — feste Befehle E2E über Ports
+  5  Router + Needle (nur Routing) + Confidence-Gate  ← freie Sprache
+  6  DE-Testset + Latenz (&lt; ~1,3 s) messen
+
+Später / optional
+  7  Needle Fine-Tune (nur wenn 6 zu schwach)
+  8  TTS-Bake-off (Piper / Pocket / Kokoro)
+  9  Barge-in / Full-Duplex (AEC Panel)
+
+Konzept-Rest (Hintergrund, nicht ersetzt)
+  V4 speak/Announce · V5 Wake-Word · V6 Charakterstimme Piper
+  (Grok-Chat = ChatBrain nach Schritt 5; kein Cloud-STT)
+```
+
+| Alte Phase | Status im gemeinsamen Plan |
+| --- | --- |
+| V0 | erledigt (Zahlen in `voice-concept.md`) |
+| V1 / V2 Panel-Pfad | erledigt (Board) |
+| V1a Wire/ACK/Inbox | erledigt (#69) |
+| V1b STP-Phrasen erweitern | **nicht** der Hauptweg mehr; STP nur Fallback |
+| V3 freieres STT / Grok | **aufgelöst** in Schritte 2+5 (+ ChatBrain); STT lokal |
+| S1 / V4 / V5 / V6 | bleiben Konzept-Hintergrund; nach 1–6 bzw. parallel wo sinnvoll |
+
+## Bezug zum alten Konzept (Detail)
 
 | Thema | `voice-concept.md` | Dieser Plan |
 | --- | --- | --- |
