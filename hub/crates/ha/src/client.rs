@@ -92,14 +92,26 @@ impl HaHandle {
         .await
     }
 
+    /// Run Assist on `text` (`conversation/process`).
+    ///
+    /// Returns the `result.response` object (with `response_type`, `speech`,
+    /// `data`). Classify it with `fernanzeiger_voice::classify_conversation_response`
+    /// for HouseBrain miss/success (plan Step 3).
+    pub async fn conversation_response(
+        &self,
+        text: &str,
+        language: &str,
+    ) -> Result<Value, String> {
+        self.dispatch(CallKind::Conversation {
+            text: text.to_string(),
+            language: language.to_string(),
+        })
+        .await
+    }
+
     /// Run Assist on `text` (`conversation/process`). Returns the plain speech reply.
     pub async fn conversation_process(&self, text: &str, language: &str) -> Result<String, String> {
-        let response = self
-            .dispatch(CallKind::Conversation {
-                text: text.to_string(),
-                language: language.to_string(),
-            })
-            .await?;
+        let response = self.conversation_response(text, language).await?;
         Ok(speech_from_conversation(&response))
     }
 
@@ -737,6 +749,19 @@ mod tests {
         assert_eq!(speech_from_conversation(&json!({})), "");
     }
 
+    #[test]
+    fn conversation_response_doc_shape_keeps_response_type() {
+        // HouseBrain (voice) reads these fields; keep the fixture honest.
+        let response = json!({
+            "response_type": "error",
+            "data": { "code": "no_valid_targets" },
+            "speech": { "plain": { "speech": "Kein Gerät" } }
+        });
+        assert_eq!(response["response_type"], "error");
+        assert_eq!(response["data"]["code"], "no_valid_targets");
+        assert_eq!(speech_from_conversation(&response), "Kein Gerät");
+    }
+
     async fn scripted_conversation(listener: TcpListener) {
         let (stream, _) = listener.accept().await.unwrap();
         let mut socket = accept_async(stream).await.unwrap();
@@ -780,7 +805,67 @@ mod tests {
                     "success": true,
                     "result": {
                         "response": {
-                            "speech": { "plain": { "speech": "Okay" } }
+                            "response_type": "action_done",
+                            "speech": { "plain": { "speech": "Okay" } },
+                            "data": { "success": [], "failed": [] }
+                        }
+                    }
+                })
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+        let _ = timeout(Duration::from_secs(2), socket.next()).await;
+    }
+
+    async fn scripted_conversation_miss(listener: TcpListener) {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(stream).await.unwrap();
+        socket
+            .send(Message::Text(
+                r#"{"type":"auth_required","ha_version":"2024.1.0"}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        let _ = next_text(&mut socket).await;
+        socket
+            .send(Message::Text(
+                r#"{"type":"auth_ok","ha_version":"2024.1.0"}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        let subscribe = next_text(&mut socket).await;
+        assert_eq!(subscribe["type"], "subscribe_entities");
+        socket
+            .send(Message::Text(
+                r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        socket
+            .send(Message::Text(
+                r#"{"id":1,"type":"event","event":{"a":{}}}"#.to_string(),
+            ))
+            .await
+            .unwrap();
+        let call = next_text(&mut socket).await;
+        assert_eq!(call["type"], "conversation/process");
+        let id = call["id"].clone();
+        socket
+            .send(Message::Text(
+                json!({
+                    "id": id,
+                    "type": "result",
+                    "success": true,
+                    "result": {
+                        "response": {
+                            "response_type": "error",
+                            "data": { "code": "no_intent_match" },
+                            "speech": {
+                                "plain": {
+                                    "speech": "Entschuldigung, das habe ich nicht verstanden"
+                                }
+                            }
                         }
                     }
                 })
@@ -808,5 +893,29 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(speech, "Okay");
+    }
+
+    #[tokio::test]
+    async fn conversation_response_exposes_miss_code() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(scripted_conversation_miss(listener));
+        let client = HaClient::start(test_config(addr), Backoff::new(20, 2, 100));
+        let mut notices = client.subscribe();
+        timeout(Duration::from_secs(3), notices.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let response = client
+            .handle()
+            .conversation_response("irgendwas Unsinniges", "de")
+            .await
+            .unwrap();
+        assert_eq!(response["response_type"], "error");
+        assert_eq!(response["data"]["code"], "no_intent_match");
+        assert_eq!(
+            speech_from_conversation(&response),
+            "Entschuldigung, das habe ich nicht verstanden"
+        );
     }
 }

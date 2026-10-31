@@ -1,8 +1,10 @@
-//! One house-command turn: STT → conversation text → TTS.
+//! One house-command turn: STT → HouseBrain → TTS.
 //!
 //! The Home Assistant call is injected so tests do not need a live HA socket.
+//! Miss vs success comes from [`crate::HouseOutcome`], not speech heuristics.
 
 use crate::asr_pcm::prepare_for_asr;
+use crate::house::HouseOutcome;
 use crate::resample::resample_s16le_mono;
 use crate::wyoming::{self, WyomingError};
 
@@ -14,6 +16,8 @@ pub const SAMPLE_RATE: u32 = 16_000;
 pub const NO_MATCH_DE: &str = "Das habe ich nicht verstanden";
 
 /// True when Assist (or our fallback) admits it did not understand.
+///
+/// Prefer [`HouseOutcome::is_miss`] when the HA response object is available.
 pub fn is_no_match_reply(text: &str) -> bool {
     let lower = text.trim().to_lowercase();
     lower.contains("nicht verstanden") || lower.contains("not understand")
@@ -36,12 +40,15 @@ pub struct HouseTurnResult {
     pub reply_text: String,
     pub reply_pcm: Vec<u8>,
     pub reply_rate: u32,
+    /// True only for [`HouseOutcome::Success`].
     pub matched: bool,
+    /// True for Assist miss codes (`no_intent_match` / `no_valid_targets`).
+    pub house_miss: bool,
 }
 
 /// Run STT, call `conversation` with the transcript, then Piper.
 ///
-/// `conversation` receives the recognised text and returns the spoken answer.
+/// `conversation` is the HouseBrain step: returns a classified [`HouseOutcome`].
 /// An empty transcript skips HA and speaks [`NO_MATCH_DE`].
 pub async fn run_house_turn<F, Fut>(
     turn: HouseTurn<'_>,
@@ -49,7 +56,7 @@ pub async fn run_house_turn<F, Fut>(
 ) -> Result<HouseTurnResult, WyomingError>
 where
     F: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = Result<String, String>>,
+    Fut: std::future::Future<Output = Result<HouseOutcome, String>>,
 {
     let asr_pcm = prepare_for_asr(turn.pcm);
     let transcript = if asr_pcm.is_empty() {
@@ -76,7 +83,7 @@ pub async fn finish_house_turn<F, Fut>(
 ) -> Result<HouseTurnResult, WyomingError>
 where
     F: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = Result<String, String>>,
+    Fut: std::future::Future<Output = Result<HouseOutcome, String>>,
 {
     if transcript.is_empty() {
         let (reply_pcm, reply_rate) = wyoming::synthesize(tts_host, tts_port, NO_MATCH_DE).await?;
@@ -87,15 +94,28 @@ where
             reply_pcm,
             reply_rate,
             matched: false,
+            house_miss: false,
         });
     }
 
-    let reply_text = match conversation(transcript.clone()).await {
-        Ok(text) if !text.trim().is_empty() => text,
-        Ok(_) | Err(_) => NO_MATCH_DE.to_string(),
+    let outcome = match conversation(transcript.clone()).await {
+        Ok(outcome) => outcome,
+        // Caller transport errors are not Assist misses (Needle must not see them).
+        Err(_) => HouseOutcome::Failed {
+            code: "conversation".into(),
+            speech: NO_MATCH_DE.to_string(),
+        },
     };
-    // HA often says "Entschuldigung, das habe ich nicht verstanden" — still a miss.
-    let matched = !is_no_match_reply(&reply_text);
+    let reply_text = {
+        let speech = outcome.speech().trim();
+        if speech.is_empty() {
+            NO_MATCH_DE.to_string()
+        } else {
+            speech.to_string()
+        }
+    };
+    let matched = outcome.is_success();
+    let house_miss = outcome.is_miss();
     let (reply_pcm, reply_rate) = wyoming::synthesize(tts_host, tts_port, &reply_text).await?;
     let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
     Ok(HouseTurnResult {
@@ -104,6 +124,7 @@ where
         reply_pcm,
         reply_rate,
         matched,
+        house_miss,
     })
 }
 
@@ -210,6 +231,7 @@ mod tests {
         .unwrap();
 
         assert!(!result.matched);
+        assert!(!result.house_miss);
         assert_eq!(result.reply_text, NO_MATCH_DE);
         assert_eq!(result.reply_pcm, b"REPLY");
         assert_eq!(result.reply_rate, SAMPLE_RATE);
@@ -236,13 +258,16 @@ mod tests {
             },
             |text| async move {
                 assert_eq!(text, "Licht Küche aus");
-                Ok("Okay".into())
+                Ok(HouseOutcome::Success {
+                    speech: "Okay".into(),
+                })
             },
         )
         .await
         .unwrap();
 
         assert!(result.matched);
+        assert!(!result.house_miss);
         assert_eq!(result.transcript, "Licht Küche aus");
         assert_eq!(result.reply_text, "Okay");
         assert_eq!(result.reply_rate, SAMPLE_RATE);
@@ -266,7 +291,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ha_no_match_phrase_sets_matched_false() {
+    async fn ha_no_intent_match_sets_house_miss() {
         let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let asr_addr = asr.local_addr().unwrap();
@@ -284,13 +309,54 @@ mod tests {
                 tts_port: tts_addr.port(),
                 language: "de",
             },
-            |_text| async { Ok("Entschuldigung, das habe ich nicht verstanden".into()) },
+            |_text| async {
+                Ok(HouseOutcome::Miss {
+                    code: crate::HouseMissCode::NoIntentMatch,
+                    speech: "Entschuldigung, das habe ich nicht verstanden".into(),
+                })
+            },
         )
         .await
         .unwrap();
 
         assert!(!result.matched);
+        assert!(result.house_miss);
         assert_eq!(result.transcript, "lichter ausschalten");
+        assert!(is_no_match_reply(&result.reply_text));
+    }
+
+    #[tokio::test]
+    async fn ha_no_valid_targets_sets_house_miss() {
+        let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asr_addr = asr.local_addr().unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_asr(asr, "Licht Wintergarten an"));
+        tokio::spawn(fake_tts(tts));
+        let pcm = loud_pcm(64);
+
+        let result = run_house_turn(
+            HouseTurn {
+                pcm: &pcm,
+                asr_host: "127.0.0.1",
+                asr_port: asr_addr.port(),
+                tts_host: "127.0.0.1",
+                tts_port: tts_addr.port(),
+                language: "de",
+            },
+            |_text| async {
+                Ok(HouseOutcome::Miss {
+                    code: crate::HouseMissCode::NoValidTargets,
+                    speech: "Kein Gerät gefunden".into(),
+                })
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(!result.matched);
+        assert!(result.house_miss);
+        assert_eq!(result.reply_text, "Kein Gerät gefunden");
     }
 
     #[tokio::test]
@@ -312,7 +378,11 @@ mod tests {
                 tts_port: tts_addr.port(),
                 language: "de",
             },
-            |_text| async { Ok("Okay".into()) },
+            |_text| async {
+                Ok(HouseOutcome::Success {
+                    speech: "Okay".into(),
+                })
+            },
         )
         .await
         .unwrap();

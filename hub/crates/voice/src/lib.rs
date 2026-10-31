@@ -2,13 +2,15 @@
 //!
 //! Speech-to-Phrase (STT) and Piper (TTS) speak Wyoming over TCP. Whistle STT
 //! (plan Step 2) uses Cactus FFI (`libneedle.a`) when the `whistle` feature is
-//! on. The hub keeps routing here; Home Assistant only sees text via
-//! `conversation/process`. See `docs/voice-plan.md`.
+//! on. HouseBrain (Step 3) classifies HA `conversation/process` success vs miss.
+//! The hub keeps routing here; Home Assistant only sees text. See
+//! `docs/voice-plan.md`.
 
 #![forbid(unsafe_code)]
 
 mod asr_pcm;
 mod config;
+mod house;
 mod keywords;
 mod pipeline;
 mod resample;
@@ -21,6 +23,10 @@ mod whistle;
 
 pub use asr_pcm::{peak_mean_abs, prepare_for_asr};
 pub use config::VoiceConfig;
+pub use house::{
+    classify_conversation_response, speech_from_response, HouseBrain, HouseError, HouseMissCode,
+    HouseOutcome,
+};
 pub use keywords::{keywords_from_ha_names, normalize_keywords, KeywordBag};
 pub use pipeline::{
     finish_house_turn, is_no_match_reply, run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE,

@@ -14,9 +14,10 @@ use axum::routing::get;
 use axum::Router;
 use fernanzeiger_core::FrameTarget;
 use fernanzeiger_proto::Assistant;
+use fernanzeiger_ha::HaHandle;
 use fernanzeiger_voice::{
-    finish_house_turn, peak_mean_abs, run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE,
-    SAMPLE_RATE,
+    classify_conversation_response, finish_house_turn, peak_mean_abs, run_house_turn, HouseBrain,
+    HouseOutcome, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
 };
 #[cfg(feature = "whistle")]
 use fernanzeiger_voice::{SttEngine, SttRequest};
@@ -129,12 +130,15 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                                     "empty"
                                 } else if result.matched {
                                     "ok"
+                                } else if result.house_miss {
+                                    "house_miss"
                                 } else {
                                     "unmatched"
                                 };
                                 eprintln!(
-                                    "voice turn frame={frame_id} stt={stt} matched={} rate={} transcript={:?} reply={:?}",
+                                    "voice turn frame={frame_id} stt={stt} matched={} house_miss={} rate={} transcript={:?} reply={:?}",
                                     result.matched,
+                                    result.house_miss,
                                     result.reply_rate,
                                     result.transcript,
                                     result.reply_text
@@ -266,6 +270,52 @@ fn cue_preset(state: &AppState, frame_id: &str, preset: &str) {
     );
 }
 
+/// HouseBrain adapter: HA `conversation/process` → classified [`HouseOutcome`].
+struct HaHouseBrain;
+
+impl HouseBrain for HaHouseBrain {
+    fn name(&self) -> &'static str {
+        "ha-assist"
+    }
+}
+
+/// Run Assist and map the response to a HouseBrain outcome (plan Step 3).
+///
+/// Transport / config failures become [`HouseOutcome::Failed`], not Assist
+/// miss — Needle must only see `no_intent_match` / `no_valid_targets`.
+async fn house_brain_process(
+    ha: Option<&HaHandle>,
+    transcript: &str,
+    language: &str,
+) -> Result<HouseOutcome, String> {
+    let Some(ha) = ha else {
+        return Ok(HouseOutcome::Failed {
+            code: "ha_not_configured".into(),
+            speech: NO_MATCH_DE.to_string(),
+        });
+    };
+    let response = match ha.conversation_response(transcript, language).await {
+        Ok(response) => response,
+        Err(err) => {
+            eprintln!("house brain transport error: {err}");
+            return Ok(HouseOutcome::Failed {
+                code: "transport".into(),
+                speech: NO_MATCH_DE.to_string(),
+            });
+        }
+    };
+    match classify_conversation_response(&response) {
+        Ok(outcome) => Ok(outcome),
+        Err(err) => {
+            eprintln!("house brain invalid response: {err}");
+            Ok(HouseOutcome::Failed {
+                code: "invalid_response".into(),
+                speech: NO_MATCH_DE.to_string(),
+            })
+        }
+    }
+}
+
 async fn process_turn(
     state: &AppState,
     voice: &VoiceConfig,
@@ -274,17 +324,11 @@ async fn process_turn(
     let ha = state.ha().cloned();
     let language = voice.language.clone();
     let (tts_host, tts_port) = voice.tts_addr();
+    debug_assert_eq!(HaHouseBrain.name(), "ha-assist");
     let conversation = |transcript: String| {
         let ha = ha.clone();
         let language = language.clone();
-        async move {
-            let Some(ha) = ha else {
-                return Ok(NO_MATCH_DE.to_string());
-            };
-            ha.conversation_process(&transcript, &language)
-                .await
-                .or_else(|_| Ok(NO_MATCH_DE.to_string()))
-        }
+        async move { house_brain_process(ha.as_ref(), &transcript, &language).await }
     };
 
     #[cfg(feature = "whistle")]

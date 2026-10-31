@@ -2,8 +2,9 @@
 //!
 //! A long-lived access token authenticates the socket. The hub subscribes to
 //! compressed entity state and forwards `call_service` and
-//! `conversation/process`. No socket is opened until [`HaClient::spawn`]. The
-//! access token is never written to a log.
+//! `conversation/process` (HouseBrain transport for voice plan Step 3). No
+//! socket is opened until [`HaClient::spawn`]. The access token is never
+//! written to a log.
 
 #![forbid(unsafe_code)]
 
