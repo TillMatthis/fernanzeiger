@@ -104,9 +104,9 @@ Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach
 
 ## Abhängigkeit PR #69
 
-- [PR #69](https://github.com/TillMatthis/fernanzeiger/pull/69) (`cursor/audio-pcm-inbox-harden-3664`): **Panel**-Seite `/audio` (PCM-Inbox, kontinuierliches Play, Hang-up-Log). Board-proven für Playback.
-- **Hub-Resampler (Schritt 1)** liegt in `hub/crates/voice` — andere Dateien als #69.
-- Trotzdem: **Merge nur mit Tills OK.** Wenn #69 noch offen: Schritt‑1-Branch auf #69-Tip aufbauen (oder #69 zuerst mergen), damit Docs/Voice-Tip nicht divergieren. #69-Docs, die „freies STT = V3“ sagen, werden durch diesen Plan überstimmt.
+- [PR #69](https://github.com/TillMatthis/fernanzeiger/pull/69) **gemerged** in `main` (2026-10-31): Panel `/audio` PCM-Inbox + kontinuierliches Play. Board-proven.
+- Schritt 1 (Hub stateful Resampler) baut auf aktuellem `main` auf.
+- Ältere #69-Docs („freies STT = V3“) werden durch diesen Plan überstimmt.
 
 ## Bezug zum alten Konzept
 
