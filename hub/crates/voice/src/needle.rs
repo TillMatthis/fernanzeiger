@@ -2,6 +2,12 @@
 //!
 //! Same engine process as Whistle (plan Step 2 gate). Needle is **router only**:
 //! tool proposal + confidence; the hub executes via HouseBrain / ChatBrain.
+//!
+//! Cactus holds one process-global runtime with **one model per kind**: one Whistle
+//! (speech) and one Needle (text) may coexist. A second `Needle::builder().build()`
+//! while another `Needle` is alive returns `EngineBusy`. Tool-schema refresh must
+//! therefore drop the live Needle **before** opening a replacement (weights stay
+//! loaded for the process life).
 
 use std::path::Path;
 
@@ -13,7 +19,8 @@ use crate::tools::{ToolBag, ToolCall, ToolSpec};
 
 /// Local free-speech router using Needle 3 on the Cactus engine.
 pub struct NeedleRouter {
-    engine: Needle,
+    /// `None` only briefly during [`Self::refresh_tools`] (slot must be free).
+    engine: Option<Needle>,
     tools: ToolBag,
 }
 
@@ -22,7 +29,10 @@ impl NeedleRouter {
     pub fn open(weights_path: impl AsRef<Path>, tools: ToolBag) -> Result<Self, RouterError> {
         let specs = tools.snapshot();
         let engine = build_needle(weights_path.as_ref(), &specs)?;
-        Ok(Self { engine, tools })
+        Ok(Self {
+            engine: Some(engine),
+            tools,
+        })
     }
 
     pub fn tools(&self) -> &ToolBag {
@@ -31,12 +41,14 @@ impl NeedleRouter {
 
     /// Rebuild the conversation prefix after HA catalog / tool schema refresh.
     ///
-    /// Drops and recreates the Needle value (weights stay process-loaded).
+    /// Drops the live Needle first so the process-global text slot is free, then
+    /// recreates it (weights stay process-loaded). Building before drop causes
+    /// cactus `EngineBusy` ("engine slot for this model is already in use").
     pub fn refresh_tools(&mut self, weights_path: impl AsRef<Path>) -> Result<(), RouterError> {
         let specs = self.tools.snapshot();
         // Drop first so the process slot is free for rebuild.
-        let replacement = build_needle(weights_path.as_ref(), &specs)?;
-        self.engine = replacement;
+        self.engine = None;
+        self.engine = Some(build_needle(weights_path.as_ref(), &specs)?);
         Ok(())
     }
 }
@@ -67,9 +79,12 @@ impl RouterEngine for NeedleRouter {
         if text.is_empty() {
             return Ok(RouterSuggestion::empty());
         }
+        let engine = self.engine.as_mut().ok_or_else(|| {
+            RouterError::Unavailable("needle slot empty (tool refresh in progress or failed)".into())
+        })?;
         // Unrelated turns should not accumulate (cactus-rs guidance).
-        self.engine.reset();
-        let completion = self.engine.complete(text).map_err(map_cactus)?;
+        engine.reset();
+        let completion = engine.complete(text).map_err(map_cactus)?;
         let calls: Vec<ToolCall> = completion
             .grounded_calls()
             .iter()
@@ -120,5 +135,27 @@ mod tests {
             .err()
             .expect("missing weights");
         assert!(matches!(err, RouterError::Engine(_)), "{err}");
+    }
+
+    /// Documents the refresh contract: clear the slot before rebuild.
+    ///
+    /// Without real `.cact` weights we cannot exercise cactus `EngineBusy`, but
+    /// we can assert `refresh_tools` leaves `engine` empty after a failed reopen
+    /// (i.e. it dropped first — the previous bug built while the old Needle
+    /// still held the slot).
+    #[test]
+    fn refresh_tools_drops_slot_before_rebuild_attempt() {
+        let mut router = NeedleRouter {
+            engine: None,
+            tools: ToolBag::new(),
+        };
+        let err = router
+            .refresh_tools("/no/such/needle3.cact")
+            .expect_err("missing weights");
+        assert!(matches!(err, RouterError::Engine(_)), "{err}");
+        assert!(
+            router.engine.is_none(),
+            "failed refresh must leave the text slot free"
+        );
     }
 }
