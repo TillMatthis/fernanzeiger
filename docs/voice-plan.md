@@ -79,7 +79,7 @@ explizites Frag Grok“.
 
 | # | Was | Done when |
 | --- | --- | --- |
-| **1** | Audio-Pfad im Hub: 16-kHz-Policy + **stateful** Resampler + Tests (keine Artefakte an Chunk-Grenzen) | Tests grün; Chunk-Stream 22 050→16 000 ohne Knack-Muster |
+| **1** | Audio-Pfad im Hub: 16-kHz-Policy + **stateful gefilterter** Resampler (`rubato`/`soxr`, Zustand über Chunk-Grenzen). Entscheidung steht (Streaming braucht Filter+State; keine lineare Interpolation). Unit-Tests sind Umsetzungshilfe, kein Entscheidungs-Gate. | Resampler stateful; Wire bleibt 16 kHz; Regressionstests optional/mit dabei |
 | **2** | `SttEngine`-Port + Whistle-Adapter | Hub kann freies DE-STT (lokal) |
 | **3** | `HouseBrain`-Adapter: `conversation/process`, Fehler (`no_intent_match`, `no_valid_targets`) sauber auswerten | HA-Miss vs. Erfolg unterscheidbar |
 | **4** | `TtsEngine`-Port + Piper-Adapter (Wyoming) | V1 mit festen Befehlen Ende-zu-Ende (wie heute, über Ports) |
