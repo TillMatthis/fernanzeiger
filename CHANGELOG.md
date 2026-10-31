@@ -17,6 +17,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Fixed
 
+- Hub voice Needle tool refresh: drop the live `Needle` before rebuilding on HA catalog refresh. Cactus allows only one text-model holder per process (`EngineBusy` / "engine slot … already in use"); the old path opened a second Needle while the first still held the slot, so Whistle STT worked but Router refresh failed repeatedly. One Whistle + one Needle coexist; refresh must serialize the Needle slot.
 - Hub Docker image (`deploy/Dockerfile`): install LLVM libc++ so default `whistle` / cactus-sys can link (`libc++-dev` + `libc++abi-dev` in the build stage, same as CI; `libc++1` + `libc++abi1` at runtime for `-lc++` / `-lc++abi`).
 - ESP32 bitmap fonts drew no glyphs: `lv_font_conv` defaulted to compressed bitmaps while `LV_USE_FONT_COMPRESSED` was off, so LVGL returned null glyph bitmaps. Fonts are regenerated with `--no-compress`, and `CONFIG_LV_USE_FONT_COMPRESSED` is enabled as a safety net.
 
