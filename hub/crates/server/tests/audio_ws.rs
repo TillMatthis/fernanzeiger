@@ -95,6 +95,10 @@ async fn spawn_voice_hub(asr_port: u16, tts_port: u16) -> SocketAddr {
         audio_token: "secret".into(),
         language: "de".into(),
         whistle_weights: None,
+        needle_weights: None,
+        chat: None,
+        quiet: fernanzeiger_voice::QuietHours::default(),
+        chat_followup: fernanzeiger_voice::DEFAULT_CHAT_FOLLOWUP,
     });
     tokio::spawn(async move {
         serve_with(listener, state).await.unwrap();

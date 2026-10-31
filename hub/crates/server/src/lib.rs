@@ -19,6 +19,7 @@ mod mcp;
 mod mdns;
 mod session;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::ws::WebSocketUpgrade;
@@ -27,7 +28,10 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_proto::{accept_inbound, Accept, Config, PROTOCOL_VERSION};
-use fernanzeiger_voice::{KeywordBag, VoiceConfig};
+use fernanzeiger_voice::{
+    tools_from_ha_entities, ChatBrain, HaToolEntity, KeywordBag, OpenAiCompatibleChat, ToolBag,
+    VoiceConfig, VoiceSession,
+};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
@@ -42,11 +46,20 @@ pub use layout::{
 pub use mdns::advertise;
 
 #[cfg(feature = "whistle")]
-use fernanzeiger_voice::WhistleStt;
+use fernanzeiger_voice::{NeedleRouter, WhistleStt};
 
 /// Shared Whistle engine (process-global underneath; mutex serialises calls).
 #[cfg(feature = "whistle")]
 pub(crate) type SharedWhistle = Arc<Mutex<WhistleStt>>;
+
+/// Shared Needle router (same Cactus process lock as Whistle).
+#[cfg(feature = "whistle")]
+pub(crate) type SharedNeedle = Arc<Mutex<NeedleRouter>>;
+
+pub(crate) type SharedChat = Arc<OpenAiCompatibleChat>;
+
+/// Per-frame voice sessions (listen / quiet / confirm / chat follow-up).
+pub(crate) type VoiceSessions = Arc<Mutex<HashMap<String, VoiceSession>>>;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -61,8 +74,14 @@ pub struct AppState {
     voice: Option<VoiceConfig>,
     /// HA-derived Whistle keywords; refreshed when the catalog changes.
     stt_keywords: KeywordBag,
+    /// Needle tool schema from HA; refreshed with keywords.
+    tool_bag: ToolBag,
+    voice_sessions: VoiceSessions,
+    chat: Option<SharedChat>,
     #[cfg(feature = "whistle")]
     whistle: Option<SharedWhistle>,
+    #[cfg(feature = "whistle")]
+    needle: Option<SharedNeedle>,
     layouts: Layouts,
 }
 
@@ -81,23 +100,45 @@ impl AppState {
             ha: None,
             voice: None,
             stt_keywords: KeywordBag::new(),
+            tool_bag: ToolBag::new(),
+            voice_sessions: Arc::new(Mutex::new(HashMap::new())),
+            chat: None,
             #[cfg(feature = "whistle")]
             whistle: None,
+            #[cfg(feature = "whistle")]
+            needle: None,
             layouts: Layouts::single(layout::empty_layout()),
         }
     }
 
-    /// Enable `/audio` with the given Wyoming / Whistle and token settings.
+    /// Enable `/audio` with the given Wyoming / Whistle / Needle / Chat settings.
     pub fn enable_voice(&mut self, config: VoiceConfig) {
+        self.chat = None;
+        if let Some(chat_cfg) = config.chat.clone() {
+            match OpenAiCompatibleChat::new(chat_cfg) {
+                Ok(chat) => {
+                    eprintln!(
+                        "voice ChatBrain: {} ({})",
+                        chat.name(),
+                        chat.keyword()
+                    );
+                    self.chat = Some(Arc::new(chat));
+                }
+                Err(err) => eprintln!("voice ChatBrain: init failed ({err})"),
+            }
+        }
+
         #[cfg(feature = "whistle")]
         {
             self.whistle = None;
+            self.needle = None;
+            let mut started_refresh = false;
             if let Some(path) = config.whistle_weights.as_ref() {
                 match WhistleStt::open(path, self.stt_keywords.clone()) {
                     Ok(engine) => {
                         eprintln!("voice STT: Whistle FFI ({})", path.display());
                         self.whistle = Some(Arc::new(Mutex::new(engine)));
-                        self.spawn_keyword_refresh();
+                        started_refresh = true;
                     }
                     Err(err) => {
                         eprintln!(
@@ -106,12 +147,38 @@ impl AppState {
                     }
                 }
             }
+            if let Some(path) = config.needle_weights.as_ref() {
+                refresh_tools_from_catalog(&self.catalog, &self.tool_bag);
+                match NeedleRouter::open(path, self.tool_bag.clone()) {
+                    Ok(engine) => {
+                        eprintln!("voice Router: Needle FFI ({})", path.display());
+                        self.needle = Some(Arc::new(Mutex::new(engine)));
+                        started_refresh = true;
+                    }
+                    Err(err) => {
+                        eprintln!("voice Router: Needle load failed ({err}); HA-miss stays local");
+                    }
+                }
+            }
+            if started_refresh {
+                self.spawn_voice_catalog_refresh(config.needle_weights.clone());
+            }
         }
         #[cfg(not(feature = "whistle"))]
-        if config.whistle_weights.is_some() {
-            eprintln!(
-                "voice STT: FERNANZEIGER_WHISTLE_WEIGHTS set but hub built without `whistle` feature"
-            );
+        {
+            if config.whistle_weights.is_some() {
+                eprintln!(
+                    "voice STT: FERNANZEIGER_WHISTLE_WEIGHTS set but hub built without `whistle` feature"
+                );
+            }
+            if config.needle_weights.is_some() {
+                eprintln!(
+                    "voice Router: FERNANZEIGER_NEEDLE_WEIGHTS set but hub built without `whistle` feature"
+                );
+            }
+            // Still refresh tool bag for diagnostics / future adapters.
+            refresh_tools_from_catalog(&self.catalog, &self.tool_bag);
+            self.spawn_tool_refresh_only();
         }
         self.voice = Some(config);
     }
@@ -124,27 +191,62 @@ impl AppState {
         &self.stt_keywords
     }
 
+    pub(crate) fn voice_sessions(&self) -> VoiceSessions {
+        Arc::clone(&self.voice_sessions)
+    }
+
+    pub(crate) fn chat(&self) -> Option<SharedChat> {
+        self.chat.clone()
+    }
+
     #[cfg(feature = "whistle")]
     pub(crate) fn whistle(&self) -> Option<SharedWhistle> {
         self.whistle.clone()
     }
 
-    /// Keep Whistle keywords in sync with HA entity names (plan auto-refresh).
     #[cfg(feature = "whistle")]
-    fn spawn_keyword_refresh(&self) {
+    pub(crate) fn needle(&self) -> Option<SharedNeedle> {
+        self.needle.clone()
+    }
+
+    /// Keep Whistle keywords + Needle tool schema in sync with HA (plan auto-refresh).
+    #[cfg(feature = "whistle")]
+    fn spawn_voice_catalog_refresh(&self, needle_weights: Option<std::path::PathBuf>) {
         let catalog = self.catalog.clone();
         let keywords = self.stt_keywords.clone();
+        let tools = self.tool_bag.clone();
+        let needle = self.needle.clone();
         refresh_keywords_from_catalog(&catalog, &keywords);
+        refresh_tools_from_catalog(&catalog, &tools);
         let mut events = catalog.subscribe();
         tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(_) => refresh_keywords_from_catalog(&catalog, &keywords),
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        refresh_keywords_from_catalog(&catalog, &keywords);
+            while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+                events.recv().await
+            {
+                refresh_keywords_from_catalog(&catalog, &keywords);
+                refresh_tools_from_catalog(&catalog, &tools);
+                if let (Some(weights), Some(shared)) = (&needle_weights, &needle) {
+                    if let Ok(mut engine) = shared.lock() {
+                        if let Err(err) = engine.refresh_tools(weights) {
+                            eprintln!("voice Router: tool refresh failed ({err})");
+                        }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
+            }
+        });
+    }
+
+    #[cfg(not(feature = "whistle"))]
+    fn spawn_tool_refresh_only(&self) {
+        let catalog = self.catalog.clone();
+        let tools = self.tool_bag.clone();
+        refresh_tools_from_catalog(&catalog, &tools);
+        let mut events = catalog.subscribe();
+        tokio::spawn(async move {
+            while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
+                events.recv().await
+            {
+                refresh_tools_from_catalog(&catalog, &tools);
             }
         });
     }
@@ -246,6 +348,27 @@ fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordB
     let names: Vec<String> = entities.into_iter().map(|e| e.name).collect();
     let next = fernanzeiger_voice::normalize_keywords(names);
     keywords.replace(next);
+}
+
+fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {
+    let (_generation, entities) = catalog.snapshot();
+    let ha: Vec<HaToolEntity> = entities
+        .into_iter()
+        .map(|e| {
+            let domain = e
+                .id
+                .split_once('.')
+                .map(|(d, _)| d.to_string())
+                .unwrap_or_else(|| "unknown".to_string());
+            HaToolEntity {
+                id: e.id,
+                domain,
+                name: e.name,
+                device_class: e.device_class,
+            }
+        })
+        .collect();
+    tools.replace(tools_from_ha_entities(&ha));
 }
 
 /// Classify one inbound frame message.

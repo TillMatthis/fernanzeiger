@@ -3,8 +3,9 @@
 //! Control is JSON text (`t`); audio is binary frames (PCM s16le mono).
 //! Auth is `?token=` matching `FERNANZEIGER_AUDIO_TOKEN` plus `?frame_id=`.
 //! See `docs/voice-concept.md` (V1) and `docs/esp32-client.md` (Voice).
+//! Step 5: Hybrid C routing (HouseBrain → Needle gate → ChatBrain) + Session.
 
-use std::time::Duration;
+use std::time::{Duration, Instant as StdInstant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -13,11 +14,13 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::Router;
 use fernanzeiger_core::FrameTarget;
-use fernanzeiger_proto::Assistant;
 use fernanzeiger_ha::HaHandle;
+use fernanzeiger_proto::Assistant;
 use fernanzeiger_voice::{
-    classify_conversation_response, finish_house_turn, peak_mean_abs, run_house_turn, HouseBrain,
-    HouseOutcome, HouseTurn, PiperTts, TtsEngine, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
+    classify_conversation_response, finish_routed_turn, peak_mean_abs, HaToolExec, HouseBrain,
+    HouseOutcome, NullRouter, OpenAiCompatibleChat, PiperTts, RouteDeps, RouterEngine,
+    RouterError, RouterRequest, RouterSuggestion, TtsEngine, VoiceConfig, VoiceSession, NO_MATCH_DE,
+    SAMPLE_RATE,
 };
 #[cfg(feature = "whistle")]
 use fernanzeiger_voice::{SttEngine, SttRequest};
@@ -124,7 +127,7 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                         eprintln!(
                             "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms} peak={peak} mean_abs={mean_abs}"
                         );
-                        match process_turn(&state, &voice, utterance).await {
+                        match process_turn(&state, &voice, &frame_id, utterance).await {
                             Ok(result) => {
                                 let stt = if result.transcript.is_empty() {
                                     "empty"
@@ -136,13 +139,23 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                                     "unmatched"
                                 };
                                 eprintln!(
-                                    "voice turn frame={frame_id} stt={stt} matched={} house_miss={} rate={} transcript={:?} reply={:?}",
+                                    "voice turn frame={frame_id} stt={stt} path={:?} matched={} house_miss={} mode={} rate={} transcript={:?} reply={:?}",
+                                    result.path,
                                     result.matched,
                                     result.house_miss,
+                                    result.mode,
                                     result.reply_rate,
                                     result.transcript,
                                     result.reply_text
                                 );
+                                // Panel starts in house mode on `start`; only announce ChatBrain.
+                                if result.mode == "external" {
+                                    let _ = out_tx
+                                        .send(Outbound::Text(
+                                            json!({"t":"mode","mode":"external"}).to_string(),
+                                        ))
+                                        .await;
+                                }
                                 cue_preset(&state, &frame_id, "spricht");
                                 let _ = out_tx
                                     .send(Outbound::Text(
@@ -164,8 +177,6 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                                 let _ = out_tx
                                     .send(Outbound::Text(json!({"t":"playback_done"}).to_string()))
                                     .await;
-                                // Keep the socket open until the panel ACKs (or times out),
-                                // so the TCP FIN does not land mid-I2S drain.
                                 wait_playback_ack(&mut stream, &frame_id).await;
                             }
                             Err(err) => {
@@ -173,9 +184,7 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                             }
                         }
                     }
-                    "playback_done" => {
-                        // Late ACK outside an active wait; ignore.
-                    }
+                    "playback_done" => {}
                     other => {
                         let _ = out_tx
                             .send(Outbound::Text(error_msg(&format!(
@@ -230,7 +239,6 @@ fn is_playback_done_ctrl(text: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Block until the panel ACKs `playback_done`, the socket closes, or [`PLAYBACK_ACK_TIMEOUT`].
 async fn wait_playback_ack(
     stream: &mut futures_util::stream::SplitStream<WebSocket>,
     frame_id: &str,
@@ -270,7 +278,6 @@ fn cue_preset(state: &AppState, frame_id: &str, preset: &str) {
     );
 }
 
-/// HouseBrain adapter: HA `conversation/process` → classified [`HouseOutcome`].
 struct HaHouseBrain;
 
 impl HouseBrain for HaHouseBrain {
@@ -279,10 +286,6 @@ impl HouseBrain for HaHouseBrain {
     }
 }
 
-/// Run Assist and map the response to a HouseBrain outcome (plan Step 3).
-///
-/// Transport / config failures become [`HouseOutcome::Failed`], not Assist
-/// miss — Needle must only see `no_intent_match` / `no_valid_targets`.
 async fn house_brain_process(
     ha: Option<&HaHandle>,
     transcript: &str,
@@ -316,28 +319,174 @@ async fn house_brain_process(
     }
 }
 
+/// Cached Needle suggestion so we do not hold the Cactus mutex across await.
+struct CachedRouter {
+    suggestion: Result<RouterSuggestion, String>,
+}
+
+impl RouterEngine for CachedRouter {
+    fn name(&self) -> &'static str {
+        "needle-cached"
+    }
+
+    fn route(&mut self, _: RouterRequest<'_>) -> Result<RouterSuggestion, RouterError> {
+        match &self.suggestion {
+            Ok(s) => Ok(s.clone()),
+            Err(err) => Err(RouterError::Engine(err.clone())),
+        }
+    }
+}
+
+fn now_minutes_utc() -> u32 {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    ((secs / 60) % (24 * 60)) as u32
+}
+
+fn session_for(state: &AppState, frame_id: &str, voice: &VoiceConfig) -> VoiceSession {
+    let sessions = state.voice_sessions();
+    let mut map = sessions.lock().expect("voice sessions");
+    map.entry(frame_id.to_string())
+        .or_insert_with(|| {
+            VoiceSession::new(frame_id)
+                .with_quiet(voice.quiet)
+                .with_chat_followup(voice.chat_followup)
+        })
+        .clone()
+}
+
+fn store_session(state: &AppState, session: VoiceSession) {
+    let sessions = state.voice_sessions();
+    let mut map = sessions.lock().expect("voice sessions");
+    map.insert(session.frame_id.clone(), session);
+}
+
 async fn process_turn(
     state: &AppState,
     voice: &VoiceConfig,
+    frame_id: &str,
     pcm: Vec<u8>,
-) -> Result<fernanzeiger_voice::HouseTurnResult, String> {
+) -> Result<fernanzeiger_voice::RoutedTurnResult, String> {
     let ha = state.ha().cloned();
     let language = voice.language.clone();
     let (tts_host, tts_port) = voice.tts_addr();
     let tts = PiperTts::new(tts_host, tts_port);
     debug_assert_eq!(HaHouseBrain.name(), "ha-assist");
     debug_assert_eq!(tts.name(), "piper-wyoming");
-    let conversation = |transcript: String| {
+
+    let transcript = stt_transcript(state, voice, &pcm, &language).await?;
+
+    let mut session = session_for(state, frame_id, voice);
+    let chat: Option<std::sync::Arc<OpenAiCompatibleChat>> = state.chat();
+    let chat_keyword = voice.chat_keyword().to_string();
+    let now = StdInstant::now();
+    let now_minutes = now_minutes_utc();
+
+    let house = |text: String| {
         let ha = ha.clone();
         let language = language.clone();
-        async move { house_brain_process(ha.as_ref(), &transcript, &language).await }
+        async move { house_brain_process(ha.as_ref(), &text, &language).await }
+    };
+    let exec_tool = |tool: HaToolExec| {
+        let ha = ha.clone();
+        async move {
+            let Some(ha) = ha.as_ref() else {
+                return Err("ha_not_configured".into());
+            };
+            ha.call_service(&tool.domain, &tool.service, &tool.entity_id, tool.data)
+                .await
+                .map(|_| "Okay".to_string())
+        }
     };
 
+    // Pre-resolve Needle only when Hybrid C may need it (HA miss path).
+    let may_need_router = session.pending_confirm().is_none()
+        && fernanzeiger_voice::strip_chat_keyword(&transcript, &chat_keyword).is_none()
+        && !session.in_chat_followup(now);
+    let mut cached = if may_need_router {
+        needle_suggestion(state, &transcript).await
+    } else {
+        None
+    };
+    let chat_ref = chat.as_deref();
+
+    let result = if let Some(ref mut router) = cached {
+        finish_routed_turn(
+            transcript,
+            &tts,
+            &mut session,
+            RouteDeps {
+                router: Some(router),
+                chat: chat_ref,
+                chat_keyword: &chat_keyword,
+                now,
+                now_minutes,
+                house: &house,
+                exec_tool: &exec_tool,
+            },
+        )
+        .await
+    } else {
+        finish_routed_turn(
+            transcript,
+            &tts,
+            &mut session,
+            RouteDeps {
+                router: None::<&mut NullRouter>,
+                chat: chat_ref,
+                chat_keyword: &chat_keyword,
+                now,
+                now_minutes,
+                house: &house,
+                exec_tool: &exec_tool,
+            },
+        )
+        .await
+    }
+    .map_err(|err| err.to_string())?;
+
+    store_session(state, session);
+    Ok(result)
+}
+
+async fn needle_suggestion(state: &AppState, transcript: &str) -> Option<CachedRouter> {
+    #[cfg(feature = "whistle")]
+    {
+        let shared = state.needle()?;
+        let text = transcript.to_string();
+        let suggestion = tokio::task::spawn_blocking(move || {
+            let mut engine = shared
+                .lock()
+                .map_err(|_| "needle lock poisoned".to_string())?;
+            engine
+                .route(RouterRequest { text: &text })
+                .map_err(|err| err.to_string())
+        })
+        .await
+        .unwrap_or_else(|err| Err(err.to_string()));
+        Some(CachedRouter { suggestion })
+    }
+    #[cfg(not(feature = "whistle"))]
+    {
+        let _ = (state, transcript);
+        None
+    }
+}
+
+async fn stt_transcript(
+    state: &AppState,
+    voice: &VoiceConfig,
+    pcm: &[u8],
+    language: &str,
+) -> Result<String, String> {
     #[cfg(feature = "whistle")]
     if let Some(whistle) = state.whistle() {
         let keywords = state.stt_keywords().snapshot();
-        let language_for_stt = language.clone();
-        let transcript = tokio::task::spawn_blocking(move || {
+        let language_for_stt = language.to_string();
+        let pcm = pcm.to_vec();
+        return tokio::task::spawn_blocking(move || {
             let mut engine = whistle
                 .lock()
                 .map_err(|_| "whistle lock poisoned".to_string())?;
@@ -352,30 +501,17 @@ async fn process_turn(
             }
         })
         .await
-        .map_err(|err| err.to_string())??;
-        return finish_house_turn(transcript, &tts, conversation)
-            .await
-            .map_err(|err| err.to_string());
+        .map_err(|err| err.to_string())?;
     }
 
     let (asr_host, asr_port) = voice.asr_addr();
     if asr_port == 0 {
         return Err("no STT configured (Whistle weights missing and Wyoming ASR unset)".into());
     }
-    run_house_turn(
-        HouseTurn {
-            pcm: &pcm,
-            asr_host,
-            asr_port,
-            language: &language,
-        },
-        &tts,
-        conversation,
-    )
-    .await
-    .map_err(|err| err.to_string())
+    fernanzeiger_voice::transcribe(asr_host, asr_port, pcm, SAMPLE_RATE, language)
+        .await
+        .map_err(|err| err.to_string())
 }
 
-/// Expose sample rate for tests and docs.
 #[allow(dead_code)]
 pub(crate) const AUDIO_SAMPLE_RATE: u32 = SAMPLE_RATE;

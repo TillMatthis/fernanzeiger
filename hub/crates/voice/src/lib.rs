@@ -1,30 +1,40 @@
 //! Voice engines over Wyoming / Cactus and the house-command pipeline.
 //!
 //! Speech-to-Phrase (STT) and Piper (TTS) speak Wyoming over TCP. Whistle STT
-//! (plan Step 2) uses Cactus FFI (`libneedle.a`) when the `whistle` feature is
-//! on. HouseBrain (Step 3) classifies HA `conversation/process` success vs miss.
-//! TTS goes through [`TtsEngine`] with a Piper Wyoming adapter (Step 4).
-//! The hub keeps routing here; Home Assistant only sees text. See
+//! and Needle router (plan Steps 2+5) use Cactus FFI (`libneedle.a`) when the
+//! `whistle` feature is on. HouseBrain classifies HA Assist; ChatBrain is
+//! OpenAI-compatible; Session tracks listen / quiet / follow-ups. See
 //! `docs/voice-plan.md`.
 
 #![forbid(unsafe_code)]
 
 mod asr_pcm;
+mod chat;
 mod config;
 mod house;
 mod keywords;
 mod piper;
 mod pipeline;
 mod resample;
+mod route;
+mod router;
+mod session;
 mod stt;
+mod tools;
 mod tts;
 mod vad;
 mod wyoming;
 
 #[cfg(feature = "whistle")]
+mod needle;
+#[cfg(feature = "whistle")]
 mod whistle;
 
 pub use asr_pcm::{peak_mean_abs, prepare_for_asr};
+pub use chat::{
+    strip_chat_keyword, ChatBrain, ChatConfig, ChatError, ChatMessage, ChatReply, ChatRequest,
+    OpenAiCompatibleChat, DEFAULT_CHAT_BASE_URL, DEFAULT_CHAT_KEYWORD, DEFAULT_CHAT_MODEL,
+};
 pub use config::VoiceConfig;
 pub use house::{
     classify_conversation_response, speech_from_response, HouseBrain, HouseError, HouseMissCode,
@@ -37,10 +47,25 @@ pub use pipeline::{
     NO_MATCH_DE, SAMPLE_RATE,
 };
 pub use resample::{resample_s16le_mono, StreamingResampler};
+pub use route::{finish_routed_turn, HaToolExec, RouteDeps, RoutePath, RoutedTurnResult};
+pub use router::{
+    apply_gate, confidence_band, is_affirmative, is_critical_call, is_negative, ConfidenceBand,
+    GateDecision, NullRouter, RouterEngine, RouterError, RouterRequest, RouterSuggestion,
+    CANNOT_DE, CONFIDENCE_HIGH, CONFIDENCE_MEDIUM,
+};
+pub use session::{
+    minutes_from_hms, ListenState, QuietHours, VoiceSession, CHAT_PROMPT_DE, DEFAULT_CHAT_FOLLOWUP,
+    DEFAULT_QUIET_FROM_MINUTES, DEFAULT_QUIET_TO_MINUTES,
+};
 pub use stt::{SttEngine, SttError, SttRequest, SttResult};
+pub use tools::{
+    map_tool_to_ha_service, tools_from_ha_entities, HaToolEntity, ToolBag, ToolCall, ToolSpec,
+};
 pub use tts::{TtsEngine, TtsError, TtsRequest, TtsResult};
 pub use vad::{prepare_speech_for_stt, PreparedSpeech, MAX_STT_SAMPLES, MAX_STT_SECONDS};
 pub use wyoming::{synthesize, transcribe, WyomingError};
 
+#[cfg(feature = "whistle")]
+pub use needle::NeedleRouter;
 #[cfg(feature = "whistle")]
 pub use whistle::WhistleStt;

@@ -176,7 +176,7 @@ where
 }
 
 /// Panel wire contract: always [`SAMPLE_RATE`] s16le mono out.
-fn normalize_reply_pcm(pcm: Vec<u8>, rate: u32) -> (Vec<u8>, u32) {
+pub(crate) fn normalize_reply_pcm(pcm: Vec<u8>, rate: u32) -> (Vec<u8>, u32) {
     if rate == SAMPLE_RATE || rate == 0 {
         return (pcm, SAMPLE_RATE);
     }

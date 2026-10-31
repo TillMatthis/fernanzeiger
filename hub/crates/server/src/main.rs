@@ -164,8 +164,18 @@ async fn main() {
             } else {
                 format!("wyoming {}:{}", voice.asr_host, voice.asr_port)
             };
+            let needle = if voice.uses_needle() {
+                "needle"
+            } else {
+                "no-needle"
+            };
+            let chat = if voice.chat.is_some() {
+                "chat"
+            } else {
+                "no-chat"
+            };
             eprintln!(
-                "voice /audio enabled (stt {stt}, tts {}:{})",
+                "voice /audio enabled (stt {stt}, tts {}:{}, {needle}, {chat})",
                 voice.tts_host, voice.tts_port
             );
             state.enable_voice(voice);
