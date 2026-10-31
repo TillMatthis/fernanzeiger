@@ -15,7 +15,7 @@ V0-Zahlen); wo dieser Plan widerspricht, gilt **dieser Plan**.
 
 - Freie deutsche Sprache für Hausbefehle, **lokal** auf dem Zotac N5100 (nur CPU, keine GPU).
 - Grok nur, wenn der Router es entscheidet oder auf „Frag Grok“.
-- Datenschutz: **nie Cloud-STT** für Hausbefehle. Audio fürs Haus bleibt im LAN.
+- Datenschutz: **STT immer lokal (Whistle)**, auch bei Grok-Turns. In die Cloud geht nur erkannter **Text**, nie Audio.
 
 ## Architektur
 
@@ -43,15 +43,15 @@ Ports im Hub (austauschbar):
 ### Verstehen in drei Stufen
 
 1. **Text an HA** `conversation/process` (`language="de"`). Versteht HA den Satz → fertig.
-2. **Sonst Needle 3** (Cactus, 8–29 MB, Build `linux-x86_64`) als Router.
-   Tools z. B. `light_set`, `cover_set`, `climate_set`, `scene_activate`, `ask_grok`.
-   Geräte und Räume kommen **live aus HA** als Tool-Angaben, nicht fest eintrainiert.
+2. **Sonst Needle 3** (Cactus, 8–29 MB, Build `linux-x86_64`) als **Router only**:
+   liefert Tool-Aufruf-Vorschlag + Confidence (Tools z. B. `light_set`, `cover_set`,
+   `climate_set`, `scene_activate`, `ask_grok`). Geräte/Räume live aus HA als Tool-Schema.
+   **Needle ruft HA nie direkt auf.** Ausführen: Hub `Router` → `HouseBrain` → HA
+   (bzw. `ChatBrain` bei `ask_grok`).
 3. **Confidence-Gate:** hoch = ausführen; mittel = nachfragen („Meinst du das Küchenlicht?“);
    leer = „Das kann ich nicht“.
 
-Das entspricht dem besprochenen Hybrid **C** (klar-extern / „Frag Grok“ → ChatBrain;
-sonst HA zuerst; nach Miss Router/Needle), nicht dem alten „nur Phrasen-STP + nur
-explizites Frag Grok“.
+Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach Miss Needle.
 
 ## Audio-Regel
 
@@ -65,7 +65,7 @@ explizites Frag Grok“.
 
 | Rolle | Wahl |
 | --- | --- |
-| STT | **Whistle** (`pip cactus-needle`, `language="de"`, keywords = Raum- und Gerätenamen aus HA). Fallback: Speech-to-Phrase (Wyoming). |
+| STT | **Whistle** = STT von Cactus Compute (`pip install cactus-needle`), `language="de"`, keywords = Raum-/Gerätenamen aus HA. **Nicht** OpenAI Whisper / Speaches. Fallback: Speech-to-Phrase (Wyoming). |
 | TTS | Piper (Wyoming). |
 | Duplex | V1 half-duplex. |
 
@@ -96,21 +96,24 @@ explizites Frag Grok“.
 
 ## Hardware
 
-- **Zotac N5100, 8 GB, keine GPU** — Ziel-Host für Hub + lokale Engines (Whistle/Needle/Piper). Voraussichtlich ausreichend für V1; messen in Schritt 6.
-- Mac (M2 Max) — Fine-Tuning Needle (Schritt 7), optional frühe Standalone-Tests (Schritt 6).
-- Mac mini / stärkere Box — **nur falls** Schritt 6 zeigt, dass der N5100 für lokales freies STT/Router nicht reicht (Plan-Text war abgeschnitten; hier so festgehalten, bis Till anders entscheidet).
+- **Zotac N5100, 8 GB, keine GPU** — Ziel-Host für Hub + Whistle/Needle/Piper. Messen in Schritt 6.
+- **Mac (M2 Max, 32 GB)** — Fine-Tuning Needle (Schritt 7); optional frühe Standalone-Tests (Schritt 6).
+- **Mac mini** (oder vergleichbare stärkere Box), wenn:
+  1. Schritt 6 zeigt: N5100 schafft die Latenz (&lt; ~1,3 s) nicht, **oder**
+  2. später lokaler Chat (größeres LLM / LFM3-Audio) auf eigener Maschine laufen soll.
+
+## Abhängigkeit PR #69
+
+- [PR #69](https://github.com/TillMatthis/fernanzeiger/pull/69) (`cursor/audio-pcm-inbox-harden-3664`): **Panel**-Seite `/audio` (PCM-Inbox, kontinuierliches Play, Hang-up-Log). Board-proven für Playback.
+- **Hub-Resampler (Schritt 1)** liegt in `hub/crates/voice` — andere Dateien als #69.
+- Trotzdem: **Merge nur mit Tills OK.** Wenn #69 noch offen: Schritt‑1-Branch auf #69-Tip aufbauen (oder #69 zuerst mergen), damit Docs/Voice-Tip nicht divergieren. #69-Docs, die „freies STT = V3“ sagen, werden durch diesen Plan überstimmt.
 
 ## Bezug zum alten Konzept
 
 | Thema | `voice-concept.md` | Dieser Plan |
 | --- | --- | --- |
-| Haus-STT | Speech-to-Phrase (Phrasen) | Whistle frei lokal; STP nur Fallback |
-| Grok | nur bewusster Einstieg; xAI-STT für Grok-Utterances | Router darf Grok wählen; **kein** Cloud-STT für Haus |
-| Wire 16 kHz + ACK | V1a (board OK) | bleibt; Resampler wird stateful |
-| Engines | Wyoming-first | Ports; Whistle/Needle nicht Wyoming-native |
-
-## Offene Klärungen (vor/bei den Schritten)
-
-1. Schreibweise **Whistle** vs. Whisper — Plan meint Cactus-Needle-STT (`pip cactus-needle`)? Bitte bestätigen.
-2. Needle 3 als **Router mit Tools** vs. nur Klassifikator — Tool-Ausführung geht über Hub→HA, nicht Needle direkt an Geräte?
-3. Hardware-Satz „Mac mini erst für lokale…“ war in der Vorlage abgeschnitten — Ergänzung oben prüfen.
+| Haus-STT | Speech-to-Phrase (Phrasen) | Whistle (Cactus) frei lokal; STP nur Fallback |
+| Grok | bewusster Einstieg; xAI-STT für Grok-Audio | Router/`ask_grok`; STT lokal; Cloud nur Text |
+| Needle | — | nur Routing + Confidence; Hub führt aus |
+| Wire 16 kHz + ACK | V1a (board OK) | bleibt; Resampler stateful+gefiltert |
+| Engines | Wyoming-first | Ports; Whistle/Needle via Cactus |
