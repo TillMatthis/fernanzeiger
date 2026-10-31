@@ -17,7 +17,7 @@ use fernanzeiger_proto::Assistant;
 use fernanzeiger_ha::HaHandle;
 use fernanzeiger_voice::{
     classify_conversation_response, finish_house_turn, peak_mean_abs, run_house_turn, HouseBrain,
-    HouseOutcome, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
+    HouseOutcome, HouseTurn, PiperTts, TtsEngine, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
 };
 #[cfg(feature = "whistle")]
 use fernanzeiger_voice::{SttEngine, SttRequest};
@@ -324,7 +324,9 @@ async fn process_turn(
     let ha = state.ha().cloned();
     let language = voice.language.clone();
     let (tts_host, tts_port) = voice.tts_addr();
+    let tts = PiperTts::new(tts_host, tts_port);
     debug_assert_eq!(HaHouseBrain.name(), "ha-assist");
+    debug_assert_eq!(tts.name(), "piper-wyoming");
     let conversation = |transcript: String| {
         let ha = ha.clone();
         let language = language.clone();
@@ -351,7 +353,7 @@ async fn process_turn(
         })
         .await
         .map_err(|err| err.to_string())??;
-        return finish_house_turn(transcript, tts_host, tts_port, conversation)
+        return finish_house_turn(transcript, &tts, conversation)
             .await
             .map_err(|err| err.to_string());
     }
@@ -365,10 +367,9 @@ async fn process_turn(
             pcm: &pcm,
             asr_host,
             asr_port,
-            tts_host,
-            tts_port,
             language: &language,
         },
+        &tts,
         conversation,
     )
     .await

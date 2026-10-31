@@ -2,10 +2,14 @@
 //!
 //! The Home Assistant call is injected so tests do not need a live HA socket.
 //! Miss vs success comes from [`crate::HouseOutcome`], not speech heuristics.
+//! TTS goes through [`crate::TtsEngine`] (Piper Wyoming in V1).
+
+use std::fmt;
 
 use crate::asr_pcm::prepare_for_asr;
 use crate::house::HouseOutcome;
 use crate::resample::resample_s16le_mono;
+use crate::tts::{TtsEngine, TtsError, TtsRequest};
 use crate::wyoming::{self, WyomingError};
 
 /// PCM sample rate on `/audio` both ways (capture in, playback out) and into Speech-to-Phrase.
@@ -15,6 +19,43 @@ pub const SAMPLE_RATE: u32 = 16_000;
 /// Spoken when STT is empty or the phrase is unknown.
 pub const NO_MATCH_DE: &str = "Das habe ich nicht verstanden";
 
+/// Failure while running a house turn (STT and/or TTS).
+#[derive(Debug)]
+pub enum HouseTurnError {
+    Stt(WyomingError),
+    Tts(TtsError),
+}
+
+impl fmt::Display for HouseTurnError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stt(err) => write!(f, "{err}"),
+            Self::Tts(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for HouseTurnError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Stt(err) => Some(err),
+            Self::Tts(err) => Some(err),
+        }
+    }
+}
+
+impl From<WyomingError> for HouseTurnError {
+    fn from(err: WyomingError) -> Self {
+        Self::Stt(err)
+    }
+}
+
+impl From<TtsError> for HouseTurnError {
+    fn from(err: TtsError) -> Self {
+        Self::Tts(err)
+    }
+}
+
 /// True when Assist (or our fallback) admits it did not understand.
 ///
 /// Prefer [`HouseOutcome::is_miss`] when the HA response object is available.
@@ -23,13 +64,11 @@ pub fn is_no_match_reply(text: &str) -> bool {
     lower.contains("nicht verstanden") || lower.contains("not understand")
 }
 
-/// Inputs for one utterance after `end_of_speech`.
+/// Inputs for one utterance after `end_of_speech` (Wyoming ASR path).
 pub struct HouseTurn<'a> {
     pub pcm: &'a [u8],
     pub asr_host: &'a str,
     pub asr_port: u16,
-    pub tts_host: &'a str,
-    pub tts_port: u16,
     pub language: &'a str,
 }
 
@@ -46,15 +85,17 @@ pub struct HouseTurnResult {
     pub house_miss: bool,
 }
 
-/// Run STT, call `conversation` with the transcript, then Piper.
+/// Run STT, call `conversation` with the transcript, then TTS via [`TtsEngine`].
 ///
 /// `conversation` is the HouseBrain step: returns a classified [`HouseOutcome`].
 /// An empty transcript skips HA and speaks [`NO_MATCH_DE`].
-pub async fn run_house_turn<F, Fut>(
+pub async fn run_house_turn<T, F, Fut>(
     turn: HouseTurn<'_>,
+    tts: &T,
     conversation: F,
-) -> Result<HouseTurnResult, WyomingError>
+) -> Result<HouseTurnResult, HouseTurnError>
 where
+    T: TtsEngine,
     F: FnOnce(String) -> Fut,
     Fut: std::future::Future<Output = Result<HouseOutcome, String>>,
 {
@@ -71,23 +112,25 @@ where
         )
         .await?
     };
-    finish_house_turn(transcript, turn.tts_host, turn.tts_port, conversation).await
+    finish_house_turn(transcript, tts, conversation).await
 }
 
 /// Finish a house turn after STT (Whistle or Wyoming) already produced `transcript`.
-pub async fn finish_house_turn<F, Fut>(
+pub async fn finish_house_turn<T, F, Fut>(
     transcript: String,
-    tts_host: &str,
-    tts_port: u16,
+    tts: &T,
     conversation: F,
-) -> Result<HouseTurnResult, WyomingError>
+) -> Result<HouseTurnResult, HouseTurnError>
 where
+    T: TtsEngine,
     F: FnOnce(String) -> Fut,
     Fut: std::future::Future<Output = Result<HouseOutcome, String>>,
 {
     if transcript.is_empty() {
-        let (reply_pcm, reply_rate) = wyoming::synthesize(tts_host, tts_port, NO_MATCH_DE).await?;
-        let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
+        let spoken = tts
+            .synthesize(TtsRequest { text: NO_MATCH_DE })
+            .await?;
+        let (reply_pcm, reply_rate) = normalize_reply_pcm(spoken.pcm_s16le, spoken.sample_rate);
         return Ok(HouseTurnResult {
             transcript,
             reply_text: NO_MATCH_DE.to_string(),
@@ -116,8 +159,12 @@ where
     };
     let matched = outcome.is_success();
     let house_miss = outcome.is_miss();
-    let (reply_pcm, reply_rate) = wyoming::synthesize(tts_host, tts_port, &reply_text).await?;
-    let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
+    let spoken = tts
+        .synthesize(TtsRequest {
+            text: &reply_text,
+        })
+        .await?;
+    let (reply_pcm, reply_rate) = normalize_reply_pcm(spoken.pcm_s16le, spoken.sample_rate);
     Ok(HouseTurnResult {
         transcript,
         reply_text,
@@ -139,6 +186,7 @@ fn normalize_reply_pcm(pcm: Vec<u8>, rate: u32) -> (Vec<u8>, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::piper::PiperTts;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
 
@@ -206,6 +254,10 @@ mod tests {
         pcm
     }
 
+    fn piper_for(addr: std::net::SocketAddr) -> PiperTts {
+        PiperTts::new(addr.ip().to_string(), addr.port())
+    }
+
     #[tokio::test]
     async fn empty_transcript_skips_conversation() {
         let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -214,6 +266,7 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, ""));
         tokio::spawn(fake_tts(tts));
+        let piper = piper_for(tts_addr);
 
         // Silence is trimmed → no ASR call → empty transcript.
         let result = run_house_turn(
@@ -221,10 +274,9 @@ mod tests {
                 pcm: &[0; 32],
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
-                tts_host: "127.0.0.1",
-                tts_port: tts_addr.port(),
                 language: "de",
             },
+            &piper,
             |_text| async { panic!("conversation must not run on empty transcript") },
         )
         .await
@@ -245,6 +297,7 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "Licht Küche aus"));
         tokio::spawn(fake_tts(tts));
+        let piper = piper_for(tts_addr);
         let pcm = loud_pcm(64);
 
         let result = run_house_turn(
@@ -252,10 +305,9 @@ mod tests {
                 pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
-                tts_host: "127.0.0.1",
-                tts_port: tts_addr.port(),
                 language: "de",
             },
+            &piper,
             |text| async move {
                 assert_eq!(text, "Licht Küche aus");
                 Ok(HouseOutcome::Success {
@@ -298,6 +350,7 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "lichter ausschalten"));
         tokio::spawn(fake_tts(tts));
+        let piper = piper_for(tts_addr);
         let pcm = loud_pcm(64);
 
         let result = run_house_turn(
@@ -305,10 +358,9 @@ mod tests {
                 pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
-                tts_host: "127.0.0.1",
-                tts_port: tts_addr.port(),
                 language: "de",
             },
+            &piper,
             |_text| async {
                 Ok(HouseOutcome::Miss {
                     code: crate::HouseMissCode::NoIntentMatch,
@@ -333,6 +385,7 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "Licht Wintergarten an"));
         tokio::spawn(fake_tts(tts));
+        let piper = piper_for(tts_addr);
         let pcm = loud_pcm(64);
 
         let result = run_house_turn(
@@ -340,10 +393,9 @@ mod tests {
                 pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
-                tts_host: "127.0.0.1",
-                tts_port: tts_addr.port(),
                 language: "de",
             },
+            &piper,
             |_text| async {
                 Ok(HouseOutcome::Miss {
                     code: crate::HouseMissCode::NoValidTargets,
@@ -367,6 +419,7 @@ mod tests {
         let tts_addr = tts.local_addr().unwrap();
         tokio::spawn(fake_asr(asr, "Licht aus"));
         tokio::spawn(fake_tts_pcm(tts, 22_050, vec![0_u8; 22_050 * 2]));
+        let piper = piper_for(tts_addr);
         let pcm = loud_pcm(64);
 
         let result = run_house_turn(
@@ -374,10 +427,9 @@ mod tests {
                 pcm: &pcm,
                 asr_host: "127.0.0.1",
                 asr_port: asr_addr.port(),
-                tts_host: "127.0.0.1",
-                tts_port: tts_addr.port(),
                 language: "de",
             },
+            &piper,
             |_text| async {
                 Ok(HouseOutcome::Success {
                     speech: "Okay".into(),
@@ -389,5 +441,30 @@ mod tests {
 
         assert_eq!(result.reply_rate, SAMPLE_RATE);
         assert_eq!(result.reply_pcm.len() / 2, 16_000);
+    }
+
+    #[tokio::test]
+    async fn finish_house_turn_uses_tts_port() {
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts_addr = tts.local_addr().unwrap();
+        tokio::spawn(fake_tts(tts));
+        let piper = piper_for(tts_addr);
+
+        let result = finish_house_turn(
+            "Licht an".into(),
+            &piper,
+            |_text| async {
+                Ok(HouseOutcome::Success {
+                    speech: "Erledigt".into(),
+                })
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(result.matched);
+        assert_eq!(result.reply_text, "Erledigt");
+        assert_eq!(result.reply_pcm, b"REPLY");
+        assert_eq!(piper.name(), "piper-wyoming");
     }
 }
