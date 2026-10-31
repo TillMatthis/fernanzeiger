@@ -14,15 +14,18 @@ V0-Zahlen); wo dieser Plan widerspricht, gilt **dieser Plan**.
 ## Ziel
 
 - Freie deutsche Sprache für Hausbefehle, **lokal** auf dem Zotac N5100 (nur CPU, keine GPU).
-- Grok nur, wenn der Router es entscheidet oder auf „Frag Grok“.
-- Datenschutz: **STT immer lokal (Whistle)**, auch bei Grok-Turns. In die Cloud geht nur erkannter **Text**, nie Audio.
+- ChatBrain nur, wenn das konfigurierte Stichwort greift oder Needle per `ask_chat`
+  weiterleitet (Tills Default-Stichwort: „Frag Grok“; Default-Provider: xAI/Grok).
+- Datenschutz: **STT immer lokal (Whistle)**, auch bei ChatBrain-Turns. In die Cloud
+  geht nur erkannter **Text**, nie Audio.
+- **Kein Python auf dem Zotac**, wenn vermeidbar.
 
 ## Architektur
 
 ```
 Panel (Mic, Lautsprecher, VAD/Wake-Word)
   --16 kHz mono PCM s16le-->
-Hub (Zotac): STT → HA-Versuch → Router → HouseBrain (HA) | ChatBrain (Grok) → TTS
+Hub (Zotac): VAD → STT → Routing → HouseBrain (HA) | ChatBrain → TTS
   --16 kHz mono PCM s16le-->
 Panel
 
@@ -33,25 +36,43 @@ Ports im Hub (austauschbar):
 
 | Port | Rolle |
 | --- | --- |
-| `SttEngine` | freies lokales STT (+ optional STP-Fallback) |
+| `SttEngine` | freies lokales STT (+ optional STP-Fallback); VAD davor |
 | `TtsEngine` | Piper (Wyoming) u. a. |
-| `Router` | Needle / Confidence-Gate |
+| `Router` | Needle / Confidence-Gate (+ kritische Rückfrage) |
 | `HouseBrain` | HA `conversation/process` (+ später Tool-Pfade) |
-| `ChatBrain` | Grok / Outside-LLM |
-| `Session` | Grok-Folgefragen pro Frame |
+| `ChatBrain` | anbieterneutrales Outside-LLM (OpenAI-kompatibel) |
+| `Session` | Hörzustand, Ruhezeiten, Chat-Folgefragen; später Barge-in — pro Frame |
 
 ### Verstehen in drei Stufen
 
 1. **Text an HA** `conversation/process` (`language="de"`). Versteht HA den Satz → fertig.
 2. **Sonst Needle 3** (Cactus, 8–29 MB, Build `linux-x86_64`) als **Router only**:
    liefert Tool-Aufruf-Vorschlag + Confidence (Tools z. B. `light_set`, `cover_set`,
-   `climate_set`, `scene_activate`, `ask_grok`). Geräte/Räume live aus HA als Tool-Schema.
+   `climate_set`, `scene_activate`, `ask_chat`). Geräte/Räume live aus HA als Tool-Schema;
+   Schema und Whistle-Keywords **automatisch aktualisieren**, wenn Geräte/Räume in HA
+   dazukommen.
    **Needle ruft HA nie direkt auf.** Ausführen: Hub `Router` → `HouseBrain` → HA
-   (bzw. `ChatBrain` bei `ask_grok`).
+   (bzw. `ChatBrain` bei `ask_chat`).
 3. **Confidence-Gate:** hoch = ausführen; mittel = nachfragen („Meinst du das Küchenlicht?“);
    leer = „Das kann ich nicht“.
+   **Sicherheitsregel:** kritische Aktionen (Schlösser, Garage, Alarm, Autos) brauchen
+   **immer** eine Rückfrage, unabhängig von der Confidence.
 
-Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach Miss Needle.
+### Routing (Hybrid C, fest)
+
+- **Nur** das konfigurierte Stichwort (Default „Frag Grok“) geht **direkt** an ChatBrain.
+- Alles andere: zuerst HA; bei Miss Needle.
+- Needle darf per Tool `ask_chat` an ChatBrain weiterleiten.
+- Kein stiller Cloud-Fallback ohne Stichwort oder `ask_chat`.
+
+### ChatBrain (anbieterneutral)
+
+Grok ist nur Tills Default, nicht die Architektur.
+
+- Beliebige **OpenAI-kompatible** API (xAI/Grok, Gateways wie OpenRouter oder LiteLLM,
+  lokale Server wie Ollama oder LM Studio).
+- Config: Base-URL, Modell, API-Key (aus Env/Secret), Systemprompt, Timeout,
+  Stichwort (Default „Frag Grok“).
 
 ## Audio-Regel
 
@@ -65,9 +86,11 @@ Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach
 
 | Rolle | Wahl |
 | --- | --- |
-| STT | **Whistle** = STT von Cactus Compute (`pip install cactus-needle`), `language="de"`, keywords = Raum-/Gerätenamen aus HA. **Nicht** OpenAI Whisper / Speaches. Fallback: Speech-to-Phrase (Wyoming). |
+| STT | **Whistle** (Cactus): `language="de"`, keywords = Raum-/Gerätenamen aus HA (auto-refresh). **VAD davor** (sonst erfindet Whistle Text bei Geräuschen). Max. **30 s** Audio pro Durchgang. **Nicht** OpenAI Whisper / Speaches. Fallback: Speech-to-Phrase (Wyoming). |
+| Router | **Needle 3** (Cactus), nur Routing + Confidence; Hub führt aus. |
+| Integration | **Bevorzugt FFI** im Rust-Hub: Cactus C-Bibliothek (`libneedle.a` + `needle.h`, `linux-x86_64`). Dieselbe Engine lädt `whistle.cact` und `needle3.cact`. **Vor Schritt 2 prüfen**, dass FFI für Whistle **und** Needle verfügbar ist. Falls nicht: kleiner lokaler Dienst daneben (Whistle bevorzugt mit Wyoming-Schnittstelle). Kein Python auf dem Zotac, wenn vermeidbar. Hinweis: Cactus-API ist process-global / nicht thread-safe → Hub braucht Mutex oder dedizierten Worker. |
 | TTS | Piper (Wyoming). |
-| Duplex | V1 half-duplex. |
+| Duplex | V1 half-duplex; Barge-in später (Schritt 9 / Session). |
 
 ## Voraussetzungen in HA (Till / IT — nicht Teil der PRs)
 
@@ -79,12 +102,12 @@ Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach
 
 | # | Was | Done when |
 | --- | --- | --- |
-| **1** | Audio-Pfad im Hub: 16-kHz-Policy + **stateful gefilterter** Resampler (`rubato`/`soxr`, Zustand über Chunk-Grenzen). Entscheidung steht (Streaming braucht Filter+State; keine lineare Interpolation). Unit-Tests sind Umsetzungshilfe, kein Entscheidungs-Gate. | Resampler stateful; Wire bleibt 16 kHz; Regressionstests optional/mit dabei |
-| **2** | `SttEngine`-Port + Whistle-Adapter | Hub kann freies DE-STT (lokal) |
+| **1** | Audio-Pfad im Hub: 16-kHz-Policy + **stateful gefilterter** Resampler (`rubato`/`soxr`, Zustand über Chunk-Grenzen). Entscheidung steht (Streaming braucht Filter+State; keine lineare Interpolation). | Resampler stateful; Wire bleibt 16 kHz; **Regressionstest Pflicht:** dasselbe Signal einmal am Stück und einmal in kleinen Chunks resampeln — Ergebnisse müssen praktisch gleich sein |
+| **2** | Gate: FFI Whistle+Needle vorhanden? Dann `SttEngine`-Port + Whistle-Adapter (FFI). Sonst kleiner lokaler Dienst (Whistle → Wyoming bevorzugt). VAD vor STT; max. 30 s/Durchgang; Keywords aus HA (auto-refresh). | Hub kann freies DE-STT (lokal), ohne Python auf dem Zotac wenn FFI geht |
 | **3** | `HouseBrain`-Adapter: `conversation/process`, Fehler (`no_intent_match`, `no_valid_targets`) sauber auswerten | HA-Miss vs. Erfolg unterscheidbar |
 | **4** | `TtsEngine`-Port + Piper-Adapter (Wyoming) | V1 mit festen Befehlen Ende-zu-Ende (wie heute, über Ports) |
-| **5** | `Router`-Port + Needle-Adapter + Confidence-Gate | freie Sprache + Grok nur nach Router/„Frag Grok“ |
-| **6** | Testset: 30–50 deutsche Sätze (Befehle, freie Formulierungen, Grok-Fragen). Messen: Trefferquote Router und Zeit Sprachende → Aktion. Ziel **&lt; ~1,3 s**. Möglichst früh Standalone, notfalls auf dem Mac. | Zahlen dokumentiert |
+| **5** | `Router`-Port + Needle-Adapter + Confidence-Gate + kritische Rückfrage; `ChatBrain` (OpenAI-kompatibel, Config); Stichwort-Routing; Tool-Schema aus HA (auto-refresh); `Session` (Hörzustand, Ruhezeiten, Folgefragen) | freie Sprache; Chat nur nach Stichwort/`ask_chat`; kritische Aktionen immer mit Rückfrage |
+| **6** | Messung **nach Schritt 5 im echten Betrieb** (Zotac + Panel/HA). Testset: 30–50 deutsche Sätze (Befehle, freie Formulierungen, Chat-Fragen). Trefferquote Router und Zeit Sprachende → Aktion. Ziel **&lt; ~1,3 s**. **Kein vorgezogener Deutsch-Test.** | Zahlen dokumentiert |
 
 ### Später / optional
 
@@ -92,12 +115,12 @@ Hybrid **C**: klar-extern / „Frag Grok“ → ChatBrain; sonst HA zuerst; nach
 | --- | --- |
 | **7** | Fine-Tuning Needle (nur wenn Schritt 6 auf Deutsch nicht gut genug): hunderte–tausend DE-Beispiele mit Tool-Aufruf (HA-Räume/Geräte + echte Sätze von Till). LoRA mit `cactus-needle` auf dem M2 Max MacBook Pro (32 GB). Ergebnis: `.cact`-Datei, unverändert auf dem Zotac. Gegen dasselbe Testset messen. |
 | **8** | TTS-Bake-off: Piper vs Pocket TTS (Kyutai) vs Kokoro German. Zeit bis erstes Audio + Klang. |
-| **9** | Barge-in / Full-Duplex: AEC am Panel (ES7210 Ch3 Referenz), Hub stoppt Playback, streamende TTS. |
+| **9** | Barge-in / Full-Duplex: AEC am Panel (ES7210 Ch3 Referenz), Hub stoppt Playback, streamende TTS — hängt an `Session`. |
 
 ## Hardware
 
-- **Zotac N5100, 8 GB, keine GPU** — Ziel-Host für Hub + Whistle/Needle/Piper. Messen in Schritt 6.
-- **Mac (M2 Max, 32 GB)** — Fine-Tuning Needle (Schritt 7); optional frühe Standalone-Tests (Schritt 6).
+- **Zotac N5100, 8 GB, keine GPU** — Ziel-Host für Hub + Whistle/Needle/Piper. Messen in Schritt 6 (echter Betrieb nach Schritt 5).
+- **Mac (M2 Max, 32 GB)** — Fine-Tuning Needle (Schritt 7); nicht für vorgezogenen DE-Test.
 - **Mac mini** (oder vergleichbare stärkere Box), wenn:
   1. Schritt 6 zeigt: N5100 schafft die Latenz (&lt; ~1,3 s) nicht, **oder**
   2. später lokaler Chat (größeres LLM / LFM3-Audio) auf eigener Maschine laufen soll.
@@ -121,21 +144,21 @@ Erledigt (Konzept + Board)
   V1a    16 kHz Wire + ACK + Panel-PCM-Inbox  ← PR #69 auf main
 
 Nächste Bau-Phasen (dieser Plan)
-  1  Hub: stateful gefilterter Resampler (16 kHz Policy)
-  2  SttEngine + Whistle (Cactus), STP Fallback
+  1  Hub: stateful Resampler + Chunk↔Ganz-Regression (Pflicht)
+  2  SttEngine + Whistle (FFI bevorzugt; VAD; 30 s; HA-Keywords)
   3  HouseBrain: conversation/process + klare Miss-Fehler
   4  TtsEngine + Piper (Ports) — feste Befehle E2E über Ports
-  5  Router + Needle (nur Routing) + Confidence-Gate  ← freie Sprache
-  6  DE-Testset + Latenz (&lt; ~1,3 s) messen
+  5  Router + Needle + Gate + kritische Rückfrage + ChatBrain + Session
+  6  DE-Testset + Latenz (&lt; ~1,3 s) im echten Betrieb nach 5
 
 Später / optional
   7  Needle Fine-Tune (nur wenn 6 zu schwach)
   8  TTS-Bake-off (Piper / Pocket / Kokoro)
-  9  Barge-in / Full-Duplex (AEC Panel)
+  9  Barge-in / Full-Duplex (AEC Panel; Session)
 
 Konzept-Rest (Hintergrund, nicht ersetzt)
   V4 speak/Announce · V5 Wake-Word · V6 Charakterstimme Piper
-  (Grok-Chat = ChatBrain nach Schritt 5; kein Cloud-STT)
+  (ChatBrain nach Schritt 5; kein Cloud-STT)
 ```
 
 | Alte Phase | Status im gemeinsamen Plan |
@@ -151,8 +174,9 @@ Konzept-Rest (Hintergrund, nicht ersetzt)
 
 | Thema | `voice-concept.md` | Dieser Plan |
 | --- | --- | --- |
-| Haus-STT | Speech-to-Phrase (Phrasen) | Whistle (Cactus) frei lokal; STP nur Fallback |
-| Grok | bewusster Einstieg; xAI-STT für Grok-Audio | Router/`ask_grok`; STT lokal; Cloud nur Text |
-| Needle | — | nur Routing + Confidence; Hub führt aus |
-| Wire 16 kHz + ACK | V1a (board OK) | bleibt; Resampler stateful+gefiltert |
-| Engines | Wyoming-first | Ports; Whistle/Needle via Cactus |
+| Haus-STT | Speech-to-Phrase (Phrasen) | Whistle (Cactus) frei lokal; STP nur Fallback; VAD; max. 30 s |
+| Outside-LLM | bewusster Einstieg „Frag Grok“; xAI-STT für Grok-Audio | ChatBrain anbieterneutral; Stichwort konfigurierbar; STT lokal; Cloud nur Text |
+| Needle | — | nur Routing + Confidence; Hub führt aus; `ask_chat`; kritische Rückfrage |
+| Wire 16 kHz + ACK | V1a (board OK) | bleibt; Resampler stateful+gefiltert; Chunk-Regression Pflicht |
+| Engines | Wyoming-first | Ports; Whistle/Needle bevorzugt via Cactus-FFI (`libneedle.a`) |
+| Session | Grok-Folgefenster | Hörzustand, Ruhezeiten, Folgefragen; später Barge-in |
