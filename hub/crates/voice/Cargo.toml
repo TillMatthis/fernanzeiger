@@ -9,6 +9,7 @@ authors.workspace = true
 description = "Wyoming STT/TTS client and house-command voice pipeline for the Fernanzeiger hub."
 
 [dependencies]
+rubato = "0.16"
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

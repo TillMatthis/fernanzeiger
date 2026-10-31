@@ -17,5 +17,5 @@ pub use config::VoiceConfig;
 pub use pipeline::{
     is_no_match_reply, run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE, SAMPLE_RATE,
 };
-pub use resample::resample_s16le_mono;
+pub use resample::{resample_s16le_mono, StreamingResampler};
 pub use wyoming::{synthesize, transcribe, WyomingError};

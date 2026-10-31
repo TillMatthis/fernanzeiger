@@ -273,9 +273,7 @@ mod tests {
                 tts_port: tts_addr.port(),
                 language: "de",
             },
-            |_text| async {
-                Ok("Entschuldigung, das habe ich nicht verstanden".into())
-            },
+            |_text| async { Ok("Entschuldigung, das habe ich nicht verstanden".into()) },
         )
         .await
         .unwrap();

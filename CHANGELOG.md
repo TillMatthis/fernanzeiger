@@ -8,6 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- Hub voice Step 1: replace linear-interpolation PCM resample with a stateful band-limited sinc resampler (`rubato` `StreamingResampler`). Wire stays 16 kHz s16le mono; mandatory regression covers same signal whole vs small chunks. See `docs/voice-plan.md` Schritt 1.
 - ESP32 panel memory architecture (implemented): bake LVGL bitmap fonts from `design/fonts` (`clients/esp32/tools/gen_lv_fonts.py`, linked on ESP; host keeps tiny_ttf for look tests), put the LVGL heap in PSRAM (no DRAM freelist by default), keep one hot page and a static Alles snapshot refresh-on-enter — see `docs/esp32-memory-architecture.md`. Supersedes the DRAM freelist / font-eviction fix loop (`cursor/esp32-dram-pool-harden-0b05`).
 
 ### Fixed
