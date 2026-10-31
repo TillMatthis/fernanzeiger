@@ -444,10 +444,7 @@ async fn snapshot_and_delta_only_include_template_live_set() {
 
     let config_msg = next_text(&mut socket).await;
     assert_eq!(config_msg["t"], "config");
-    assert_eq!(
-        config_msg["body"]["template"]["frame_id"],
-        "panel-kitchen"
-    );
+    assert_eq!(config_msg["body"]["template"]["frame_id"], "panel-kitchen");
 
     let delta = next_text(&mut socket).await;
     assert_eq!(delta["t"], "entity_delta");

@@ -64,10 +64,22 @@ where
         )
         .await?
     };
+    finish_house_turn(transcript, turn.tts_host, turn.tts_port, conversation).await
+}
 
+/// Finish a house turn after STT (Whistle or Wyoming) already produced `transcript`.
+pub async fn finish_house_turn<F, Fut>(
+    transcript: String,
+    tts_host: &str,
+    tts_port: u16,
+    conversation: F,
+) -> Result<HouseTurnResult, WyomingError>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<String, String>>,
+{
     if transcript.is_empty() {
-        let (reply_pcm, reply_rate) =
-            wyoming::synthesize(turn.tts_host, turn.tts_port, NO_MATCH_DE).await?;
+        let (reply_pcm, reply_rate) = wyoming::synthesize(tts_host, tts_port, NO_MATCH_DE).await?;
         let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
         return Ok(HouseTurnResult {
             transcript,
@@ -84,8 +96,7 @@ where
     };
     // HA often says "Entschuldigung, das habe ich nicht verstanden" — still a miss.
     let matched = !is_no_match_reply(&reply_text);
-    let (reply_pcm, reply_rate) =
-        wyoming::synthesize(turn.tts_host, turn.tts_port, &reply_text).await?;
+    let (reply_pcm, reply_rate) = wyoming::synthesize(tts_host, tts_port, &reply_text).await?;
     let (reply_pcm, reply_rate) = normalize_reply_pcm(reply_pcm, reply_rate);
     Ok(HouseTurnResult {
         transcript,

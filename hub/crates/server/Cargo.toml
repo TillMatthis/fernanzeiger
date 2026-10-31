@@ -13,11 +13,15 @@ autobins = false
 name = "fernanzeiger-hub"
 path = "src/main.rs"
 
+[features]
+default = ["whistle"]
+whistle = ["fernanzeiger-voice/whistle"]
+
 [dependencies]
 fernanzeiger-core = { path = "../core" }
 fernanzeiger-ha = { path = "../ha" }
 fernanzeiger-proto = { path = "../proto" }
-fernanzeiger-voice = { path = "../voice" }
+fernanzeiger-voice = { path = "../voice", default-features = false }
 axum = { workspace = true, features = ["ws"] }
 mdns-sd = "0.13"
 futures-util = "0.3"

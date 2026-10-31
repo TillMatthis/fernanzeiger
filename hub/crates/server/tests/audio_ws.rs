@@ -94,6 +94,7 @@ async fn spawn_voice_hub(asr_port: u16, tts_port: u16) -> SocketAddr {
         tts_port,
         audio_token: "secret".into(),
         language: "de".into(),
+        whistle_weights: None,
     });
     tokio::spawn(async move {
         serve_with(listener, state).await.unwrap();

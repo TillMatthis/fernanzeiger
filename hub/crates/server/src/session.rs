@@ -102,7 +102,10 @@ impl Session {
                 self.register(&hello);
                 let config = self.layouts.config_for(&hello);
                 self.entity_allow = config.template.as_ref().map(|template| {
-                    template.live_set_entity_ids().into_iter().collect::<HashSet<_>>()
+                    template
+                        .live_set_entity_ids()
+                        .into_iter()
+                        .collect::<HashSet<_>>()
                 });
                 if let (Some(frame_id), Some(allow)) = (&self.frame_id, &self.entity_allow) {
                     eprintln!(

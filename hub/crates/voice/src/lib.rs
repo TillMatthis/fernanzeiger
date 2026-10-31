@@ -1,21 +1,35 @@
-//! Voice engines over Wyoming and the house-command pipeline.
+//! Voice engines over Wyoming / Cactus and the house-command pipeline.
 //!
-//! Speech-to-Phrase (STT) and Piper (TTS) speak Wyoming over TCP. The hub keeps
-//! routing here; Home Assistant only sees text via `conversation/process`.
-//! See `docs/voice-concept.md` (V1).
+//! Speech-to-Phrase (STT) and Piper (TTS) speak Wyoming over TCP. Whistle STT
+//! (plan Step 2) uses Cactus FFI (`libneedle.a`) when the `whistle` feature is
+//! on. The hub keeps routing here; Home Assistant only sees text via
+//! `conversation/process`. See `docs/voice-plan.md`.
 
 #![forbid(unsafe_code)]
 
 mod asr_pcm;
 mod config;
+mod keywords;
 mod pipeline;
 mod resample;
+mod stt;
+mod vad;
 mod wyoming;
+
+#[cfg(feature = "whistle")]
+mod whistle;
 
 pub use asr_pcm::{peak_mean_abs, prepare_for_asr};
 pub use config::VoiceConfig;
+pub use keywords::{keywords_from_ha_names, normalize_keywords, KeywordBag};
 pub use pipeline::{
-    is_no_match_reply, run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE, SAMPLE_RATE,
+    finish_house_turn, is_no_match_reply, run_house_turn, HouseTurn, HouseTurnResult, NO_MATCH_DE,
+    SAMPLE_RATE,
 };
 pub use resample::{resample_s16le_mono, StreamingResampler};
+pub use stt::{SttEngine, SttError, SttRequest, SttResult};
+pub use vad::{prepare_speech_for_stt, PreparedSpeech, MAX_STT_SAMPLES, MAX_STT_SECONDS};
 pub use wyoming::{synthesize, transcribe, WyomingError};
+
+#[cfg(feature = "whistle")]
+pub use whistle::WhistleStt;

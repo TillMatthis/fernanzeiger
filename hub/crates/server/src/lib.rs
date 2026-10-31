@@ -3,8 +3,8 @@
 //! `/frame` is the panel WebSocket. The process also advertises
 //! `_fernanzeiger._tcp` when it is started from `main`. `/api/v1` is mounted
 //! when `FERNANZEIGER_API_TOKEN` is set. `/mcp` is mounted with it and calls the same functions.
-//! `/audio` is mounted when voice env (`FERNANZEIGER_AUDIO_TOKEN` and Wyoming
-//! URIs) is set; see `docs/voice-concept.md`.
+//! `/audio` is mounted when voice env (`FERNANZEIGER_AUDIO_TOKEN` plus TTS and
+//! either Wyoming ASR or Whistle weights) is set; see `docs/voice-plan.md`.
 
 #![forbid(unsafe_code)]
 
@@ -19,13 +19,15 @@ mod mcp;
 mod mdns;
 mod session;
 
+use std::sync::{Arc, Mutex};
+
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_proto::{accept_inbound, Accept, Config, PROTOCOL_VERSION};
-use fernanzeiger_voice::VoiceConfig;
+use fernanzeiger_voice::{KeywordBag, VoiceConfig};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
@@ -39,6 +41,13 @@ pub use layout::{
 };
 pub use mdns::advertise;
 
+#[cfg(feature = "whistle")]
+use fernanzeiger_voice::WhistleStt;
+
+/// Shared Whistle engine (process-global underneath; mutex serialises calls).
+#[cfg(feature = "whistle")]
+pub(crate) type SharedWhistle = Arc<Mutex<WhistleStt>>;
+
 #[derive(Clone)]
 pub struct AppState {
     catalog: catalog::Catalog,
@@ -50,6 +59,10 @@ pub struct AppState {
     mcp_hosts: Vec<String>,
     ha: Option<fernanzeiger_ha::HaHandle>,
     voice: Option<VoiceConfig>,
+    /// HA-derived Whistle keywords; refreshed when the catalog changes.
+    stt_keywords: KeywordBag,
+    #[cfg(feature = "whistle")]
+    whistle: Option<SharedWhistle>,
     layouts: Layouts,
 }
 
@@ -67,17 +80,73 @@ impl AppState {
             mcp_hosts: Vec::new(),
             ha: None,
             voice: None,
+            stt_keywords: KeywordBag::new(),
+            #[cfg(feature = "whistle")]
+            whistle: None,
             layouts: Layouts::single(layout::empty_layout()),
         }
     }
 
-    /// Enable `/audio` with the given Wyoming and token settings.
+    /// Enable `/audio` with the given Wyoming / Whistle and token settings.
     pub fn enable_voice(&mut self, config: VoiceConfig) {
+        #[cfg(feature = "whistle")]
+        {
+            self.whistle = None;
+            if let Some(path) = config.whistle_weights.as_ref() {
+                match WhistleStt::open(path, self.stt_keywords.clone()) {
+                    Ok(engine) => {
+                        eprintln!("voice STT: Whistle FFI ({})", path.display());
+                        self.whistle = Some(Arc::new(Mutex::new(engine)));
+                        self.spawn_keyword_refresh();
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "voice STT: Whistle load failed ({err}); falling back to Wyoming ASR if configured"
+                        );
+                    }
+                }
+            }
+        }
+        #[cfg(not(feature = "whistle"))]
+        if config.whistle_weights.is_some() {
+            eprintln!(
+                "voice STT: FERNANZEIGER_WHISTLE_WEIGHTS set but hub built without `whistle` feature"
+            );
+        }
         self.voice = Some(config);
     }
 
     pub(crate) fn voice(&self) -> Option<&VoiceConfig> {
         self.voice.as_ref()
+    }
+
+    pub(crate) fn stt_keywords(&self) -> &KeywordBag {
+        &self.stt_keywords
+    }
+
+    #[cfg(feature = "whistle")]
+    pub(crate) fn whistle(&self) -> Option<SharedWhistle> {
+        self.whistle.clone()
+    }
+
+    /// Keep Whistle keywords in sync with HA entity names (plan auto-refresh).
+    #[cfg(feature = "whistle")]
+    fn spawn_keyword_refresh(&self) {
+        let catalog = self.catalog.clone();
+        let keywords = self.stt_keywords.clone();
+        refresh_keywords_from_catalog(&catalog, &keywords);
+        let mut events = catalog.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(_) => refresh_keywords_from_catalog(&catalog, &keywords),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        refresh_keywords_from_catalog(&catalog, &keywords);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
     }
 
     pub(crate) fn ha(&self) -> Option<&fernanzeiger_ha::HaHandle> {
@@ -169,6 +238,14 @@ impl AppState {
         state.start_feeds();
         state
     }
+}
+
+#[cfg(feature = "whistle")]
+fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordBag) {
+    let (_generation, entities) = catalog.snapshot();
+    let names: Vec<String> = entities.into_iter().map(|e| e.name).collect();
+    let next = fernanzeiger_voice::normalize_keywords(names);
+    keywords.replace(next);
 }
 
 /// Classify one inbound frame message.

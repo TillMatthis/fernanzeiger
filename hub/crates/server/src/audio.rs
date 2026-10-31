@@ -15,8 +15,11 @@ use axum::Router;
 use fernanzeiger_core::FrameTarget;
 use fernanzeiger_proto::Assistant;
 use fernanzeiger_voice::{
-    peak_mean_abs, run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE, SAMPLE_RATE,
+    finish_house_turn, peak_mean_abs, run_house_turn, HouseTurn, VoiceConfig, NO_MATCH_DE,
+    SAMPLE_RATE,
 };
+#[cfg(feature = "whistle")]
+use fernanzeiger_voice::{SttEngine, SttRequest};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -270,8 +273,49 @@ async fn process_turn(
 ) -> Result<fernanzeiger_voice::HouseTurnResult, String> {
     let ha = state.ha().cloned();
     let language = voice.language.clone();
-    let (asr_host, asr_port) = voice.asr_addr();
     let (tts_host, tts_port) = voice.tts_addr();
+    let conversation = |transcript: String| {
+        let ha = ha.clone();
+        let language = language.clone();
+        async move {
+            let Some(ha) = ha else {
+                return Ok(NO_MATCH_DE.to_string());
+            };
+            ha.conversation_process(&transcript, &language)
+                .await
+                .or_else(|_| Ok(NO_MATCH_DE.to_string()))
+        }
+    };
+
+    #[cfg(feature = "whistle")]
+    if let Some(whistle) = state.whistle() {
+        let keywords = state.stt_keywords().snapshot();
+        let language_for_stt = language.clone();
+        let transcript = tokio::task::spawn_blocking(move || {
+            let mut engine = whistle
+                .lock()
+                .map_err(|_| "whistle lock poisoned".to_string())?;
+            match engine.transcribe(SttRequest {
+                pcm_s16le: &pcm,
+                language: &language_for_stt,
+                keywords: &keywords,
+            }) {
+                Ok(result) => Ok(result.text),
+                Err(fernanzeiger_voice::SttError::NoSpeech) => Ok(String::new()),
+                Err(err) => Err(err.to_string()),
+            }
+        })
+        .await
+        .map_err(|err| err.to_string())??;
+        return finish_house_turn(transcript, tts_host, tts_port, conversation)
+            .await
+            .map_err(|err| err.to_string());
+    }
+
+    let (asr_host, asr_port) = voice.asr_addr();
+    if asr_port == 0 {
+        return Err("no STT configured (Whistle weights missing and Wyoming ASR unset)".into());
+    }
     run_house_turn(
         HouseTurn {
             pcm: &pcm,
@@ -281,18 +325,7 @@ async fn process_turn(
             tts_port,
             language: &language,
         },
-        |transcript| {
-            let ha = ha.clone();
-            let language = language.clone();
-            async move {
-                let Some(ha) = ha else {
-                    return Ok(NO_MATCH_DE.to_string());
-                };
-                ha.conversation_process(&transcript, &language)
-                    .await
-                    .or_else(|_| Ok(NO_MATCH_DE.to_string()))
-            }
-        },
+        conversation,
     )
     .await
     .map_err(|err| err.to_string())

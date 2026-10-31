@@ -152,14 +152,26 @@ async fn main() {
     }
     match HubVoiceConfig::from_env() {
         Some(voice) => {
+            let stt = if voice.uses_whistle() {
+                format!(
+                    "whistle {}",
+                    voice
+                        .whistle_weights
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default()
+                )
+            } else {
+                format!("wyoming {}:{}", voice.asr_host, voice.asr_port)
+            };
             eprintln!(
-                "voice /audio enabled (asr {}:{}, tts {}:{})",
-                voice.asr_host, voice.asr_port, voice.tts_host, voice.tts_port
+                "voice /audio enabled (stt {stt}, tts {}:{})",
+                voice.tts_host, voice.tts_port
             );
             state.enable_voice(voice);
         }
         None => eprintln!(
-            "voice unset; need FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_ASR, FERNANZEIGER_WYOMING_TTS"
+            "voice unset; need FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_TTS, and FERNANZEIGER_WYOMING_ASR or FERNANZEIGER_WHISTLE_WEIGHTS"
         ),
     }
     let _advertisement = match advertise(local) {
