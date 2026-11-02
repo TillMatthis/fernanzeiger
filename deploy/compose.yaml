@@ -32,4 +32,4 @@ services:
       - ../protocol/templates:/etc/fernanzeiger/templates:ro
       # Cactus Whistle/Needle weights (host dir → same path in container; hub USER nobody).
       # One-time: mkdir + curl HF pins — see cactus-rs 0.2.1 whistle/needle Weights::fetch pins.
-      # - /var/lib/fernanzeiger/cactus:/var/lib/fernanzeiger/cactus:ro
+      - /var/lib/fernanzeiger/cactus:/var/lib/fernanzeiger/cactus:ro
