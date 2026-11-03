@@ -157,7 +157,7 @@ async fn audio_rejects_bad_token() {
 }
 
 #[tokio::test]
-async fn empty_utterance_plays_no_match() {
+async fn near_silence_skips_no_match_tts() {
     let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let asr_port = asr.local_addr().unwrap().port();
@@ -177,7 +177,55 @@ async fn empty_utterance_plays_no_match() {
     assert_eq!(mode["t"], "mode");
     assert_eq!(mode["mode"], "house");
 
+    // Peak/mean below speech floor → SilentSkip, no Piper call.
     socket.send(Message::Binary(vec![0_u8; 64])).await.unwrap();
+    socket
+        .send(Message::Text(json!({"t":"end_of_speech"}).to_string()))
+        .await
+        .unwrap();
+
+    let start = next_text(&mut socket).await;
+    assert_eq!(start["t"], "playback_start");
+    assert_eq!(start["text"], "");
+    assert_eq!(start["transcript"], "");
+    assert_eq!(start["rate"], 16000);
+
+    let done = next_text(&mut socket).await;
+    assert_eq!(done["t"], "playback_done");
+
+    socket
+        .send(Message::Text(json!({"t":"playback_done"}).to_string()))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    socket.close(None).await.unwrap();
+}
+
+#[tokio::test]
+async fn loud_empty_transcript_still_plays_no_match() {
+    let asr = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let asr_port = asr.local_addr().unwrap().port();
+    let tts_port = tts.local_addr().unwrap().port();
+    tokio::spawn(fake_asr(asr, ""));
+    tokio::spawn(fake_tts(tts));
+    let addr = spawn_voice_hub(asr_port, tts_port).await;
+
+    let mut socket = connect_audio(addr, "secret", "panel-kitchen").await;
+    socket
+        .send(Message::Text(
+            json!({"t":"start","cause":"tap"}).to_string(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(next_text(&mut socket).await["t"], "mode");
+
+    // Speech-level energy but ASR returns ""; still speak NO_MATCH_DE.
+    let mut loud = Vec::new();
+    for _ in 0..2_000 {
+        loud.extend_from_slice(&2_000_i16.to_le_bytes());
+    }
+    socket.send(Message::Binary(loud)).await.unwrap();
     socket
         .send(Message::Text(json!({"t":"end_of_speech"}).to_string()))
         .await
@@ -194,7 +242,6 @@ async fn empty_utterance_plays_no_match() {
     let done = next_text(&mut socket).await;
     assert_eq!(done["t"], "playback_done");
 
-    // ACK so the hub can leave wait_playback_ack; connection should stay usable.
     socket
         .send(Message::Text(json!({"t":"playback_done"}).to_string()))
         .await
@@ -210,7 +257,7 @@ async fn piper_22050_is_resampled_to_16khz_on_the_wire() {
     let asr_port = asr.local_addr().unwrap().port();
     let tts_port = tts.local_addr().unwrap().port();
     // One second of silence at Piper's native rate.
-    tokio::spawn(fake_asr(asr, ""));
+    tokio::spawn(fake_asr(asr, "ignored"));
     tokio::spawn(fake_tts_at_rate(tts, 22_050, vec![0_u8; 22_050 * 2]));
     let addr = spawn_voice_hub(asr_port, tts_port).await;
 
@@ -223,7 +270,12 @@ async fn piper_22050_is_resampled_to_16khz_on_the_wire() {
         .unwrap();
     assert_eq!(next_text(&mut socket).await["t"], "mode");
 
-    socket.send(Message::Binary(vec![0_u8; 64])).await.unwrap();
+    // Loud clip so we reach TTS (near-silence would SilentSkip before Piper).
+    let mut loud = Vec::new();
+    for _ in 0..2_000 {
+        loud.extend_from_slice(&2_000_i16.to_le_bytes());
+    }
+    socket.send(Message::Binary(loud)).await.unwrap();
     socket
         .send(Message::Text(json!({"t":"end_of_speech"}).to_string()))
         .await
@@ -232,7 +284,6 @@ async fn piper_22050_is_resampled_to_16khz_on_the_wire() {
     let start = next_text(&mut socket).await;
     assert_eq!(start["t"], "playback_start");
     assert_eq!(start["rate"], 16000);
-    assert_eq!(start["text"], NO_MATCH_DE);
 
     let mut pcm = Vec::new();
     loop {
@@ -278,7 +329,11 @@ async fn hub_keeps_socket_open_until_playback_ack() {
         .await
         .unwrap();
     assert_eq!(next_text(&mut socket).await["t"], "mode");
-    socket.send(Message::Binary(vec![0_u8; 64])).await.unwrap();
+    let mut loud = Vec::new();
+    for _ in 0..2_000 {
+        loud.extend_from_slice(&2_000_i16.to_le_bytes());
+    }
+    socket.send(Message::Binary(loud)).await.unwrap();
     socket
         .send(Message::Text(json!({"t":"end_of_speech"}).to_string()))
         .await

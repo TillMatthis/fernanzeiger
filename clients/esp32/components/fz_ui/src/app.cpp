@@ -326,12 +326,23 @@ void App::handle(const std::vector<Intent>& intents, std::int64_t now) {
         changed = true;
         break;
       case Intent::Kind::AssistantTap:
-        if (std::optional<std::string> acked = assistant_.on_tap(now)) {
-          session_.send_message_ack(*acked);
-          assistant_.clear_message(*acked, now);
-        } else {
+        // Message ack still goes through on_tap. Voice taps apply `zuhoeren` locally so listening
+        // shows even if the hub frame cue is delayed/dropped — skip bounce_happy which was racing
+        // and hiding listening/thinking eyes.
+        if (assistant_.shown() && assistant_.shown()->surface != "takeover") {
+          const std::string id = assistant_.shown()->id;
+          session_.send_message_ack(id);
+          assistant_.clear_message(id, now);
+        } else if (on_voice_tap_) {
           session_.send_tap(i.key);
-          if (on_voice_tap_) on_voice_tap_();
+          client::Cue listen;
+          listen.from_hub = true;
+          listen.preset = "zuhoeren";
+          assistant_.apply_cue(listen, now);
+          on_voice_tap_();
+        } else {
+          (void)assistant_.on_tap(now);
+          session_.send_tap(i.key);
         }
         break;
       case Intent::Kind::Ack:

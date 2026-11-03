@@ -66,7 +66,10 @@ pub use tools::{
     HaToolEntity, ToolBag, ToolCall, ToolSpec,
 };
 pub use tts::{TtsEngine, TtsError, TtsRequest, TtsResult};
-pub use vad::{prepare_speech_for_stt, PreparedSpeech, MAX_STT_SAMPLES, MAX_STT_SECONDS};
+pub use vad::{
+    is_near_silence, prepare_speech_for_stt, PreparedSpeech, MAX_STT_SAMPLES, MAX_STT_SECONDS,
+    SPEECH_MEAN_MIN, SPEECH_PEAK_MIN,
+};
 pub use wyoming::{synthesize, transcribe, WyomingError};
 
 #[cfg(feature = "whistle")]

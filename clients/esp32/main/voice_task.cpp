@@ -28,6 +28,8 @@ Config g_cfg{};
 QueueHandle_t g_cmd = nullptr;
 bool g_started = false;
 volatile bool g_live_set_ready = false;
+// Blocks stacking Listen cmds while capture/playback runs (ghost EmptyTranscript turns).
+volatile bool g_turn_busy = false;
 
 constexpr int kStereoBytesPerMs = 16000 * 2 * 2 / 1000;  // 16 kHz, 2 ch, s16
 constexpr int kChunkMs = 100;
@@ -168,6 +170,11 @@ void play_reply(fz::net::AudioLink& link) {
 }
 
 void run_listen_turn() {
+  struct BusyGuard {
+    BusyGuard() { g_turn_busy = true; }
+    ~BusyGuard() { g_turn_busy = false; }
+  } busy;
+
   // Item 1 (temporal isolation): do not open /audio until Snapshot+Config settled.
   if (!g_live_set_ready) {
     ESP_LOGW(TAG, "hub live set not ready; skip /audio");
@@ -318,6 +325,14 @@ void request_listen() {
   if (!g_started || g_cmd == nullptr) return;
   if (!g_live_set_ready) {
     ESP_LOGW(TAG, "tap ignored: wait for hub snapshot+config");
+    return;
+  }
+  if (g_turn_busy) {
+    ESP_LOGW(TAG, "tap ignored: voice turn in progress");
+    return;
+  }
+  if (uxQueueMessagesWaiting(g_cmd) > 0) {
+    ESP_LOGW(TAG, "tap ignored: listen already queued");
     return;
   }
   Cmd cmd = Cmd::Listen;

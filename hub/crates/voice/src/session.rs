@@ -143,6 +143,16 @@ impl VoiceSession {
         }
     }
 
+    /// TTS playback about to start. Preserves confirm / chat follow-up.
+    pub fn mark_speaking(&mut self) {
+        match self.listen {
+            ListenState::Listening | ListenState::Thinking => {
+                self.listen = ListenState::Speaking;
+            }
+            _ => {}
+        }
+    }
+
     /// Playback finished; clear leftover capture/think/speak without dropping confirm / chat.
     pub fn settle_after_playback(&mut self) {
         match self.listen {
@@ -288,6 +298,8 @@ mod tests {
         assert_eq!(s.listen, ListenState::Listening);
         s.mark_thinking();
         assert_eq!(s.listen, ListenState::Thinking);
+        s.mark_speaking();
+        assert_eq!(s.listen, ListenState::Speaking);
         s.settle_after_playback();
         assert_eq!(s.listen, ListenState::Idle);
 

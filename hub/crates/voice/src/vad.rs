@@ -13,10 +13,17 @@ pub const MAX_STT_SECONDS: u32 = 30;
 pub const MAX_STT_SAMPLES: usize = (SAMPLE_RATE as usize) * (MAX_STT_SECONDS as usize);
 
 /// Peak / mean thresholds: below this after trim → treat as no speech.
-const SPEECH_PEAK_MIN: i16 = 400;
-const SPEECH_MEAN_MIN: u32 = 40;
+pub const SPEECH_PEAK_MIN: i16 = 400;
+pub const SPEECH_MEAN_MIN: u32 = 40;
 const TRIM_THRESH: i16 = 250;
 const TARGET_PEAK: i16 = 8_000;
+
+/// True when a raw capture is too quiet to be speech (same floor as STT prep).
+///
+/// Used by `/audio` to skip TTS on ghost listens / near-silence EmptyTranscript.
+pub fn is_near_silence(peak: i16, mean_abs: u32) -> bool {
+    peak < SPEECH_PEAK_MIN || mean_abs < SPEECH_MEAN_MIN
+}
 
 /// Result of hub VAD + prep for a local STT engine that wants float PCM.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +79,9 @@ mod tests {
     fn silence_is_no_speech() {
         let pcm = sample(0).repeat(16_000);
         assert!(prepare_speech_for_stt(&pcm).is_none());
+        assert!(is_near_silence(0, 0));
+        assert!(is_near_silence(360, 18));
+        assert!(!is_near_silence(SPEECH_PEAK_MIN, SPEECH_MEAN_MIN));
     }
 
     #[test]

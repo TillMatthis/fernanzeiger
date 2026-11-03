@@ -102,8 +102,10 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | Early `TCP_CLOSED_FIN` / cut-off / stutter @ rate=16000 | Flash panel with PCM inbox fix (AudioLink no longer drops binary chunks). Expect `playback pcm N bytes` then full reply. |
 | Red `TCP_CLOSED_FIN` **after** full `playback pcm` + hub ack | Expected: panel `hang_up` / peer close. Ignore unless audio was cut mid-phrase. |
 | Hub `stt=empty` + `peak`≈0 | Mic / gain / wiring — almost silence on the wire. |
+| Hub `path=SilentSkip` (low peak/mean) | Near-silence capture; hub stays quiet (no „nicht verstanden“). Often a stacked tap during the previous turn — panel now ignores taps while busy. |
 | Hub `stt=empty` + high `peak` | ASR phrases / language; speak the Speech-to-Phrase form. |
 | Hub `stt=empty`; `ms≈` very short | Spoke after the listen window; raise `listen_ms`. |
+| No listening/thinking eyes | Hub logs `voice cue … delivery=missing` → frame_id / frame WS; `delivery=ok` but eyes bounce only → flash panel with local `zuhoeren` on voice tap. Night face ignores hub cues. |
 | Hub `stt=unmatched` | Assist did not run the intent (HA „nicht verstanden“ variants count). |
 | Hub `stt=ok` + odd transcript (e.g. `lichter ausschalten`) | Expose the light to Assist / retrain Speech-to-Phrase; use the Assist sentence form. |
 | Hub `stt=ok` but wrong action | HA intent / area exposure. |

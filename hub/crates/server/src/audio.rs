@@ -17,8 +17,8 @@ use fernanzeiger_core::FrameTarget;
 use fernanzeiger_ha::HaHandle;
 use fernanzeiger_proto::Assistant;
 use fernanzeiger_voice::{
-    classify_conversation_response, finish_routed_turn, peak_mean_abs, HaToolExec, HouseBrain,
-    HouseOutcome, NullRouter, OpenAiCompatibleChat, PiperTts, RouteDeps, RouterEngine,
+    classify_conversation_response, finish_routed_turn, is_near_silence, peak_mean_abs, HaToolExec,
+    HouseBrain, HouseOutcome, NullRouter, OpenAiCompatibleChat, PiperTts, RouteDeps, RouterEngine,
     RouterError, RouterRequest, RouterSuggestion, TtsEngine, VoiceConfig, VoiceSession, NO_MATCH_DE,
     SAMPLE_RATE,
 };
@@ -30,6 +30,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio::time::{timeout_at, Instant};
 
+use crate::frames::AssistDelivery;
 use crate::AppState;
 
 /// Cap one utterance (~30 s at 16 kHz mono s16le).
@@ -128,6 +129,45 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                             continue;
                         }
                         capturing = false;
+                        let utterance = std::mem::take(&mut pcm);
+                        let pcm_bytes = utterance.len();
+                        let pcm_ms = pcm_bytes / ((SAMPLE_RATE as usize) * 2 / 1000).max(1);
+                        let (peak, mean_abs) = peak_mean_abs(&utterance);
+                        eprintln!(
+                            "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms} peak={peak} mean_abs={mean_abs}"
+                        );
+                        // Ghost listen / room hush: do not TTS „nicht verstanden“.
+                        if utterance.is_empty() || is_near_silence(peak, mean_abs) {
+                            {
+                                let mut session = session_for(&state, &frame_id, &voice);
+                                session.settle_after_playback();
+                                eprintln!(
+                                    "voice session frame={frame_id} listen={:?}",
+                                    session.listen
+                                );
+                                store_session(&state, session);
+                            }
+                            eprintln!(
+                                "voice turn frame={frame_id} stt=empty path=SilentSkip matched=false house_miss=false mode=house rate=0 transcript=\"\" reply=\"\""
+                            );
+                            // Empty playback so the panel leaves play_reply without a 20 s wait.
+                            let _ = out_tx
+                                .send(Outbound::Text(
+                                    json!({
+                                        "t": "playback_start",
+                                        "rate": SAMPLE_RATE,
+                                        "transcript": "",
+                                        "text": "",
+                                    })
+                                    .to_string(),
+                                ))
+                                .await;
+                            let _ = out_tx
+                                .send(Outbound::Text(json!({"t":"playback_done"}).to_string()))
+                                .await;
+                            wait_playback_ack(&mut stream, &frame_id).await;
+                            continue;
+                        }
                         {
                             let mut session = session_for(&state, &frame_id, &voice);
                             session.mark_thinking();
@@ -138,13 +178,6 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                             store_session(&state, session);
                         }
                         cue_preset(&state, &frame_id, "denkt_laedt");
-                        let utterance = std::mem::take(&mut pcm);
-                        let pcm_bytes = utterance.len();
-                        let pcm_ms = pcm_bytes / ((SAMPLE_RATE as usize) * 2 / 1000).max(1);
-                        let (peak, mean_abs) = peak_mean_abs(&utterance);
-                        eprintln!(
-                            "voice utterance frame={frame_id} bytes={pcm_bytes} ms≈{pcm_ms} peak={peak} mean_abs={mean_abs}"
-                        );
                         match process_turn(&state, &voice, &frame_id, utterance).await {
                             Ok(result) => {
                                 let stt = if result.transcript.is_empty() {
@@ -173,6 +206,11 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                                             json!({"t":"mode","mode":"external"}).to_string(),
                                         ))
                                         .await;
+                                }
+                                {
+                                    let mut session = session_for(&state, &frame_id, &voice);
+                                    session.mark_speaking();
+                                    store_session(&state, session);
                                 }
                                 cue_preset(&state, &frame_id, "spricht");
                                 let _ = out_tx
@@ -298,7 +336,7 @@ async fn wait_playback_ack(
 }
 
 fn cue_preset(state: &AppState, frame_id: &str, preset: &str) {
-    let _ = state.directory().send_assistant(
+    let delivery = state.directory().send_assistant(
         &FrameTarget::One(frame_id.to_string()),
         Assistant {
             preset: Some(preset.to_string()),
@@ -307,6 +345,19 @@ fn cue_preset(state: &AppState, frame_id: &str, preset: &str) {
             clock: None,
         },
     );
+    match delivery {
+        AssistDelivery::Missing => {
+            eprintln!("voice cue frame={frame_id} preset={preset} delivery=missing");
+        }
+        AssistDelivery::Sent { delivered, failed } if !failed.is_empty() => {
+            eprintln!(
+                "voice cue frame={frame_id} preset={preset} delivery=partial delivered={delivered:?} failed={failed:?}"
+            );
+        }
+        AssistDelivery::Sent { .. } => {
+            eprintln!("voice cue frame={frame_id} preset={preset} delivery=ok");
+        }
+    }
 }
 
 struct HaHouseBrain;
