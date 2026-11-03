@@ -151,7 +151,11 @@ impl AppState {
                 refresh_tools_from_catalog(&self.catalog, &self.tool_bag);
                 match NeedleRouter::open(path, self.tool_bag.clone()) {
                     Ok(engine) => {
-                        eprintln!("voice Router: Needle FFI ({})", path.display());
+                        eprintln!(
+                            "voice Router: Needle FFI ({}) tools={}",
+                            path.display(),
+                            self.tool_bag.len()
+                        );
                         self.needle = Some(Arc::new(Mutex::new(engine)));
                         started_refresh = true;
                     }
@@ -216,22 +220,22 @@ impl AppState {
         let keywords = self.stt_keywords.clone();
         let tools = self.tool_bag.clone();
         let needle = self.needle.clone();
+        // Subscribe before the seed rebuild so catalog events during seeding are
+        // queued (broadcast drops with zero receivers). Seed rebuild is required
+        // because subscribe only sees *future* events: a snapshot that arrived
+        // before this point left Needle on an empty/stale schema with no further
+        // HA churn — perpetual NeedleReject after house_miss.
+        let mut events = catalog.subscribe();
         refresh_keywords_from_catalog(&catalog, &keywords);
         refresh_tools_from_catalog(&catalog, &tools);
-        let mut events = catalog.subscribe();
+        rebuild_needle_tools(&tools, &needle, needle_weights.as_deref());
         tokio::spawn(async move {
             while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
                 events.recv().await
             {
                 refresh_keywords_from_catalog(&catalog, &keywords);
                 refresh_tools_from_catalog(&catalog, &tools);
-                if let (Some(weights), Some(shared)) = (&needle_weights, &needle) {
-                    if let Ok(mut engine) = shared.lock() {
-                        if let Err(err) = engine.refresh_tools(weights) {
-                            eprintln!("voice Router: tool refresh failed ({err})");
-                        }
-                    }
-                }
+                rebuild_needle_tools(&tools, &needle, needle_weights.as_deref());
             }
         });
     }
@@ -369,6 +373,33 @@ fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {
         })
         .collect();
     tools.replace(tools_from_ha_entities(&ha));
+}
+
+/// Rebuild Needle's conversation prefix from the current [`ToolBag`].
+///
+/// Logs success (`tools=N`) or failure. A failed rebuild leaves the engine slot
+/// empty until a later attempt (see Needle `Option` + #79).
+#[cfg(feature = "whistle")]
+fn rebuild_needle_tools(
+    tools: &ToolBag,
+    needle: &Option<SharedNeedle>,
+    weights: Option<&std::path::Path>,
+) {
+    let (Some(weights), Some(shared)) = (weights, needle) else {
+        return;
+    };
+    let Ok(mut engine) = shared.lock() else {
+        eprintln!("voice Router: tool refresh failed (needle lock poisoned)");
+        return;
+    };
+    match engine.refresh_tools(weights) {
+        Ok(()) => {
+            eprintln!("voice Router: tool refresh ok (tools={})", tools.len());
+        }
+        Err(err) => {
+            eprintln!("voice Router: tool refresh failed ({err})");
+        }
+    }
 }
 
 /// Classify one inbound frame message.
