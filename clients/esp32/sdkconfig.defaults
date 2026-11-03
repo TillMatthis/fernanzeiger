@@ -59,3 +59,7 @@ CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
 # Slave target defaults to C6 for P4 in esp_wifi_remote; pin it so a menuconfig drift cannot flip it.
 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+
+# Tap-to-talk max listen window (EOS phase A). Existing sdkconfig / NVS fz/audio_ms override this.
+# NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — edit sdkconfig or menuconfig too.
+CONFIG_FZ_AUDIO_LISTEN_MS=8000

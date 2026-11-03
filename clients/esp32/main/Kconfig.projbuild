@@ -103,13 +103,13 @@ menu "Fernanzeiger"
                 Empty keeps voice off so a tap only does the bounce animation.
 
         config FZ_AUDIO_LISTEN_MS
-            int "Tap-to-talk listen window (ms)"
-            default 4000
+            int "Tap-to-talk max listen window (ms)"
+            default 8000
             range 500 15000
             depends on FZ_NET_ENABLE
             help
-                Fixed capture length until on-device VAD (ESP-SR) lands. Speak within this window
-                after tapping the assistant.
+                Maximum mic capture after a tap. Energy VAD may end earlier after speech + trailing
+                silence. NVS key fz/audio_ms overrides this. Speak soon after tapping the assistant.
     endmenu
 
 endmenu

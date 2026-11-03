@@ -223,10 +223,13 @@ void run_listen_turn() {
 
   const int chunks = std::max(1, g_cfg.listen_ms / kChunkMs);
   fz::audio::EnergyVad vad;
+  bool ended_by_vad = false;
+  bool mic_failed = false;
   for (int i = 0; i < chunks; ++i) {
     int n = fz::board::audio_read(stereo, static_cast<std::size_t>(kChunkStereoBytes));
     if (n <= 0) {
       ESP_LOGW(TAG, "mic read failed at chunk %d", i);
+      mic_failed = true;
       break;
     }
     // Left I2S slot only — averaging MIC1+MIC2 can dilute speech if one slot is quiet.
@@ -239,15 +242,28 @@ void run_listen_turn() {
     const std::size_t mono_bytes = frames * sizeof(std::int16_t);
     link.send_binary(mono, mono_bytes);
     if (vad.on_chunk(mono, frames)) {
-      ESP_LOGI(TAG, "energy VAD end after %d chunks (speech=%d)", vad.chunks_seen, vad.speech_chunks);
+      ended_by_vad = true;
+      ESP_LOGI(TAG, "energy VAD end after %d chunks (~%d ms, speech=%d silence=%d)",
+               vad.chunks_seen, vad.chunks_seen * kChunkMs, vad.speech_chunks,
+               vad.silence_after_speech);
       break;
     }
   }
   heap_caps_free(stereo);
   heap_caps_free(mono);
 
+  const char* end_reason = "listen timeout";
+  if (ended_by_vad) {
+    end_reason = "energy VAD end";
+  } else if (mic_failed) {
+    end_reason = "mic read failed";
+  } else {
+    ESP_LOGI(TAG, "listen timeout after %d chunks (%d ms, speech=%d)", chunks, g_cfg.listen_ms,
+             vad.speech_chunks);
+  }
+
   link.send_text(fz::audio::make_end_of_speech());
-  ESP_LOGI(TAG, "end_of_speech sent; waiting for reply");
+  ESP_LOGI(TAG, "end_of_speech sent; reason=%s; waiting for reply", end_reason);
   play_reply(link);
   link.hang_up();
 }

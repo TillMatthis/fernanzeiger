@@ -47,7 +47,7 @@ constexpr const char* kDefaultAudioToken = "";
 #ifdef CONFIG_FZ_AUDIO_LISTEN_MS
 constexpr int kDefaultAudioListenMs = CONFIG_FZ_AUDIO_LISTEN_MS;
 #else
-constexpr int kDefaultAudioListenMs = 4000;
+constexpr int kDefaultAudioListenMs = 8000;
 #endif
 
 std::string get_str(nvs_handle_t handle, const char* key, const char* fallback) {

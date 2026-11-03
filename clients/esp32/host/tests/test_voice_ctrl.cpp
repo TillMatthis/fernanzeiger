@@ -62,3 +62,11 @@ TEST_CASE("voice_ctrl: energy VAD ends after speech then silence") {
   CHECK(vad.heard_speech);
   CHECK(vad.speech_chunks >= 2);
 }
+
+TEST_CASE("voice_ctrl: EnergyVad defaults are patient for mid-phrase pauses") {
+  EnergyVad vad;
+  // ~400 ms speech floor, ~900 ms trailing silence at 100 ms chunks (EOS phase A).
+  CHECK(vad.min_speech_chunks == 4);
+  CHECK(vad.silence_chunks_end == 9);
+  CHECK(vad.min_chunks_before_end == 8);
+}

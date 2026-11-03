@@ -53,8 +53,8 @@ std::uint32_t mean_abs_s16(const std::int16_t* samples, std::size_t count);
 /// Fixed-window energy VAD: end after speech followed by trailing silence.
 struct EnergyVad {
   std::uint32_t speech_thresh = 800;
-  int min_speech_chunks = 3;      // ~300 ms at 100 ms chunks
-  int silence_chunks_end = 5;     // ~500 ms silence after speech
+  int min_speech_chunks = 4;      // ~400 ms at 100 ms chunks
+  int silence_chunks_end = 9;     // ~900 ms silence after speech (patient mid-phrase pauses)
   int min_chunks_before_end = 8;  // ignore early noise blips (~800 ms)
 
   int chunks_seen = 0;

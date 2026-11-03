@@ -9,7 +9,7 @@ namespace fz::voice {
 struct Config {
   std::string audio_token;
   std::string frame_id;
-  int listen_ms = 4000;  // fixed window until ESP-SR VAD
+  int listen_ms = 8000;  // max window; EnergyVad may end earlier
 };
 
 // Starts the voice worker (idempotent). No-op when token is empty.

@@ -11,7 +11,7 @@ struct DeviceConfig {
   std::string hub_url;   // empty: discover via mDNS
   std::string frame_id;
   std::string audio_token;  // empty: no `/audio` (tap-to-talk off)
-  int audio_listen_ms = 4000;
+  int audio_listen_ms = 8000;
   bool net_enabled = true;
 };
 

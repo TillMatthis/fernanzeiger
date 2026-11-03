@@ -43,7 +43,7 @@ In `menuconfig` → Fernanzeiger → Network:
 - **Hub URL** preferred (`ws://<hub-lan-ip>:8787/frame`) — avoids mDNS on a thin heap
 - Frame id: `wand-7zoll-hochkant`
 - **Hub /audio token:** same as `FERNANZEIGER_AUDIO_TOKEN` on the hub (e.g. `dev-audio-token`)
-- Listen window: 4000 ms (speak right after the tap)
+- Max listen window: **8000** ms (`FZ_AUDIO_LISTEN_MS`; NVS `fz` / `audio_ms` overrides). Speak soon after the tap; energy VAD may end earlier.
 
 Also confirm (or re-apply) in `sdkconfig`:
 
@@ -81,8 +81,8 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 2. Wait for log `fz_voice: hub live set ready; /audio allowed` (after first Snapshot+Config).  
    Taps before that log `tap ignored: wait for hub snapshot+config` and do **not** open `/audio`.
 3. Tap the assistant tile.
-4. Within ~4 s say a house command (e.g. „Schalte das Licht in der Küche aus“).  
-   The panel ends early after speech + ~0.5 s silence (`energy VAD end` in the log); the 4 s window is only the max.
+4. Within ~8 s say a house command (e.g. „Schalte das Licht in der Küche aus“).  
+   The panel ends early after speech + ~0.9 s silence (`energy VAD end` in the log); `listen timeout` means the max window was hit. Both reasons appear in `end_of_speech sent; reason=…`.
 5. Expect: eyes → listening / thinking / speaking (hub cues), light changes, spoken reply on the speaker.
 
 **Note:** Temporal isolation (item 1) only orders voice vs hub dump. Idle hub DRAM crash is fixed by item 2 (frame-scoped snapshot) — see `docs/esp32-memory-phase-f.md`.
@@ -108,4 +108,4 @@ If you only see `codec init failed` / no `codec ready` before panel-up, do not c
 | Hub `stt=ok` + odd transcript (e.g. `lichter ausschalten`) | Expose the light to Assist / retrain Speech-to-Phrase; use the Assist sentence form. |
 | Hub `stt=ok` but wrong action | HA intent / area exposure. |
 
-ESP-SR (VAD, AEC) is not in this cut — energy VAD may end early after speech; max window is still `listen_ms`.
+ESP-SR (VAD, AEC) is not in this cut — energy VAD ends after speech + ~900 ms silence; max window is still `listen_ms` (default 8 s).

@@ -8,6 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- ESP32 tap-to-talk EOS phase A: default max listen window **8000** ms (`FZ_AUDIO_LISTEN_MS` / NVS `audio_ms`), EnergyVad trailing silence ~900 ms (was ~500 ms) with a slightly higher min-speech floor, and clear panel logs for `energy VAD end` vs `listen timeout` on `end_of_speech`. See `docs/voice-panel-test.md`.
 - Hub voice Step 5: `Router` port + Needle FFI adapter, confidence gate + critical-action confirm, provider-neutral `ChatBrain` (OpenAI-compatible config), Hybrid C routing (keyword → chat; else HA then Needle), HA tool schema auto-refresh, and per-frame `Session` (listen / quiet hours / chat follow-ups; barge-in later). Env: `FERNANZEIGER_NEEDLE_WEIGHTS`, `FERNANZEIGER_CHAT_*`, quiet/follow-up knobs. See `docs/voice-plan.md` Schritt 5.
 - Hub voice Step 4: `TtsEngine` port + Piper Wyoming adapter (`PiperTts`). House turns synthesize through the port; wire still resamples engine-native PCM (often 22.05 kHz) to 16 kHz once. Fixed-command V1 path unchanged for callers. See `docs/voice-plan.md` Schritt 4.
 - Hub voice Step 3: `HouseBrain` port classifies HA `conversation/process` into success vs Assist miss (`no_intent_match`, `no_valid_targets`) via `response_type` / `data.code`. Pipeline exposes `matched` / `house_miss` for later Needle routing. See `docs/voice-plan.md` Schritt 3.
