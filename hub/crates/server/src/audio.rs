@@ -107,6 +107,15 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                     "start" => {
                         capturing = true;
                         pcm.clear();
+                        {
+                            let mut session = session_for(&state, &frame_id, &voice);
+                            session.begin_capture();
+                            eprintln!(
+                                "voice session frame={frame_id} listen={:?}",
+                                session.listen
+                            );
+                            store_session(&state, session);
+                        }
                         cue_preset(&state, &frame_id, "zuhoeren");
                         let _ = out_tx
                             .send(Outbound::Text(
@@ -119,6 +128,15 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                             continue;
                         }
                         capturing = false;
+                        {
+                            let mut session = session_for(&state, &frame_id, &voice);
+                            session.mark_thinking();
+                            eprintln!(
+                                "voice session frame={frame_id} listen={:?}",
+                                session.listen
+                            );
+                            store_session(&state, session);
+                        }
                         cue_preset(&state, &frame_id, "denkt_laedt");
                         let utterance = std::mem::take(&mut pcm);
                         let pcm_bytes = utterance.len();
@@ -178,9 +196,22 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
                                     .send(Outbound::Text(json!({"t":"playback_done"}).to_string()))
                                     .await;
                                 wait_playback_ack(&mut stream, &frame_id).await;
+                                {
+                                    let mut session = session_for(&state, &frame_id, &voice);
+                                    // Route may already own AwaitingConfirm / ChatFollowUp / Idle.
+                                    session.settle_after_playback();
+                                    eprintln!(
+                                        "voice session frame={frame_id} listen={:?}",
+                                        session.listen
+                                    );
+                                    store_session(&state, session);
+                                }
                             }
                             Err(err) => {
                                 let _ = out_tx.send(Outbound::Text(error_msg(&err))).await;
+                                let mut session = session_for(&state, &frame_id, &voice);
+                                session.settle_after_playback();
+                                store_session(&state, session);
                             }
                         }
                     }

@@ -128,6 +128,31 @@ impl VoiceSession {
         self.listen = state;
     }
 
+    /// Mic capture started (`/audio` `start`). Preserves confirm / chat follow-up.
+    pub fn begin_capture(&mut self) {
+        match self.listen {
+            ListenState::AwaitingConfirm | ListenState::ChatFollowUp => {}
+            _ => self.listen = ListenState::Listening,
+        }
+    }
+
+    /// Panel sent `end_of_speech`; STT/route about to run. Preserves confirm / chat follow-up.
+    pub fn mark_thinking(&mut self) {
+        if self.listen == ListenState::Listening {
+            self.listen = ListenState::Thinking;
+        }
+    }
+
+    /// Playback finished; clear leftover capture/think/speak without dropping confirm / chat.
+    pub fn settle_after_playback(&mut self) {
+        match self.listen {
+            ListenState::Listening | ListenState::Thinking | ListenState::Speaking => {
+                self.listen = ListenState::Idle;
+            }
+            _ => {}
+        }
+    }
+
     pub fn pending_confirm(&self) -> Option<&ToolCall> {
         self.pending_confirm.as_ref()
     }
@@ -254,5 +279,30 @@ mod tests {
         let q = QuietHours::from_hm("23:30", "06:00");
         assert_eq!(q.from_minutes, 23 * 60 + 30);
         assert_eq!(q.to_minutes, 6 * 60);
+    }
+
+    #[test]
+    fn capture_listen_preserves_confirm_and_chat() {
+        let mut s = VoiceSession::new("f");
+        s.begin_capture();
+        assert_eq!(s.listen, ListenState::Listening);
+        s.mark_thinking();
+        assert_eq!(s.listen, ListenState::Thinking);
+        s.settle_after_playback();
+        assert_eq!(s.listen, ListenState::Idle);
+
+        s.await_confirm(ToolCall::new("light_set", serde_json::json!({"on": true})));
+        s.begin_capture();
+        assert_eq!(s.listen, ListenState::AwaitingConfirm);
+        s.mark_thinking();
+        assert_eq!(s.listen, ListenState::AwaitingConfirm);
+
+        let now = Instant::now();
+        s.clear_confirm();
+        s.open_chat_followup(now);
+        s.begin_capture();
+        assert_eq!(s.listen, ListenState::ChatFollowUp);
+        s.settle_after_playback();
+        assert_eq!(s.listen, ListenState::ChatFollowUp);
     }
 }
