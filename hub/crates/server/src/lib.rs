@@ -379,8 +379,21 @@ impl AppState {
 fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordBag) {
     let (_generation, entities) = catalog.snapshot();
     let names: Vec<String> = entities.into_iter().map(|e| e.name).collect();
-    let next = fernanzeiger_voice::normalize_keywords(names);
+    // Entity names + derived area labels + fixed DE core lemmas (plan keyword hygiene).
+    let next = fernanzeiger_voice::stt_keywords_from_ha_names(&names);
+    // Skip replace/log when unchanged — HA state churn would otherwise spam every delta.
+    if keywords.snapshot() == next {
+        return;
+    }
+    let count = next.len();
+    let sample =
+        fernanzeiger_voice::format_keyword_sample(&next, fernanzeiger_voice::KEYWORD_LOG_SAMPLE);
     keywords.replace(next);
+    if count == 0 {
+        eprintln!("voice STT: keyword refresh WARN empty bag (no HA names / core lemmas)");
+    } else {
+        eprintln!("voice STT: keyword refresh ok (keywords={count}) sample=[{sample}]");
+    }
 }
 
 fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {

@@ -40,7 +40,10 @@ pub use house::{
     classify_conversation_response, speech_from_response, HouseBrain, HouseError, HouseMissCode,
     HouseOutcome,
 };
-pub use keywords::{keywords_from_ha_names, normalize_keywords, KeywordBag};
+pub use keywords::{
+    area_labels_from_names, format_keyword_sample, keywords_from_ha_names, normalize_keywords,
+    stt_keywords_from_ha_names, KeywordBag, CORE_DE_KEYWORDS, KEYWORD_BAG_CAP, KEYWORD_LOG_SAMPLE,
+};
 pub use piper::PiperTts;
 pub use pipeline::{
     finish_house_turn, is_no_match_reply, run_house_turn, HouseTurn, HouseTurnError, HouseTurnResult,
