@@ -11,11 +11,19 @@
 
 use std::path::Path;
 
-use cactus_rs::needle::{Needle, Tool, Weights};
+use cactus_rs::needle::{CompleteOptions, Needle, Tool, Weights};
 use serde_json::Value;
 
 use crate::router::{RouterEngine, RouterError, RouterRequest, RouterSuggestion};
 use crate::tools::{ToolBag, ToolCall, ToolSpec};
+
+/// Token budget for one house-routing turn.
+///
+/// cactus-rs defaults to 256; the upstream Needle harness uses 512. With DE
+/// reasoning + tool envelopes, 256 often hits `Error::Complete` ("token budget
+/// exhausted") → hub `NeedleUnavailable`. 512 matches the harness and leaves
+/// room for a call + short reasoning.
+const NEEDLE_MAX_NEW_TOKENS: u32 = 512;
 
 /// Local free-speech router using Needle 3 on the Cactus engine.
 pub struct NeedleRouter {
@@ -96,17 +104,39 @@ impl NeedleRouter {
 fn build_needle(weights_path: &Path, specs: &[ToolSpec]) -> Result<Needle, RouterError> {
     let weights = Weights::from_file(weights_path).map_err(map_cactus)?;
     let mut builder = Needle::builder(weights).system(
-        "Du routest deutsche Hausbefehle auf Tools. Rufe nur passende Tools auf. \
-         Bei Unsicherheit nichts erfinden. Nutze ask_chat nur für allgemeine Fragen.",
+        "Du routest deutsche Hausbefehle auf Tools. Rufe immer ein passendes Tool auf \
+         (light_set / switch_set / …), nie nur nachdenken. Bei Unsicherheit ask_chat. \
+         Nichts erfinden.",
     );
     for spec in specs {
-        builder = builder.tool(Tool::new(
+        let mut tool = Tool::new(
             spec.name.clone(),
             spec.description.clone(),
             spec.parameters.clone(),
-        ));
+        );
+        for trigger in &spec.triggers {
+            tool = tool.with_trigger(trigger.clone());
+        }
+        builder = builder.tool(tool);
     }
     builder.build().map_err(map_cactus)
+}
+
+fn map_cactus_calls<'a, I>(calls: I) -> Vec<ToolCall>
+where
+    I: IntoIterator<Item = &'a cactus_rs::needle::Call>,
+{
+    calls
+        .into_iter()
+        .map(|call| ToolCall {
+            name: call.name().to_string(),
+            arguments: if call.arguments().is_null() {
+                Value::Object(Default::default())
+            } else {
+                call.arguments().clone()
+            },
+        })
+        .collect()
 }
 
 impl RouterEngine for NeedleRouter {
@@ -124,34 +154,46 @@ impl RouterEngine for NeedleRouter {
         })?;
         // Unrelated turns should not accumulate (cactus-rs guidance).
         engine.reset();
-        let completion = engine.complete(text).map_err(map_cactus)?;
-        let calls: Vec<ToolCall> = completion
-            .grounded_calls()
-            .iter()
-            .map(|call| ToolCall {
-                name: call.name().to_string(),
-                arguments: call.arguments().clone(),
-            })
-            .collect();
-        // If grounding emptied the list but raw calls exist, still surface them
-        // with grounded=false so the hub gate asks instead of silently dropping.
-        let (calls, grounded) = if calls.is_empty() && !completion.calls().is_empty() {
-            let raw: Vec<ToolCall> = completion
-                .calls()
-                .iter()
-                .map(|call| ToolCall {
-                    name: call.name().to_string(),
-                    arguments: if call.arguments().is_null() {
-                        Value::Object(Default::default())
-                    } else {
-                        call.arguments().clone()
-                    },
-                })
-                .collect();
-            (raw, false)
+        let options = CompleteOptions::new().with_max_new_tokens(NEEDLE_MAX_NEW_TOKENS);
+        let completion = engine
+            .complete_with_options(text, options)
+            .map_err(map_cactus)?;
+
+        let grounded_list = map_cactus_calls(completion.grounded_calls());
+        let raw_list = map_cactus_calls(completion.calls());
+        let suppressed_list = map_cactus_calls(completion.suppressed_calls());
+
+        // Prefer grounded → raw (ungrounded) → suppressed (confidence floor).
+        // Previously the hub ignored suppressed_calls, so DE turns with correct
+        // reasoning but low engine confidence became calls=[] → house_miss Reject.
+        let (calls, grounded, source) = if !grounded_list.is_empty() {
+            (
+                grounded_list,
+                completion.validation().is_grounded(),
+                "grounded",
+            )
+        } else if !raw_list.is_empty() {
+            (raw_list, false, "raw")
+        } else if !suppressed_list.is_empty() {
+            (suppressed_list, false, "suppressed")
         } else {
-            (calls, completion.validation().is_grounded())
+            (
+                Vec::new(),
+                completion.validation().is_grounded(),
+                "empty",
+            )
         };
+
+        if source == "suppressed" || source == "empty" {
+            eprintln!(
+                "voice Router: needle parse source={source} raw={} suppressed={} grounded_flag={} conf={:.3}",
+                completion.calls().len(),
+                completion.suppressed_calls().len(),
+                completion.validation().is_grounded(),
+                completion.confidence()
+            );
+        }
+
         Ok(RouterSuggestion {
             calls,
             confidence: completion.confidence(),
@@ -162,7 +204,16 @@ impl RouterEngine for NeedleRouter {
 }
 
 fn map_cactus(err: cactus_rs::Error) -> RouterError {
-    RouterError::Engine(err.to_string())
+    // Surface Truncated / Complete distinctly so Zotac greps show token-budget vs buffer.
+    match &err {
+        cactus_rs::Error::Truncated { capacity } => RouterError::Engine(format!(
+            "Needle truncated (output buffer {capacity} bytes); raise max_new_tokens or slim schema"
+        )),
+        cactus_rs::Error::Complete { detail } => RouterError::Engine(format!(
+            "Needle complete failed (often token budget): {detail}"
+        )),
+        other => RouterError::Engine(other.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -221,5 +272,10 @@ mod tests {
             msg.contains("recovery also failed") || msg.contains("restored previous"),
             "{msg}"
         );
+    }
+
+    #[test]
+    fn token_budget_matches_cactus_harness() {
+        assert_eq!(NEEDLE_MAX_NEW_TOKENS, 512);
     }
 }

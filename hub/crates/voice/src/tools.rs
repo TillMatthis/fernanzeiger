@@ -86,6 +86,8 @@ pub struct ToolSpec {
     pub name: String,
     pub description: String,
     pub parameters: Value,
+    /// Case-insensitive regexes: a match forces this tool (bypasses Needle confidence floor).
+    pub triggers: Vec<String>,
 }
 
 impl ToolSpec {
@@ -98,7 +100,17 @@ impl ToolSpec {
             name: name.into(),
             description: description.into(),
             parameters,
+            triggers: Vec::new(),
         }
+    }
+
+    pub fn with_triggers<I, S>(mut self, triggers: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.triggers.extend(triggers.into_iter().map(Into::into));
+        self
     }
 }
 
@@ -159,9 +171,10 @@ pub fn tool_schema_fingerprint(tools: &[ToolSpec]) -> String {
     let mut parts = Vec::with_capacity(tools.len());
     for tool in tools {
         parts.push(format!(
-            "{}:{}",
+            "{}:{}:{}",
             tool.name,
-            tool.parameters.to_string()
+            tool.parameters,
+            tool.triggers.join(",")
         ));
     }
     parts.join("|")
@@ -193,107 +206,138 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
 
     let mut tools = Vec::new();
     if !lights.is_empty() {
-        tools.push(ToolSpec::new(
-            "light_set",
-            "Licht ein- oder ausschalten (oder Helligkeit setzen). \
-             Für Sätze mit „Licht“. entity_id oder room (z.B. Küche) setzen; on=true/false.",
-            object_schema(&[
-                (
-                    "entity_id",
-                    string_enum(lights.iter().map(|e| e.id.as_str())),
+        // DE triggers bypass Needle's confidence floor (cactus Tool::with_trigger).
+        // Without them, DE „Licht … ausschalten“ often lands in suppressed_calls → hub saw calls=[].
+        tools.push(
+            ToolSpec::new(
+                "light_set",
+                "Licht ein- oder ausschalten (oder Helligkeit setzen). \
+                 Für Sätze mit „Licht“/„Lampe“. entity_id oder room (z.B. Küche); on=true/false Pflicht.",
+                object_schema(
+                    &[
+                        (
+                            "entity_id",
+                            string_enum(lights.iter().map(|e| e.id.as_str())),
+                        ),
+                        ("room", string_enum(room_labels(&lights))),
+                        ("on", json!({"type": "boolean"})),
+                        (
+                            "brightness",
+                            json!({"type": "integer", "minimum": 0, "maximum": 255}),
+                        ),
+                    ],
+                    &["on"],
                 ),
-                ("room", string_enum(room_labels(&lights))),
-                ("on", json!({"type": "boolean"})),
-                (
-                    "brightness",
-                    json!({"type": "integer", "minimum": 0, "maximum": 255}),
-                ),
-            ]),
-        ));
+            )
+            // „Licht“ alone covers „Licht Küche ausschalten“; keep aus/ein off this tool
+            // so switch_set can own Schalter/Steckdose phrases.
+            .with_triggers(["Licht", "Lampe"]),
+        );
     }
     if !switches.is_empty() {
-        tools.push(ToolSpec::new(
-            "switch_set",
-            "Schalter oder Steckdose ein- oder ausschalten (Sonoff o.ä.). \
-             Nicht für Licht — dafür light_set. entity_id oder room (z.B. Küche); on=true/false.",
-            object_schema(&[
-                (
-                    "entity_id",
-                    string_enum(switches.iter().map(|e| e.id.as_str())),
+        tools.push(
+            ToolSpec::new(
+                "switch_set",
+                "Schalter oder Steckdose ein- oder ausschalten (Sonoff o.ä.). \
+                 Nicht für Licht — dafür light_set. entity_id oder room (z.B. Küche); on=true/false Pflicht.",
+                object_schema(
+                    &[
+                        (
+                            "entity_id",
+                            string_enum(switches.iter().map(|e| e.id.as_str())),
+                        ),
+                        ("room", string_enum(room_labels(&switches))),
+                        ("on", json!({"type": "boolean"})),
+                    ],
+                    &["on"],
                 ),
-                ("room", string_enum(room_labels(&switches))),
-                ("on", json!({"type": "boolean"})),
-            ]),
-        ));
+            )
+            .with_triggers(["Schalter", "Steckdose", "Sonoff"]),
+        );
     }
     if !covers.is_empty() {
         tools.push(ToolSpec::new(
             "cover_set",
             "Open, close, or set position of a cover / blind / garage door.",
-            object_schema(&[
-                (
-                    "entity_id",
-                    string_enum(covers.iter().map(|e| e.id.as_str())),
-                ),
-                ("room", string_enum(room_labels(&covers))),
-                (
-                    "action",
-                    json!({"type": "string", "enum": ["open", "close", "stop", "set_position"]}),
-                ),
-                (
-                    "position",
-                    json!({"type": "integer", "minimum": 0, "maximum": 100}),
-                ),
-            ]),
+            object_schema(
+                &[
+                    (
+                        "entity_id",
+                        string_enum(covers.iter().map(|e| e.id.as_str())),
+                    ),
+                    ("room", string_enum(room_labels(&covers))),
+                    (
+                        "action",
+                        json!({"type": "string", "enum": ["open", "close", "stop", "set_position"]}),
+                    ),
+                    (
+                        "position",
+                        json!({"type": "integer", "minimum": 0, "maximum": 100}),
+                    ),
+                ],
+                &[],
+            ),
         ));
     }
     if !climates.is_empty() {
         tools.push(ToolSpec::new(
             "climate_set",
             "Set climate / heating target temperature in Celsius.",
-            object_schema(&[
-                (
-                    "entity_id",
-                    string_enum(climates.iter().map(|e| e.id.as_str())),
-                ),
-                ("room", string_enum(room_labels(&climates))),
-                ("temperature", json!({"type": "number"})),
-            ]),
+            object_schema(
+                &[
+                    (
+                        "entity_id",
+                        string_enum(climates.iter().map(|e| e.id.as_str())),
+                    ),
+                    ("room", string_enum(room_labels(&climates))),
+                    ("temperature", json!({"type": "number"})),
+                ],
+                &["temperature"],
+            ),
         ));
     }
     if !scenes.is_empty() {
         tools.push(ToolSpec::new(
             "scene_activate",
             "Activate a Home Assistant scene.",
-            object_schema(&[
-                (
-                    "entity_id",
-                    string_enum(scenes.iter().map(|e| e.id.as_str())),
-                ),
-                ("scene", string_enum(room_labels(&scenes))),
-            ]),
+            object_schema(
+                &[
+                    (
+                        "entity_id",
+                        string_enum(scenes.iter().map(|e| e.id.as_str())),
+                    ),
+                    ("scene", string_enum(room_labels(&scenes))),
+                ],
+                &[],
+            ),
         ));
     }
     if !locks.is_empty() {
         tools.push(ToolSpec::new(
             "lock_set",
             "Lock or unlock a door lock. Critical — hub will always confirm.",
-            object_schema(&[
-                (
-                    "entity_id",
-                    string_enum(locks.iter().map(|e| e.id.as_str())),
-                ),
-                ("locked", json!({"type": "boolean"})),
-            ]),
+            object_schema(
+                &[
+                    (
+                        "entity_id",
+                        string_enum(locks.iter().map(|e| e.id.as_str())),
+                    ),
+                    ("locked", json!({"type": "boolean"})),
+                ],
+                &["locked"],
+            ),
         ));
     }
     tools.push(ToolSpec::new(
         "ask_chat",
         "Forward the user's question to the outside ChatBrain (only when house tools do not apply).",
-        object_schema(&[(
-            "question",
-            json!({"type": "string", "description": "Question text for the chat model"}),
-        )]),
+        object_schema(
+            &[(
+                "question",
+                json!({"type": "string", "description": "Question text for the chat model"}),
+            )],
+            &["question"],
+        ),
     ));
     tools
 }
@@ -587,15 +631,19 @@ where
     json!({"type": "string", "enum": set.into_iter().collect::<Vec<_>>()})
 }
 
-fn object_schema(properties: &[(&str, Value)]) -> Value {
+fn object_schema(properties: &[(&str, Value)], required: &[&str]) -> Value {
     let mut props = serde_json::Map::new();
     for (key, schema) in properties {
         props.insert((*key).to_string(), schema.clone());
     }
-    json!({
+    let mut schema = json!({
         "type": "object",
         "properties": props,
-    })
+    });
+    if !required.is_empty() {
+        schema["required"] = json!(required);
+    }
+    schema
 }
 
 #[cfg(test)]
@@ -639,6 +687,16 @@ mod tests {
         assert_eq!(tools.len(), 4, "{names:?}");
 
         let light = tools.iter().find(|t| t.name == "light_set").unwrap();
+        assert!(
+            light.triggers.iter().any(|t| t == "Licht"),
+            "light_set needs DE Licht trigger: {:?}",
+            light.triggers
+        );
+        assert_eq!(
+            light.parameters["required"],
+            json!(["on"]),
+            "light_set must require on"
+        );
         let room_enum = light.parameters["properties"]["room"]["enum"]
             .as_array()
             .expect("room enum");
@@ -646,6 +704,13 @@ mod tests {
         assert!(
             rooms.iter().any(|r| r.eq_ignore_ascii_case("Küche") || *r == "Küchenlicht"),
             "light_set room enum missing Küche: {rooms:?}"
+        );
+
+        let switch = tools.iter().find(|t| t.name == "switch_set").unwrap();
+        assert!(
+            switch.triggers.iter().any(|t| t == "Schalter" || t == "Steckdose"),
+            "switch_set needs DE triggers: {:?}",
+            switch.triggers
         );
 
         let light_call = ToolCall::new("light_set", json!({"room": "Küche", "on": false}));
