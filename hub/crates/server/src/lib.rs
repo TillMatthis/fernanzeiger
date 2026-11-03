@@ -240,9 +240,23 @@ impl AppState {
             &mut last_fp,
         );
         tokio::spawn(async move {
-            while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
-                events.recv().await
-            {
+            loop {
+                match events.recv().await {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+                // Coalesce HA state storms: many deltas often share one schema.
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                loop {
+                    match events.try_recv() {
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                        Err(
+                            tokio::sync::broadcast::error::TryRecvError::Empty
+                            | tokio::sync::broadcast::error::TryRecvError::Closed,
+                        ) => break,
+                    }
+                }
                 refresh_keywords_from_catalog(&catalog, &keywords);
                 refresh_tools_from_catalog(&catalog, &tools);
                 rebuild_needle_tools(
@@ -393,9 +407,9 @@ fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {
 /// Rebuild Needle's conversation prefix from the current [`ToolBag`].
 ///
 /// Skips the expensive drop/rebuild when the tool schema fingerprint is unchanged
-/// (HA state churn otherwise spammed `tool refresh ok` and briefly emptied the
-/// Needle slot). Logs success (`tools=N`) or failure. A failed rebuild leaves the
-/// engine slot empty until a later attempt (see Needle `Option` + #79).
+/// (HA state churn otherwise spammed `tool refresh ok` and emptied the Needle slot).
+/// [`NeedleRouter::refresh_tools`] restores the previous schema if the new open
+/// fails — a bare empty slot after #79/#82 caused dominant `NeedleUnavailable`.
 #[cfg(feature = "whistle")]
 fn rebuild_needle_tools(
     tools: &ToolBag,
@@ -426,8 +440,12 @@ fn rebuild_needle_tools(
             *last_fingerprint = Some(fingerprint);
         }
         Err(err) => {
-            eprintln!("voice Router: tool refresh failed ({err})");
-            // Leave fingerprint unset/stale so the next event retries.
+            let alive = engine.has_engine();
+            eprintln!(
+                "voice Router: tool refresh failed ({err}); engine_alive={alive}"
+            );
+            // Do not adopt the new fingerprint: retry when the catalog settles.
+            // If recovery restored the previous schema, turns can still route.
         }
     }
 }

@@ -223,6 +223,9 @@ where
 
     // --- HA miss → Needle router ---
     let Some(router) = deps.router.as_deref_mut() else {
+        eprintln!(
+            "voice Router: Unavailable reason=no_router_handle transcript={transcript:?}"
+        );
         let reply = non_empty_speech(outcome.speech());
         return speak(
             transcript,
@@ -240,7 +243,11 @@ where
         text: transcript.as_str(),
     }) {
         Ok(s) => s,
-        Err(_) => {
+        Err(err) => {
+            // CachedRouter surfaces precompute failures here (slot empty, cactus, join).
+            eprintln!(
+                "voice Router: Unavailable reason=route_err err={err} transcript={transcript:?}"
+            );
             return speak(
                 transcript,
                 CANNOT_DE,

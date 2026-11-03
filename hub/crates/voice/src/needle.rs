@@ -22,6 +22,8 @@ pub struct NeedleRouter {
     /// `None` only briefly during [`Self::refresh_tools`] (slot must be free).
     engine: Option<Needle>,
     tools: ToolBag,
+    /// Last schema successfully loaded into `engine` (for recovery after a failed rebuild).
+    loaded_specs: Vec<ToolSpec>,
 }
 
 impl NeedleRouter {
@@ -32,6 +34,7 @@ impl NeedleRouter {
         Ok(Self {
             engine: Some(engine),
             tools,
+            loaded_specs: specs,
         })
     }
 
@@ -39,17 +42,54 @@ impl NeedleRouter {
         &self.tools
     }
 
+    /// Whether the live Needle text slot currently holds an engine.
+    pub fn has_engine(&self) -> bool {
+        self.engine.is_some()
+    }
+
     /// Rebuild the conversation prefix after HA catalog / tool schema refresh.
     ///
     /// Drops the live Needle first so the process-global text slot is free, then
     /// recreates it (weights stay process-loaded). Building before drop causes
     /// cactus `EngineBusy` ("engine slot for this model is already in use").
+    ///
+    /// If the new schema fails to open, immediately reopens the previous
+    /// `loaded_specs` so house_miss turns do not stick on `NeedleUnavailable`.
     pub fn refresh_tools(&mut self, weights_path: impl AsRef<Path>) -> Result<(), RouterError> {
         let specs = self.tools.snapshot();
+        let previous = self.loaded_specs.clone();
         // Drop first so the process slot is free for rebuild.
         self.engine = None;
-        self.engine = Some(build_needle(weights_path.as_ref(), &specs)?);
-        Ok(())
+        match build_needle(weights_path.as_ref(), &specs) {
+            Ok(engine) => {
+                self.engine = Some(engine);
+                self.loaded_specs = specs;
+                Ok(())
+            }
+            Err(err) => {
+                let recovery = if previous.is_empty() {
+                    build_needle(weights_path.as_ref(), &specs)
+                } else {
+                    build_needle(weights_path.as_ref(), &previous)
+                };
+                match recovery {
+                    Ok(engine) => {
+                        self.engine = Some(engine);
+                        // Keep loaded_specs as whatever we actually restored.
+                        if !previous.is_empty() {
+                            self.loaded_specs = previous;
+                        }
+                        Err(RouterError::Engine(format!(
+                            "refresh failed ({err}); restored previous Needle schema (tools={})",
+                            self.loaded_specs.len()
+                        )))
+                    }
+                    Err(recover_err) => Err(RouterError::Engine(format!(
+                        "refresh failed ({err}); recovery also failed ({recover_err})"
+                    ))),
+                }
+            }
+        }
     }
 }
 
@@ -148,6 +188,7 @@ mod tests {
         let mut router = NeedleRouter {
             engine: None,
             tools: ToolBag::new(),
+            loaded_specs: Vec::new(),
         };
         let err = router
             .refresh_tools("/no/such/needle3.cact")
@@ -155,7 +196,30 @@ mod tests {
         assert!(matches!(err, RouterError::Engine(_)), "{err}");
         assert!(
             router.engine.is_none(),
-            "failed refresh must leave the text slot free"
+            "failed refresh with no prior schema leaves the text slot free"
+        );
+    }
+
+    #[test]
+    fn refresh_failure_message_mentions_recovery_when_previous_exists() {
+        // Without real weights both build and recovery fail; the error string
+        // must still distinguish the recovery attempt (ops signal on Zotac).
+        let mut router = NeedleRouter {
+            engine: None,
+            tools: ToolBag::new(),
+            loaded_specs: vec![ToolSpec::new(
+                "ask_chat",
+                "chat",
+                serde_json::json!({"type": "object", "properties": {}}),
+            )],
+        };
+        let err = router
+            .refresh_tools("/no/such/needle3.cact")
+            .expect_err("missing weights");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("recovery also failed") || msg.contains("restored previous"),
+            "{msg}"
         );
     }
 }
