@@ -59,7 +59,8 @@ pub use session::{
 };
 pub use stt::{SttEngine, SttError, SttRequest, SttResult};
 pub use tools::{
-    map_tool_to_ha_service, tools_from_ha_entities, HaToolEntity, ToolBag, ToolCall, ToolSpec,
+    map_tool_to_ha_service, resolve_entity_id, tool_schema_fingerprint, tools_from_ha_entities,
+    HaToolEntity, ToolBag, ToolCall, ToolSpec,
 };
 pub use tts::{TtsEngine, TtsError, TtsRequest, TtsResult};
 pub use vad::{prepare_speech_for_stt, PreparedSpeech, MAX_STT_SAMPLES, MAX_STT_SECONDS};

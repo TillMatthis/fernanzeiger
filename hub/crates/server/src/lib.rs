@@ -29,7 +29,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_proto::{accept_inbound, Accept, Config, PROTOCOL_VERSION};
 use fernanzeiger_voice::{
-    tools_from_ha_entities, ChatBrain, HaToolEntity, KeywordBag, OpenAiCompatibleChat, ToolBag,
+    tool_schema_fingerprint, ChatBrain, HaToolEntity, KeywordBag, OpenAiCompatibleChat, ToolBag,
     VoiceConfig, VoiceSession,
 };
 use serde_json::{json, Value};
@@ -195,6 +195,10 @@ impl AppState {
         &self.stt_keywords
     }
 
+    pub(crate) fn tool_bag(&self) -> &ToolBag {
+        &self.tool_bag
+    }
+
     pub(crate) fn voice_sessions(&self) -> VoiceSessions {
         Arc::clone(&self.voice_sessions)
     }
@@ -228,14 +232,25 @@ impl AppState {
         let mut events = catalog.subscribe();
         refresh_keywords_from_catalog(&catalog, &keywords);
         refresh_tools_from_catalog(&catalog, &tools);
-        rebuild_needle_tools(&tools, &needle, needle_weights.as_deref());
+        let mut last_fp = None;
+        rebuild_needle_tools(
+            &tools,
+            &needle,
+            needle_weights.as_deref(),
+            &mut last_fp,
+        );
         tokio::spawn(async move {
             while let Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) =
                 events.recv().await
             {
                 refresh_keywords_from_catalog(&catalog, &keywords);
                 refresh_tools_from_catalog(&catalog, &tools);
-                rebuild_needle_tools(&tools, &needle, needle_weights.as_deref());
+                rebuild_needle_tools(
+                    &tools,
+                    &needle,
+                    needle_weights.as_deref(),
+                    &mut last_fp,
+                );
             }
         });
     }
@@ -372,32 +387,47 @@ fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {
             }
         })
         .collect();
-    tools.replace(tools_from_ha_entities(&ha));
+    tools.replace_from_ha(ha);
 }
 
 /// Rebuild Needle's conversation prefix from the current [`ToolBag`].
 ///
-/// Logs success (`tools=N`) or failure. A failed rebuild leaves the engine slot
-/// empty until a later attempt (see Needle `Option` + #79).
+/// Skips the expensive drop/rebuild when the tool schema fingerprint is unchanged
+/// (HA state churn otherwise spammed `tool refresh ok` and briefly emptied the
+/// Needle slot). Logs success (`tools=N`) or failure. A failed rebuild leaves the
+/// engine slot empty until a later attempt (see Needle `Option` + #79).
 #[cfg(feature = "whistle")]
 fn rebuild_needle_tools(
     tools: &ToolBag,
     needle: &Option<SharedNeedle>,
     weights: Option<&std::path::Path>,
+    last_fingerprint: &mut Option<String>,
 ) {
     let (Some(weights), Some(shared)) = (weights, needle) else {
         return;
     };
+    let snapshot = tools.snapshot();
+    let fingerprint = tool_schema_fingerprint(&snapshot);
+    if last_fingerprint.as_ref() == Some(&fingerprint) {
+        return;
+    }
     let Ok(mut engine) = shared.lock() else {
         eprintln!("voice Router: tool refresh failed (needle lock poisoned)");
         return;
     };
     match engine.refresh_tools(weights) {
         Ok(()) => {
-            eprintln!("voice Router: tool refresh ok (tools={})", tools.len());
+            let names: Vec<&str> = snapshot.iter().map(|t| t.name.as_str()).collect();
+            eprintln!(
+                "voice Router: tool refresh ok (tools={}) names=[{}]",
+                snapshot.len(),
+                names.join(", ")
+            );
+            *last_fingerprint = Some(fingerprint);
         }
         Err(err) => {
             eprintln!("voice Router: tool refresh failed ({err})");
+            // Leave fingerprint unset/stale so the next event retries.
         }
     }
 }

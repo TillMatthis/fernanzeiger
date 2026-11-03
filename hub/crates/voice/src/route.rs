@@ -12,7 +12,7 @@ use crate::router::{
     apply_gate, is_affirmative, is_negative, GateDecision, RouterEngine, RouterRequest, CANNOT_DE,
 };
 use crate::session::{ListenState, VoiceSession, CHAT_PROMPT_DE};
-use crate::tools::{map_tool_to_ha_service, ToolCall};
+use crate::tools::{map_tool_to_ha_service, HaToolEntity, ToolCall};
 use crate::tts::{TtsEngine, TtsRequest};
 
 /// Which path produced the spoken reply (for logs / Step 6 metrics).
@@ -64,6 +64,8 @@ where
     pub chat_keyword: &'a str,
     pub now: Instant,
     pub now_minutes: u32,
+    /// HA entities for Needle `room` → `entity_id` resolution (from [`crate::tools::ToolBag`]).
+    pub tool_entities: &'a [HaToolEntity],
     pub house: H,
     pub exec_tool: E,
 }
@@ -254,6 +256,17 @@ where
 
     match apply_gate(&suggestion) {
         GateDecision::Reject { speech } => {
+            let reason = if suggestion.primary_call().is_none() {
+                "empty_calls"
+            } else {
+                "low_confidence"
+            };
+            eprintln!(
+                "voice Router: gate Reject reason={reason} conf={:.3} grounded={} calls={}",
+                suggestion.confidence,
+                suggestion.grounded,
+                format_calls(&suggestion.calls)
+            );
             speak(
                 transcript,
                 &speech,
@@ -266,6 +279,12 @@ where
             .await
         }
         GateDecision::Confirm { call, prompt } => {
+            eprintln!(
+                "voice Router: gate Confirm conf={:.3} grounded={} call={}",
+                suggestion.confidence,
+                suggestion.grounded,
+                format_call(&call)
+            );
             session.await_confirm(call);
             speak(
                 transcript,
@@ -279,6 +298,12 @@ where
             .await
         }
         GateDecision::Execute(call) => {
+            eprintln!(
+                "voice Router: gate Execute conf={:.3} grounded={} call={}",
+                suggestion.confidence,
+                suggestion.grounded,
+                format_call(&call)
+            );
             execute_call(
                 transcript,
                 call,
@@ -290,6 +315,21 @@ where
             .await
         }
     }
+}
+
+fn format_call(call: &ToolCall) -> String {
+    format!("{}({})", call.name, call.arguments)
+}
+
+fn format_calls(calls: &[ToolCall]) -> String {
+    if calls.is_empty() {
+        return "[]".into();
+    }
+    calls
+        .iter()
+        .map(format_call)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 async fn execute_call<T, R, C, H, HF, E, EF>(
@@ -331,7 +371,7 @@ where
         return run_chat(transcript, &question, tts, session, deps, path).await;
     }
 
-    match map_tool_to_ha_service(&call) {
+    match map_tool_to_ha_service(&call, deps.tool_entities) {
         Ok((domain, service, entity_id, data)) => {
             let reply = match (deps.exec_tool)(HaToolExec {
                 domain,
@@ -347,7 +387,11 @@ where
             };
             speak(transcript, &reply, true, true, path, "house", tts).await
         }
-        Err(_) => {
+        Err(err) => {
+            eprintln!(
+                "voice Router: map_tool failed call={} err={err}",
+                format_call(&call)
+            );
             speak(
                 transcript,
                 CANNOT_DE,
@@ -538,6 +582,7 @@ mod tests {
                 chat_keyword: DEFAULT_CHAT_KEYWORD,
                 now: Instant::now(),
                 now_minutes: 12 * 60,
+                tool_entities: &[],
                 house: &house,
                 exec_tool: &exec,
             },
@@ -592,6 +637,7 @@ mod tests {
                 chat_keyword: DEFAULT_CHAT_KEYWORD,
                 now: Instant::now(),
                 now_minutes: 12 * 60,
+                tool_entities: &[],
                 house: &house,
                 exec_tool: &exec,
             },
@@ -600,6 +646,65 @@ mod tests {
         .unwrap();
         assert_eq!(result.path, RoutePath::NeedleExecute);
         assert!(result.matched);
+        assert_eq!(*executed.lock().unwrap(), Some("light.kueche".into()));
+    }
+
+    #[tokio::test]
+    async fn miss_room_only_call_resolves_entity() {
+        let tts = looping_piper().await;
+        let mut session = VoiceSession::new("f");
+        let chat = FakeChat {
+            reply: "x".into(),
+        };
+        let entities = [crate::tools::HaToolEntity {
+            id: "light.kueche".into(),
+            domain: "light".into(),
+            name: "Küche".into(),
+            device_class: None,
+        }];
+        let mut router = FakeRouter {
+            suggestion: RouterSuggestion {
+                calls: vec![ToolCall::new(
+                    "light_set",
+                    json!({"room": "Küche", "on": false}),
+                )],
+                confidence: 0.95,
+                grounded: true,
+                reasoning: None,
+            },
+        };
+        let executed = Mutex::new(None);
+        let house = |_: String| async {
+            Ok(HouseOutcome::Miss {
+                code: HouseMissCode::NoIntentMatch,
+                speech: NO_MATCH_DE.into(),
+            })
+        };
+        let exec = |tool: HaToolExec| {
+            let executed = &executed;
+            async move {
+                *executed.lock().unwrap() = Some(tool.entity_id.clone());
+                Ok("Okay".into())
+            }
+        };
+        let result = finish_routed_turn(
+            "Licht in der Küche ausschalten.".into(),
+            &tts,
+            &mut session,
+            RouteDeps {
+                router: Some(&mut router),
+                chat: Some(&chat),
+                chat_keyword: DEFAULT_CHAT_KEYWORD,
+                now: Instant::now(),
+                now_minutes: 12 * 60,
+                tool_entities: &entities,
+                house: &house,
+                exec_tool: &exec,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.path, RoutePath::NeedleExecute);
         assert_eq!(*executed.lock().unwrap(), Some("light.kueche".into()));
     }
 
@@ -640,6 +745,7 @@ mod tests {
                 chat_keyword: DEFAULT_CHAT_KEYWORD,
                 now: Instant::now(),
                 now_minutes: 12 * 60,
+                tool_entities: &[],
                 house: &house,
                 exec_tool: &exec,
             },

@@ -1,7 +1,8 @@
 //! Needle tool schema from Home Assistant entities, with auto-refresh.
 //!
 //! Plan tools: `light_set`, `cover_set`, `climate_set`, `scene_activate`, `ask_chat`
-//! (plus `lock_set` when locks exist). Devices/rooms become enum values in the schema.
+//! (plus `switch_set` when switches exist, `lock_set` when locks exist).
+//! Devices/rooms become enum values in the schema.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
@@ -39,6 +40,12 @@ impl ToolCall {
         match self.name.as_str() {
             "light_set" => format!(
                 "das Licht {}",
+                self.room()
+                    .or(self.entity_id())
+                    .unwrap_or("einschalten oder ausschalten")
+            ),
+            "switch_set" => format!(
+                "den Schalter {}",
                 self.room()
                     .or(self.entity_id())
                     .unwrap_or("einschalten oder ausschalten")
@@ -95,10 +102,17 @@ impl ToolSpec {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+struct ToolBagState {
+    tools: Vec<ToolSpec>,
+    /// HA entities last used to build `tools` (room → entity_id resolution).
+    entities: Vec<HaToolEntity>,
+}
+
 /// Shared, refreshable tool list for the Router / Needle prefix.
 #[derive(Debug, Clone, Default)]
 pub struct ToolBag {
-    inner: Arc<RwLock<Vec<ToolSpec>>>,
+    inner: Arc<RwLock<ToolBagState>>,
 }
 
 impl ToolBag {
@@ -107,20 +121,50 @@ impl ToolBag {
     }
 
     pub fn replace(&self, tools: Vec<ToolSpec>) {
-        *self.inner.write().expect("tools") = tools;
+        let mut state = self.inner.write().expect("tools");
+        state.tools = tools;
+        // Keep entities only when replaced via [`Self::replace_from_ha`].
+        state.entities.clear();
+    }
+
+    /// Replace tools **and** the entity catalog used for room → `entity_id` resolution.
+    pub fn replace_from_ha(&self, entities: Vec<HaToolEntity>) {
+        let tools = tools_from_ha_entities(&entities);
+        let mut state = self.inner.write().expect("tools");
+        state.tools = tools;
+        state.entities = entities;
     }
 
     pub fn snapshot(&self) -> Vec<ToolSpec> {
-        self.inner.read().expect("tools").clone()
+        self.inner.read().expect("tools").tools.clone()
+    }
+
+    pub fn entities(&self) -> Vec<HaToolEntity> {
+        self.inner.read().expect("tools").entities.clone()
     }
 
     pub fn len(&self) -> usize {
-        self.inner.read().expect("tools").len()
+        self.inner.read().expect("tools").tools.len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// Stable fingerprint of the Needle tool schema (names + parameters).
+///
+/// Used to skip expensive Needle rebuilds when HA state churn does not change tools.
+pub fn tool_schema_fingerprint(tools: &[ToolSpec]) -> String {
+    let mut parts = Vec::with_capacity(tools.len());
+    for tool in tools {
+        parts.push(format!(
+            "{}:{}",
+            tool.name,
+            tool.parameters.to_string()
+        ));
+    }
+    parts.join("|")
 }
 
 /// Minimal entity facts used to build enums (HA catalog → schema).
@@ -138,6 +182,7 @@ pub struct HaToolEntity {
 /// Call again whenever devices/rooms change (auto-refresh).
 pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
     let lights: Vec<&HaToolEntity> = entities.iter().filter(|e| e.domain == "light").collect();
+    let switches: Vec<&HaToolEntity> = entities.iter().filter(|e| e.domain == "switch").collect();
     let covers: Vec<&HaToolEntity> = entities.iter().filter(|e| e.domain == "cover").collect();
     let climates: Vec<&HaToolEntity> = entities
         .iter()
@@ -150,18 +195,34 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
     if !lights.is_empty() {
         tools.push(ToolSpec::new(
             "light_set",
-            "Turn a light on or off (or set brightness). Prefer entity_id from the list.",
+            "Licht ein- oder ausschalten (oder Helligkeit setzen). \
+             Für Sätze mit „Licht“. entity_id oder room (z.B. Küche) setzen; on=true/false.",
             object_schema(&[
                 (
                     "entity_id",
                     string_enum(lights.iter().map(|e| e.id.as_str())),
                 ),
-                ("room", string_enum(unique_names(&lights))),
+                ("room", string_enum(room_labels(&lights))),
                 ("on", json!({"type": "boolean"})),
                 (
                     "brightness",
                     json!({"type": "integer", "minimum": 0, "maximum": 255}),
                 ),
+            ]),
+        ));
+    }
+    if !switches.is_empty() {
+        tools.push(ToolSpec::new(
+            "switch_set",
+            "Schalter oder Steckdose ein- oder ausschalten (Sonoff o.ä.). \
+             Nicht für Licht — dafür light_set. entity_id oder room (z.B. Küche); on=true/false.",
+            object_schema(&[
+                (
+                    "entity_id",
+                    string_enum(switches.iter().map(|e| e.id.as_str())),
+                ),
+                ("room", string_enum(room_labels(&switches))),
+                ("on", json!({"type": "boolean"})),
             ]),
         ));
     }
@@ -174,7 +235,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
                     "entity_id",
                     string_enum(covers.iter().map(|e| e.id.as_str())),
                 ),
-                ("room", string_enum(unique_names(&covers))),
+                ("room", string_enum(room_labels(&covers))),
                 (
                     "action",
                     json!({"type": "string", "enum": ["open", "close", "stop", "set_position"]}),
@@ -195,7 +256,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
                     "entity_id",
                     string_enum(climates.iter().map(|e| e.id.as_str())),
                 ),
-                ("room", string_enum(unique_names(&climates))),
+                ("room", string_enum(room_labels(&climates))),
                 ("temperature", json!({"type": "number"})),
             ]),
         ));
@@ -209,7 +270,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
                     "entity_id",
                     string_enum(scenes.iter().map(|e| e.id.as_str())),
                 ),
-                ("scene", string_enum(unique_names(&scenes))),
+                ("scene", string_enum(room_labels(&scenes))),
             ]),
         ));
     }
@@ -237,15 +298,189 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
     tools
 }
 
+/// Domain implied by a tool name (for room → entity lookup).
+fn tool_domain(tool_name: &str) -> Option<&'static str> {
+    match tool_name {
+        "light_set" => Some("light"),
+        "switch_set" => Some("switch"),
+        "cover_set" => Some("cover"),
+        "climate_set" => Some("climate"),
+        "scene_activate" => Some("scene"),
+        "lock_set" => Some("lock"),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum RoomMatch {
+    /// Friendly name or id equals the spoken room.
+    Exact = 0,
+    /// Room is a clear token inside the name/id (e.g. „Küche“ in „Küchenlicht“).
+    Strong = 1,
+    /// Weaker contains match.
+    Loose = 2,
+}
+
+/// Resolve `entity_id`, falling back to a unique `room` / friendly-name match.
+///
+/// Schema advertises both `entity_id` and `room`; Needle often returns only the
+/// spoken room ("Küche"). Without this lookup, execute always Rejects.
+pub fn resolve_entity_id(
+    call: &ToolCall,
+    entities: &[HaToolEntity],
+) -> Result<String, String> {
+    if let Some(id) = call.entity_id().filter(|id| !id.is_empty()) {
+        return Ok(id.to_string());
+    }
+    let room = call
+        .room()
+        .or_else(|| {
+            call.arguments
+                .get("scene")
+                .and_then(Value::as_str)
+        })
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("tool `{}` missing entity_id/room", call.name))?;
+    let Some(domain) = tool_domain(&call.name) else {
+        return Err(format!("tool `{}` missing entity_id", call.name));
+    };
+    let mut ranked: Vec<(RoomMatch, &HaToolEntity)> = entities
+        .iter()
+        .filter(|e| e.domain == domain)
+        .filter_map(|e| room_match_rank(e, room).map(|rank| (rank, e)))
+        .collect();
+    ranked.sort_by_key(|(rank, e)| (*rank, e.name.len(), e.id.clone()));
+    match ranked.as_slice() {
+        [] => Err(format!(
+            "tool `{}` room `{room}` matched no {domain} entity",
+            call.name
+        )),
+        [(rank, one), rest @ ..] => {
+            let tied = rest
+                .iter()
+                .take_while(|(r, _)| *r == *rank)
+                .count();
+            if tied > 0 {
+                let ids: Vec<&str> = ranked
+                    .iter()
+                    .take(tied + 1)
+                    .map(|(_, e)| e.id.as_str())
+                    .collect();
+                return Err(format!(
+                    "tool `{}` room `{room}` matched {} {domain} entities ({})",
+                    call.name,
+                    ids.len(),
+                    ids.join(", ")
+                ));
+            }
+            Ok(one.id.clone())
+        }
+    }
+}
+
+fn room_match_rank(entity: &HaToolEntity, room: &str) -> Option<RoomMatch> {
+    let room_l = room.trim().to_lowercase();
+    let room_f = fold_de(&room_l);
+    if room_l.is_empty() {
+        return None;
+    }
+    let name_l = entity.name.trim().to_lowercase();
+    let name_f = fold_de(&name_l);
+    let id_l = entity.id.to_lowercase();
+    let id_object = id_l.split_once('.').map(|(_, o)| o).unwrap_or(id_l.as_str());
+    let id_object_f = fold_de(id_object);
+
+    if name_l == room_l || name_f == room_f || id_l == room_l || id_object_f == room_f {
+        return Some(RoomMatch::Exact);
+    }
+    // „Küche“ inside „Küchenlicht“ / light.kueche_decke
+    if name_f.contains(&room_f) || id_object_f.contains(&room_f) {
+        return Some(RoomMatch::Strong);
+    }
+    // Spoken phrase contains the friendly name („Licht Küche“ vs name „Küche“).
+    if room_f.contains(&name_f) && name_f.len() >= 3 {
+        return Some(RoomMatch::Loose);
+    }
+    for alias in room_aliases(&entity.name) {
+        let alias_f = fold_de(&alias.to_lowercase());
+        if alias_f == room_f {
+            return Some(RoomMatch::Exact);
+        }
+        if alias_f.contains(&room_f) || room_f.contains(&alias_f) {
+            return Some(RoomMatch::Strong);
+        }
+    }
+    None
+}
+
+/// ASCII-ish fold for HA entity_ids (`kueche`) vs spoken „Küche“.
+fn fold_de(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'ä' | 'Ä' => "ae".to_string(),
+            'ö' | 'Ö' => "oe".to_string(),
+            'ü' | 'Ü' => "ue".to_string(),
+            'ß' => "ss".to_string(),
+            other => other.to_lowercase().to_string(),
+        })
+        .collect::<String>()
+        .replace(['_', '-'], "")
+}
+
+/// Extra room tokens derived from friendly names („Küchenlicht“ → „Küche“-ish labels).
+fn room_aliases(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return out;
+    }
+    let lower = trimmed.to_lowercase();
+    for (needle, alias) in [
+        ("küche", "Küche"),
+        ("kueche", "Küche"),
+        ("büro", "Büro"),
+        ("buero", "Büro"),
+        ("wohnzimmer", "Wohnzimmer"),
+        ("schlafzimmer", "Schlafzimmer"),
+        ("bad", "Bad"),
+        ("flur", "Flur"),
+        ("garage", "Garage"),
+        ("keller", "Keller"),
+        ("terrasse", "Terrasse"),
+        ("garten", "Garten"),
+    ] {
+        if lower.contains(needle) {
+            out.push(alias.into());
+        }
+    }
+    // Strip common device words and keep leftover tokens.
+    let stripped = lower
+        .replace("licht", " ")
+        .replace("lampe", " ")
+        .replace("schalter", " ")
+        .replace("steckdose", " ")
+        .replace("sonoff", " ")
+        .replace('-', " ")
+        .replace('_', " ");
+    for token in stripped.split_whitespace() {
+        if token.chars().count() >= 3 {
+            // Prefer title-ish form from original when possible.
+            out.push(token.to_string());
+        }
+    }
+    out
+}
+
 /// Map a routed tool call onto HA `call_service` arguments.
 ///
+/// `entities` resolves `room` / friendly name when Needle omitted `entity_id`.
 /// Returns `(domain, service, entity_id, service_data)`.
-pub fn map_tool_to_ha_service(call: &ToolCall) -> Result<(String, String, String, Value), String> {
-    let entity_id = call
-        .entity_id()
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| format!("tool `{}` missing entity_id", call.name))?
-        .to_string();
+pub fn map_tool_to_ha_service(
+    call: &ToolCall,
+    entities: &[HaToolEntity],
+) -> Result<(String, String, String, Value), String> {
+    let entity_id = resolve_entity_id(call, entities)?;
     match call.name.as_str() {
         "light_set" => {
             let on = call
@@ -259,6 +494,15 @@ pub fn map_tool_to_ha_service(call: &ToolCall) -> Result<(String, String, String
             }
             let service = if on { "turn_on" } else { "turn_off" };
             Ok(("light".into(), service.into(), entity_id, data))
+        }
+        "switch_set" => {
+            let on = call
+                .arguments
+                .get("on")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let service = if on { "turn_on" } else { "turn_off" };
+            Ok(("switch".into(), service.into(), entity_id, json!({})))
         }
         "cover_set" => {
             let action = call
@@ -310,12 +554,19 @@ pub fn map_tool_to_ha_service(call: &ToolCall) -> Result<(String, String, String
     }
 }
 
-fn unique_names(entities: &[&HaToolEntity]) -> Vec<String> {
+/// Friendly names plus room aliases for the Needle `room` enum.
+fn room_labels(entities: &[&HaToolEntity]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for entity in entities {
         let trimmed = entity.name.trim();
         if !trimmed.is_empty() {
             set.insert(trimmed.to_string());
+        }
+        for alias in room_aliases(trimmed) {
+            let t = alias.trim();
+            if !t.is_empty() {
+                set.insert(t.to_string());
+            }
         }
     }
     set.into_iter().collect()
@@ -367,6 +618,46 @@ mod tests {
         assert!(names.contains(&"light_set"));
         assert!(names.contains(&"ask_chat"));
         assert!(!names.contains(&"lock_set"));
+        assert!(!names.contains(&"switch_set"));
+    }
+
+    /// Küche has light + switch → schema must expose both tools with Küche room label.
+    #[test]
+    fn kueche_light_and_switch_are_actionable() {
+        let entities = [
+            entity("light.kueche", "light", "Küchenlicht"),
+            entity("switch.kueche_steckdose", "switch", "Küche Steckdose"),
+            entity("cover.wohnzimmer", "cover", "Wohnzimmer"),
+        ];
+        let tools = tools_from_ha_entities(&entities);
+        let names: Vec<_> = tools.iter().map(|t| t.name.as_str()).collect();
+        assert!(names.contains(&"light_set"), "{names:?}");
+        assert!(names.contains(&"switch_set"), "{names:?}");
+        assert!(names.contains(&"cover_set"), "{names:?}");
+        assert!(names.contains(&"ask_chat"), "{names:?}");
+        // tools=4 shape when only these domains exist
+        assert_eq!(tools.len(), 4, "{names:?}");
+
+        let light = tools.iter().find(|t| t.name == "light_set").unwrap();
+        let room_enum = light.parameters["properties"]["room"]["enum"]
+            .as_array()
+            .expect("room enum");
+        let rooms: Vec<&str> = room_enum.iter().filter_map(|v| v.as_str()).collect();
+        assert!(
+            rooms.iter().any(|r| r.eq_ignore_ascii_case("Küche") || *r == "Küchenlicht"),
+            "light_set room enum missing Küche: {rooms:?}"
+        );
+
+        let light_call = ToolCall::new("light_set", json!({"room": "Küche", "on": false}));
+        let (d, s, id, _) = map_tool_to_ha_service(&light_call, &entities).unwrap();
+        assert_eq!((d.as_str(), s.as_str(), id.as_str()), ("light", "turn_off", "light.kueche"));
+
+        let switch_call = ToolCall::new("switch_set", json!({"room": "Küche", "on": true}));
+        let (d, s, id, _) = map_tool_to_ha_service(&switch_call, &entities).unwrap();
+        assert_eq!(
+            (d.as_str(), s.as_str(), id.as_str()),
+            ("switch", "turn_on", "switch.kueche_steckdose")
+        );
     }
 
     #[test]
@@ -381,23 +672,60 @@ mod tests {
             "light_set",
             json!({"entity_id": "light.kueche", "on": false}),
         );
-        let (domain, service, entity, _) = map_tool_to_ha_service(&call).unwrap();
+        let (domain, service, entity, _) = map_tool_to_ha_service(&call, &[]).unwrap();
         assert_eq!(domain, "light");
         assert_eq!(service, "turn_off");
         assert_eq!(entity, "light.kueche");
     }
 
     #[test]
+    fn maps_light_from_room_only() {
+        let entities = [entity("light.kueche", "light", "Küche")];
+        let call = ToolCall::new("light_set", json!({"room": "Küche", "on": true}));
+        let (domain, service, entity, _) = map_tool_to_ha_service(&call, &entities).unwrap();
+        assert_eq!(domain, "light");
+        assert_eq!(service, "turn_on");
+        assert_eq!(entity, "light.kueche");
+    }
+
+    #[test]
+    fn maps_switch_from_room_only() {
+        let entities = [entity("switch.kueche", "switch", "Küche")];
+        let call = ToolCall::new("switch_set", json!({"room": "Küche", "on": false}));
+        let (domain, service, entity, _) = map_tool_to_ha_service(&call, &entities).unwrap();
+        assert_eq!(domain, "switch");
+        assert_eq!(service, "turn_off");
+        assert_eq!(entity, "switch.kueche");
+    }
+
+    #[test]
+    fn room_only_without_catalog_rejects() {
+        let call = ToolCall::new("light_set", json!({"room": "Küche", "on": false}));
+        let err = map_tool_to_ha_service(&call, &[]).unwrap_err();
+        assert!(err.contains("matched no") || err.contains("missing"), "{err}");
+    }
+
+    #[test]
     fn ask_chat_is_not_ha() {
         let call = ToolCall::new("ask_chat", json!({"question": "Wie spät?"}));
-        assert!(map_tool_to_ha_service(&call).is_err());
+        assert!(map_tool_to_ha_service(&call, &[]).is_err());
     }
 
     #[test]
     fn bag_replace_is_visible() {
         let bag = ToolBag::new();
         assert!(bag.is_empty());
-        bag.replace(tools_from_ha_entities(&[entity("scene.film", "scene", "Film")]));
+        bag.replace_from_ha(vec![entity("scene.film", "scene", "Film")]);
         assert!(bag.len() >= 2);
+        assert_eq!(bag.entities().len(), 1);
+    }
+
+    #[test]
+    fn fingerprint_stable_for_same_schema() {
+        let tools = tools_from_ha_entities(&[entity("light.kueche", "light", "Küche")]);
+        assert_eq!(
+            tool_schema_fingerprint(&tools),
+            tool_schema_fingerprint(&tools)
+        );
     }
 }

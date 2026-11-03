@@ -412,6 +412,7 @@ async fn process_turn(
     };
     let chat_ref = chat.as_deref();
 
+    let tool_entities = state.tool_bag().entities();
     let result = if let Some(ref mut router) = cached {
         finish_routed_turn(
             transcript,
@@ -423,6 +424,7 @@ async fn process_turn(
                 chat_keyword: &chat_keyword,
                 now,
                 now_minutes,
+                tool_entities: &tool_entities,
                 house: &house,
                 exec_tool: &exec_tool,
             },
@@ -439,6 +441,7 @@ async fn process_turn(
                 chat_keyword: &chat_keyword,
                 now,
                 now_minutes,
+                tool_entities: &tool_entities,
                 house: &house,
                 exec_tool: &exec_tool,
             },
@@ -466,6 +469,26 @@ async fn needle_suggestion(state: &AppState, transcript: &str) -> Option<CachedR
         })
         .await
         .unwrap_or_else(|err| Err(err.to_string()));
+        match &suggestion {
+            Ok(s) => {
+                let calls: Vec<String> = s
+                    .calls
+                    .iter()
+                    .map(|c| format!("{}({})", c.name, c.arguments))
+                    .collect();
+                eprintln!(
+                    "voice Router: needle transcript={:?} conf={:.3} grounded={} calls=[{}] reasoning={:?}",
+                    transcript,
+                    s.confidence,
+                    s.grounded,
+                    calls.join(", "),
+                    s.reasoning.as_deref().unwrap_or("")
+                );
+            }
+            Err(err) => {
+                eprintln!("voice Router: needle err transcript={transcript:?} err={err}");
+            }
+        }
         Some(CachedRouter { suggestion })
     }
     #[cfg(not(feature = "whistle"))]
