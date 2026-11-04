@@ -288,7 +288,6 @@ private val PARAMS = listOf(
     ParamSpec("offsetY", -40f, 40f),
     ParamSpec("fill", 0f, 1f),
     ParamSpec("fillCut", -30f, 30f),
-    ParamSpec("outline", 0f, 24f),
     ParamSpec("squashX", 0.5f, 1.5f),
     ParamSpec("squashY", 0.15f, 1.5f),
     ParamSpec("pairX", 0f, 1f),

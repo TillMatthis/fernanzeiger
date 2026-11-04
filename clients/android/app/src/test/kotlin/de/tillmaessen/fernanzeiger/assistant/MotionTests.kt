@@ -18,14 +18,14 @@ class MotionLoaderTest {
         val bytes = File(motionPath()).readBytes()
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hex = digest.joinToString("") { "%02x".format(it) }
-        assertEquals("bf1279ba7cfc57eab02e0789c340dba73b69c9c50c558f63516555dd83de86f0", hex)
+        assertEquals("5c0e48dcfc669eb4449e208f648faa2ce9bbef314f020f80954b9a3c2e2cbfad", hex)
     }
 
     @Test
     fun parsesTheBundledRig() {
         val doc = loadBundled()
         assertFalse(doc.recovered)
-        assertEquals(5, doc.version)
+        assertEquals(6, doc.version)
         assertEquals("pill", doc.eye.shape)
         assertEquals(34f, doc.eye.w, 0.001f)
         assertEquals(95f, doc.eye.h, 0.001f)
@@ -49,6 +49,25 @@ class MotionLoaderTest {
         assertEquals(0.2f, doc.presets.getValue("schlaeft").pair.pairY!!, 0.001f)
         assertEquals(-22f, doc.presets.getValue("traurig").right.fillCut!!, 0.001f)
         assertEquals(null, doc.presets.getValue("traurig").left.outline)
+        assertEquals(0f, doc.eye.outline, 0.001f)
+        assertEquals(0f, doc.presets.getValue("denkt_laedt").left.outline!!, 0.001f)
+        assertEquals(0f, doc.presets.getValue("wartet_auf_antwort").left.outline!!, 0.001f)
+        assertEquals(0f, doc.presets.getValue("wartet_auf_antwort").right.outline!!, 0.001f)
+        assertEquals("top", doc.presets.getValue("wartet_auf_antwort").left.fillFrom)
+        assertEquals(0.55f, doc.presets.getValue("denkt_laedt").left.fill!!, 0.001f)
+        assertFalse(doc.paramTransitions.containsKey("outline"))
+        assertEquals("spring", doc.transition("outline", null).type)
+        assertEquals(220f, doc.transition("outline", null).stiffness, 0.001f)
+        for ((name, preset) in doc.presets) {
+            val left = preset.left.outline
+            val right = preset.right.outline
+            if (left != null) {
+                assertEquals("$name left", 0f, left, 0.001f)
+            }
+            if (right != null) {
+                assertEquals("$name right", 0f, right, 0.001f)
+            }
+        }
         assertEquals(89.2f, doc.presets.getValue("wach_neutral").right.h!!, 0.001f)
         assertEquals("spring", doc.defaultTransition.type)
         assertEquals(220f, doc.defaultTransition.stiffness, 0.001f)
@@ -274,8 +293,15 @@ class MotionInterpTest {
 
     @Test
     fun fillEdgeIsRoundedAndClipped() {
-        assertEquals(4.5f, EyeGeometry.fillRadius(6f, 20f, 34f, 10f), 0.001f)
-        assertEquals(0.22f * 34f, EyeGeometry.fillRadius(0f, 34f, 34f, 40f), 0.001f)
+        assertEquals(0.22f, EyeGeometry.FILL_WIDTH_FACTOR, 0.0001f)
+        assertEquals(0.45f, EyeGeometry.FILL_HEIGHT_FACTOR, 0.0001f)
+        // Denkt's left eye: 0.22·w is the tighter cap.
+        assertEquals(0.22f * 27.2f, EyeGeometry.fillRadius(27.2f, 0.55f * 74.8f), 0.001f)
+        // A short fill: 0.45·fillHeight wins.
+        assertEquals(0.45f * 8f, EyeGeometry.fillRadius(34f, 8f), 0.001f)
+        assertEquals(0.22f * 34f, EyeGeometry.fillRadius(34f, 95f), 0.001f)
+        assertEquals(0f, EyeGeometry.fillRadius(34f, 0f), 0.001f)
+        assertEquals(0f, EyeGeometry.fillRadius(0f, 10f), 0.001f)
         val xs = floatArrayOf(-1f, 1f, 1f, -1f)
         val ys = floatArrayOf(-1f, -1f, 1f, 1f)
         val outX = FloatArray(8)
@@ -285,6 +311,93 @@ class MotionInterpTest {
         for (i in 0 until n) {
             assertTrue(outY[i] >= -0.001f)
         }
+    }
+
+    @Test
+    fun partialFillStaysInsideTheFilledPart() {
+        val xs = FloatArray(EyeGeometry.CAPACITY)
+        val ys = FloatArray(EyeGeometry.CAPACITY)
+        val outX = FloatArray(EyeGeometry.CAPACITY + 8)
+        val outY = FloatArray(EyeGeometry.CAPACITY + 8)
+        val w = 27.2f
+        val h = 74.8f
+        val fill = 0.55f
+        val round = EyeGeometry.fillRadius(w, fill * h)
+        val n = EyeGeometry.clipRoundedFill("pill", w, h, 1f, fill, 0f, false, round, xs, ys, outX, outY)
+        assertTrue(n > 2)
+        var minY = Float.MAX_VALUE
+        for (i in 0 until n) {
+            minY = min(minY, outY[i])
+        }
+        // The stroke grows by r. That edge still stays clear of the silhouette top.
+        assertTrue(minY - round > -h / 2f + h * 0.2f)
+        val waitW = 34f
+        val waitH = 95f
+        val waitN = EyeGeometry.clipRoundedFill(
+            "pill", waitW, waitH, 1f, 0.5f, 0f, true, EyeGeometry.fillRadius(waitW, 0.5f * waitH),
+            xs, ys, outX, outY,
+        )
+        assertTrue(waitN > 2)
+        var maxY = -Float.MAX_VALUE
+        for (i in 0 until waitN) {
+            maxY = kotlin.math.max(maxY, outY[i])
+        }
+        val waitRound = EyeGeometry.fillRadius(waitW, 0.5f * waitH)
+        assertTrue(maxY + waitRound < waitH / 2f - waitH * 0.2f)
+    }
+
+    @Test
+    fun sleepSlitIsAStraightBar() {
+        val out = FloatArray(3)
+        EyeGeometry.slitSize(34f, 95f, 1.35f, 0.12f, out)
+        assertEquals(34f * 1.35f, out[0], 0.001f)
+        assertEquals(95f * 0.12f, out[1], 0.001f)
+        assertEquals(out[1] / 2f, out[2], 0.001f)
+        assertTrue(out[1] < out[0])
+        assertTrue(out[1] < 95f * EyeGeometry.SLIT_SQUASH)
+        EyeGeometry.slitSize(34f, 95f, 1f, 0.01f, out)
+        assertEquals(2f, out[1], 0.001f)
+    }
+
+    @Test
+    fun passesHaveNoOutline() {
+        assertEquals(EyePass.SLIT, EyeDraw.pass("pill", 0.12f, 1f, 0f))
+        assertEquals(EyePass.SLIT, EyeDraw.pass("oval", 0.599f, 0.35f, 0f))
+        assertEquals(EyePass.SOLID, EyeDraw.pass("pill", 0.6f, 1f, 0f))
+        assertEquals(EyePass.ROUNDED_FILL, EyeDraw.pass("pill", 1f, 0.55f, 0f))
+        assertEquals(EyePass.ROUNDED_FILL, EyeDraw.pass("pill", 1f, 0.5f, 0f))
+        assertEquals(EyePass.ROUNDED_FILL, EyeDraw.pass("pill", 1f, 1f, 22f))
+        assertEquals(EyePass.CRESCENT, EyeDraw.pass("crescent", 0.2f, 1f, 0f))
+        assertEquals(EyePass.SOLID, EyeDraw.pass("half", 0.2f, 1f, 0f))
+        assertEquals(EyePass.NONE, EyeDraw.pass("pill", 1f, 0f, 0f))
+        assertFalse(EyePass.entries.any { it.name == "OUTLINE" })
+    }
+
+    @Test
+    fun authoredOutlineIsNotAChannelOrATween() {
+        val doc = MotionLoader.parse(
+            """
+            {"transitions":{"params":{"outline":{"type":"tween","durationMs":150,"easing":"linear"},
+            "fill":{"type":"tween","durationMs":10,"easing":"linear"}},
+            "presets":{"ghost":{"outline":{"type":"tween","durationMs":90,"easing":"linear"}}}},
+            "presets":{"ghost":{"left":{"outline":6,"fill":0.4}}}}
+            """.trimIndent(),
+        )
+        assertFalse(doc.paramTransitions.containsKey("outline"))
+        assertFalse(doc.presetTransitions["ghost"]?.containsKey("outline") == true)
+        assertEquals(10L, doc.transition("fill", null).durationMs)
+        assertEquals(6f, doc.presets.getValue("ghost").left.outline!!, 0.001f)
+        val rig = RigRuntime(doc, seed = 1L)
+        rig.blinkEnabled = false
+        rig.start(0L)
+        rig.applyPreset("ghost", 0L)
+        rig.advanceTo(50L)
+        assertEquals(null, rig.left.channel("outline"))
+        assertEquals(0.4f, rig.left.fill.value, 0.05f)
+        assertEquals(
+            EyePass.ROUNDED_FILL,
+            EyeDraw.pass(rig.left.swap.shape, rig.squashY(rig.left, 50L), rig.fillOf(rig.left), rig.left.fillCut.value),
+        )
     }
 
     @Test

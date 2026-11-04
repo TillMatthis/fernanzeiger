@@ -20,11 +20,8 @@ import de.tillmaessen.fernanzeiger.PanelType
 import de.tillmaessen.fernanzeiger.proto.Message
 import de.tillmaessen.fernanzeiger.Rest
 import de.tillmaessen.fernanzeiger.proto.MessageSurface
-import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
-import kotlin.math.tan
 
 /**
  * Two flat eyes. Paths and paints are reused; [onDraw] does not allocate.
@@ -777,6 +774,7 @@ private class EyeDrawer {
     private val rect = RectF()
     private val xs = FloatArray(EyeGeometry.CAPACITY)
     private val ys = FloatArray(EyeGeometry.CAPACITY)
+    private val slitSize = FloatArray(3)
     private val outX = FloatArray(EyeGeometry.CAPACITY + 8)
     private val outY = FloatArray(EyeGeometry.CAPACITY + 8)
     private var bgFrom = 0
@@ -1042,90 +1040,68 @@ private class EyeDrawer {
         canvas.rotate(eye.rotation.value + runtime.saccadeR.value)
         val sx = eye.squashX.value.coerceAtLeast(0.02f)
         val sy = runtime.squashY(eye, now).coerceAtLeast(0.02f)
-        canvas.scale(sx, sy)
         paint.color = hexToArgb(runtime.eyeColor(eye))
         paint.alpha = 255
-        paint.style = Paint.Style.FILL
-        paint.strokeWidth = 0f
-        if (shape == "crescent") {
-            strokeCrescent(canvas, w, h)
-            canvas.restore()
-            return
-        }
-        val outline = eye.outline.value * eyePx
-        val ol = if (outline > 0.5f) outline else 0f
         val fill = runtime.fillOf(eye)
         val cut = eye.fillCut.value
-        val solid = fill >= 0.999f && abs(cut) < 0.01f
-        if (solid) {
-            canvas.drawPath(cache.pathFor(shape, w, h, eye.radius.value), paint)
-            canvas.restore()
-            return
-        }
-        val iw = if (ol > 0f) w - 2f * ol else w
-        val ih = if (ol > 0f) h - 2f * ol else h
-        if (fill > 0f && iw > 1f && ih > 1f) {
-            drawRoundedFill(canvas, shape, w, iw, ih, eye.radius.value, fill, cut, runtime.fillFromOf(eye), ol)
-        }
-        if (ol > 0f && iw > 1f && ih > 1f) {
-            drawRing(canvas, shape, w, h, iw, ih, eye.radius.value)
+        when (EyeDraw.pass(shape, sy, fill, cut)) {
+            EyePass.SLIT -> drawSlit(canvas, w, h, sx, sy)
+            EyePass.CRESCENT -> {
+                canvas.scale(sx, sy)
+                strokeCrescent(canvas, w, h)
+            }
+            EyePass.SOLID -> {
+                canvas.scale(sx, sy)
+                paint.style = Paint.Style.FILL
+                paint.strokeWidth = 0f
+                canvas.drawPath(cache.pathFor(shape, w, h, eye.radius.value), paint)
+            }
+            EyePass.ROUNDED_FILL -> {
+                canvas.scale(sx, sy)
+                drawRoundedFill(canvas, shape, w, h, eye.radius.value, fill, cut, runtime.fillFromOf(eye))
+            }
+            EyePass.NONE -> Unit
         }
         canvas.restore()
     }
 
-    /** Outline ring as an even-odd fill, so the silhouette stays put without clipPath. */
-    private fun drawRing(
-        canvas: Canvas,
-        shape: String,
-        w: Float,
-        h: Float,
-        iw: Float,
-        ih: Float,
-        radius: Float,
-    ) {
-        shapePath.rewind()
-        shapePath.fillType = Path.FillType.EVEN_ODD
-        addShape(shapePath, shape, w, h, radius)
-        addShape(shapePath, shape, iw, ih, radius)
+    /** Straight bar with round ends. A squashed pill would round into a blob. */
+    private fun drawSlit(canvas: Canvas, w: Float, h: Float, sx: Float, sy: Float) {
+        EyeGeometry.slitSize(w, h, sx, sy, slitSize)
+        val bw = slitSize[0]
+        val bh = slitSize[1]
+        val rad = slitSize[2]
         paint.style = Paint.Style.FILL
         paint.strokeWidth = 0f
-        canvas.drawPath(shapePath, paint)
+        rect.set(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f)
+        canvas.drawRoundRect(rect, rad, rad, paint)
     }
 
     private fun drawRoundedFill(
         canvas: Canvas,
         shape: String,
-        fullW: Float,
-        iw: Float,
-        ih: Float,
+        w: Float,
+        h: Float,
         radius: Float,
         fill: Float,
         cut: Float,
         fillFrom: String,
-        outline: Float,
     ) {
-        val fillHeight = fill * ih
-        val round = EyeGeometry.fillRadius(outline, iw, fullW, fillHeight)
-        val sampleW = (iw - 2f * round).coerceAtLeast(1f)
-        val sampleH = (ih - 2f * round).coerceAtLeast(1f)
-        val n = EyeGeometry.sample(shape, sampleW, sampleH, radius, xs, ys)
-        val slope = tan(Math.toRadians(cut.toDouble())).toFloat()
-        val shift = round * sqrt(1f + slope * slope)
-        val ax: Float
-        val by: Float
-        val c: Float
-        if (fillFrom == "top") {
-            val y0 = -ih / 2f + fillHeight
-            ax = slope
-            by = -1f
-            c = y0 - shift
-        } else {
-            val y0 = ih / 2f - fillHeight
-            ax = -slope
-            by = 1f
-            c = -(y0 + shift)
-        }
-        val count = EyeGeometry.clip(xs, ys, n, ax, by, c, outX, outY)
+        val round = EyeGeometry.fillRadius(w, fill * h)
+        val count = EyeGeometry.clipRoundedFill(
+            shape,
+            w,
+            h,
+            radius,
+            fill,
+            cut,
+            fillFrom == "top",
+            round,
+            xs,
+            ys,
+            outX,
+            outY,
+        )
         if (count <= 2) {
             return
         }
@@ -1135,9 +1111,14 @@ private class EyeDrawer {
             fillPath.lineTo(outX[i], outY[i])
         }
         fillPath.close()
-        paint.style = Paint.Style.FILL_AND_STROKE
-        paint.strokeJoin = Paint.Join.ROUND
-        paint.strokeWidth = round * 2f
+        if (round <= 0f) {
+            paint.style = Paint.Style.FILL
+            paint.strokeWidth = 0f
+        } else {
+            paint.style = Paint.Style.FILL_AND_STROKE
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = round * 2f
+        }
         canvas.drawPath(fillPath, paint)
     }
 

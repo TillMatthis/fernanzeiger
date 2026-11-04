@@ -553,7 +553,6 @@ class EyePose(spec: EyeSpec) {
     val offsetY = FloatChannel(spec.offsetY)
     val fill = FloatChannel(spec.fill)
     val fillCut = FloatChannel(spec.fillCut)
-    val outline = FloatChannel(spec.outline)
     val squashX = FloatChannel(spec.squashX)
     val squashY = FloatChannel(spec.squashY)
     var fillFrom: String = spec.fillFrom
@@ -561,7 +560,7 @@ class EyePose(spec: EyeSpec) {
     val swap = ShapeSwap(spec.shape)
 
     private val channels = arrayOf(
-        w, h, radius, rotation, offsetX, offsetY, fill, fillCut, outline, squashX, squashY,
+        w, h, radius, rotation, offsetX, offsetY, fill, fillCut, squashX, squashY,
     )
 
     fun channel(name: String): FloatChannel? {
@@ -574,7 +573,6 @@ class EyePose(spec: EyeSpec) {
             "offsetY" -> offsetY
             "fill" -> fill
             "fillCut" -> fillCut
-            "outline" -> outline
             "squashX" -> squashX
             "squashY" -> squashY
             else -> null
@@ -594,7 +592,6 @@ class EyePose(spec: EyeSpec) {
         retarget("offsetY", over.offsetY ?: base.offsetY, preset, now, doc)
         retarget("fill", over.fill ?: base.fill, preset, now, doc)
         retarget("fillCut", over.fillCut ?: base.fillCut, preset, now, doc)
-        retarget("outline", over.outline ?: base.outline, preset, now, doc)
         retarget("squashX", over.squashX ?: base.squashX, preset, now, doc)
         retarget("squashY", over.squashY ?: base.squashY, preset, now, doc)
         val spec = doc.shapeTransition()
@@ -612,7 +609,6 @@ class EyePose(spec: EyeSpec) {
         over.offsetY?.let { retarget("offsetY", it, preset, now, doc) }
         over.fill?.let { retarget("fill", it, preset, now, doc) }
         over.fillCut?.let { retarget("fillCut", it, preset, now, doc) }
-        over.outline?.let { retarget("outline", it, preset, now, doc) }
         over.squashX?.let { retarget("squashX", it, preset, now, doc) }
         over.squashY?.let { retarget("squashY", it, preset, now, doc) }
         if (over.shape != null) {

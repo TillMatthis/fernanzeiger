@@ -8,6 +8,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Changed
 
+- Assistant eyes follow `assistant-motion.json` v6. No state draws an outline. A partial fill is the whole eye, clipped to the full silhouette, with the cut rounded by `min(0.22·w, 0.45·fill height)`. Pill and oval poses with squash below 0.6 draw a straight slit instead of a squashed blob.
 - Hub voice Session listen wiring (EOS phase B1): `/audio` `start` → `Listening`, `end_of_speech` → `Thinking` (preserves `AwaitingConfirm` / `ChatFollowUp`); settle leftover capture states after playback or turn error. Logs `voice session frame=… listen=…`.
 - Hub voice Whistle keyword hygiene: refresh merges HA entity friendly names with derived area/room labels and a fixed DE core lemma list (`Licht`, `an`/`aus`, `ausschalten`/`einschalten`, `Küche`, …); logs `keyword refresh ok (keywords=N) sample=[…]` (warns if empty); still auto-refreshes on HA catalog Reset/Delta. Soft cap 256, core+areas kept first.
 - ESP32 tap-to-talk EOS phase A: default max listen window **8000** ms (`FZ_AUDIO_LISTEN_MS` / NVS `audio_ms`), EnergyVad trailing silence ~900 ms (was ~500 ms) with a slightly higher min-speech floor, and clear panel logs for `energy VAD end` vs `listen timeout` on `end_of_speech`. See `docs/voice-panel-test.md`.

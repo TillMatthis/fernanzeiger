@@ -1,9 +1,11 @@
 package de.tillmaessen.fernanzeiger.assistant
 
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /**
  * Silhouette samples in eye-local space, y down, origin at the eye centre.
@@ -12,12 +14,72 @@ import kotlin.math.sqrt
 object EyeGeometry {
     const val CAPACITY = 96
 
-    fun fillRadius(outline: Float, innerW: Float, fullW: Float, fillHeight: Float): Float {
-        if (fillHeight <= 0f) {
+    /** `r = min(0.22·w, 0.45·fillHeight)`. v6 uses the full silhouette width. */
+    const val FILL_WIDTH_FACTOR = 0.22f
+    const val FILL_HEIGHT_FACTOR = 0.45f
+
+    /** Pill and oval below this squash are a straight slit, not a squashed blob. */
+    const val SLIT_SQUASH = 0.6f
+
+    fun fillRadius(width: Float, fillHeight: Float): Float {
+        if (width <= 0f || fillHeight <= 0f) {
             return 0f
         }
-        val base = if (outline > 0.5f) 0.3f * innerW else 0.22f * fullW
-        return min(base, 0.45f * fillHeight).coerceAtLeast(0f)
+        return min(FILL_WIDTH_FACTOR * width, FILL_HEIGHT_FACTOR * fillHeight)
+    }
+
+    fun slit(shape: String, squashY: Float): Boolean {
+        return squashY < SLIT_SQUASH && (shape == "pill" || shape == "oval")
+    }
+
+    /** Writes width, height, and corner radius of the straight slit. [out] length at least 3. */
+    fun slitSize(w: Float, h: Float, sx: Float, sy: Float, out: FloatArray) {
+        val bw = w * sx
+        val bh = (h * sy).coerceAtLeast(2f)
+        out[0] = bw
+        out[1] = bh
+        out[2] = min(bw, bh) / 2f
+    }
+
+    /**
+     * Inset the silhouette by [round], then clip to the fill half-plane shifted
+     * in by the same radius. The caller fills and strokes the polygon with
+     * width `2·round` and a round join. No allocation.
+     */
+    fun clipRoundedFill(
+        shape: String,
+        w: Float,
+        h: Float,
+        shapeRadius: Float,
+        fill: Float,
+        cutDeg: Float,
+        fromTop: Boolean,
+        round: Float,
+        xs: FloatArray,
+        ys: FloatArray,
+        outX: FloatArray,
+        outY: FloatArray,
+    ): Int {
+        val sampleW = (w - 2f * round).coerceAtLeast(1f)
+        val sampleH = (h - 2f * round).coerceAtLeast(1f)
+        val n = sample(shape, sampleW, sampleH, shapeRadius, xs, ys)
+        val slope = tan(Math.toRadians(cutDeg.toDouble())).toFloat()
+        val shift = round * sqrt(1f + slope * slope)
+        val ax: Float
+        val by: Float
+        val c: Float
+        if (fromTop) {
+            val y0 = -h / 2f + fill * h
+            ax = slope
+            by = -1f
+            c = y0 - shift
+        } else {
+            val y0 = h / 2f - fill * h
+            ax = -slope
+            by = 1f
+            c = -(y0 + shift)
+        }
+        return clip(xs, ys, n, ax, by, c, outX, outY)
     }
 
     fun sample(shape: String, w: Float, h: Float, radius: Float, xs: FloatArray, ys: FloatArray): Int {
@@ -207,19 +269,29 @@ object EyeGeometry {
     }
 }
 
-/** Half-plane of a fill edge, shifted inward by the Minkowski radius. */
-object FillEdge {
-    fun keepBottom(cutDeg: Float, y0: Float, radius: Float): Plane {
-        val t = kotlin.math.tan(Math.toRadians(cutDeg.toDouble())).toFloat()
-        val k = sqrt(1f + t * t)
-        return Plane(ax = -t, by = 1f, c = -(y0 + radius * k))
-    }
-
-    fun keepTop(cutDeg: Float, y0: Float, radius: Float): Plane {
-        val t = kotlin.math.tan(Math.toRadians(cutDeg.toDouble())).toFloat()
-        val k = sqrt(1f + t * t)
-        return Plane(ax = t, by = -1f, c = y0 - radius * k)
-    }
+/** Which paint the eye uses. There is no outline pass. */
+enum class EyePass {
+    NONE,
+    SLIT,
+    CRESCENT,
+    SOLID,
+    ROUNDED_FILL,
 }
 
-data class Plane(val ax: Float, val by: Float, val c: Float)
+object EyeDraw {
+    fun pass(shape: String, squashY: Float, fill: Float, cut: Float): EyePass {
+        if (EyeGeometry.slit(shape, squashY)) {
+            return EyePass.SLIT
+        }
+        if (shape == "crescent") {
+            return EyePass.CRESCENT
+        }
+        if (fill >= 0.999f && abs(cut) < 0.01f) {
+            return EyePass.SOLID
+        }
+        if (fill > 0f) {
+            return EyePass.ROUNDED_FILL
+        }
+        return EyePass.NONE
+    }
+}

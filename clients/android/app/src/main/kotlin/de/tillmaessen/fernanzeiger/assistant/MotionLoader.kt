@@ -208,6 +208,9 @@ object MotionLoader {
         while (names.hasNext()) {
             val name = names.next()
             val value = obj.opt(name)
+            if (name == "outline") {
+                continue
+            }
             if (value is JSONObject) {
                 val fallback = base[name] ?: MotionDefaults.SPRING
                 out[name] = readTransition(value, fallback, easing, springs)
@@ -250,6 +253,9 @@ object MotionLoader {
         while (names.hasNext()) {
             val name = names.next()
             val value = obj.opt(name)
+            if (name == "outline") {
+                continue
+            }
             if (value is JSONObject) {
                 out[name] = readTransition(value, params[name] ?: fallback, easing, springs)
             }

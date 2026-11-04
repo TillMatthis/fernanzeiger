@@ -12,6 +12,7 @@ data class EyeSpec(
     val fill: Float = 1f,
     val fillFrom: String = "bottom",
     val fillCut: Float = 0f,
+    /** Always 0 since v6. Parsed from the file; the rig does not tween or draw it. */
     val outline: Float = 0f,
     val squashX: Float = 1f,
     val squashY: Float = 1f,
@@ -399,7 +400,6 @@ object MotionDefaults {
             easing = "cubic-bezier(0.2,0,0,1)",
             ease = Easing.parse("cubic-bezier(0.2,0,0,1)"),
         ),
-        "outline" to TransitionSpec(type = "tween", durationMs = 150L, easing = "linear", ease = Easing.linear),
         "color" to TransitionSpec(type = "tween", durationMs = 0L, easing = "step", ease = Easing.step),
         "shape" to SWAP,
         "pairScale" to TransitionSpec(type = "spring", stiffness = 180f, damping = 16f),

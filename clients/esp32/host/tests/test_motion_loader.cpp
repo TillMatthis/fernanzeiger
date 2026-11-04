@@ -17,7 +17,7 @@ AssistantMotion bundled() {
 TEST_CASE("loader: the bundled rig") {
   AssistantMotion doc = bundled();
   CHECK_FALSE(doc.recovered);
-  CHECK(doc.version == 5);
+  CHECK(doc.version == 6);
   CHECK(doc.eye.shape == "pill");
   CHECK(doc.eye.w == doctest::Approx(34));
   CHECK(doc.eye.h == doctest::Approx(95));

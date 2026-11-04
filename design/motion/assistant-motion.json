@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "units": {
   "length": "dp (reference: 2x2 tile = 368dp)",
   "pair": "fraction of tile inner bounds 0..1",
@@ -19,12 +19,12 @@
    "fillFrom": "bottom",
    "fillCut": 0,
    "outline": 0,
-   "outlineAuto": "max(6, 0.22*w) when fill<1",
+   "outlineNote": "no outlines, Till 2026-11-03: outline is always 0 in every state; a partial fill is the whole visible eye (reads smaller), no ghost frame",
    "squashX": 1,
    "squashY": 1,
    "color": "#12151c",
    "fillCorner": "round",
-   "fillCornerNote": "'sharp' = straight fill edge clipped to inner outline (sleep/closed states); 'round' = Minkowski-rounded fill"
+   "fillCornerNote": "'sharp' = straight fill edge with sharp corners, clipped to the eye silhouette (closed/near-closed sleep states); 'round' = Minkowski-rounded fill (open/partial states, chubby)"
   },
   "shapes": [
    "pill",
@@ -45,9 +45,10 @@
    ]
   },
   "fillRounding": {
-   "withOutline": "min(0.3*innerW, 0.45*fillHeight)",
+   "partial": "min(0.22*w, 0.45*fillHeight)",
    "solidCut": "0.22*w",
-   "method": "inset by r, clip half-plane shifted r, stroke 2r round join"
+   "method": "inset by r, clip half-plane shifted r, stroke 2r round join",
+   "note": "v6: no outline, so the fill uses the full silhouette (w, h), not an inner pill"
   },
   "pair": {
    "pairX": 0.5,
@@ -473,7 +474,7 @@
     "w": 27.2,
     "h": 74.8,
     "offsetY": 10.2,
-    "outline": 6
+    "outline": 0
    },
    "right": {
     "w": 34.0,
@@ -527,12 +528,12 @@
    "left": {
     "fill": 0.5,
     "fillFrom": "top",
-    "outline": 7.5
+    "outline": 0
    },
    "right": {
     "fill": 0.5,
     "fillFrom": "top",
-    "outline": 7.5
+    "outline": 0
    },
    "companion": "dots",
    "clockMode": "hidden",
@@ -692,11 +693,6 @@
     "type": "tween",
     "durationMs": 200,
     "easing": "cubic-bezier(0.2,0,0,1)"
-   },
-   "outline": {
-    "type": "tween",
-    "durationMs": 150,
-    "easing": "linear"
    },
    "color": {
     "type": "tween",
@@ -1744,5 +1740,12 @@
    "tapBody": "opens detail overlay",
    "timeout": "after showMs -> badge (sticky) or dropped (non-sticky info/announcement)"
   }
- }
+ },
+ "changelog": [
+  {
+   "version": 6,
+   "date": "2026-11-03",
+   "change": "No outlines in any state (Till). outline=0 everywhere, outlineAuto and the outline tween removed; denkt_laedt (6) and wartet_auf_antwort (7.5) now show only the filled shape. Fill rounding uses full eye width."
+  }
+ ]
 }
