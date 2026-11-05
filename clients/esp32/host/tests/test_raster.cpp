@@ -80,6 +80,48 @@ TEST_CASE("raster: a sleeping eye is a thin slit") {
   CHECK(widest > 30);
 }
 
+TEST_CASE("raster: sleep and doze slits are stadiums, not squashed pills") {
+  // Android EyePass.SLIT / drawSlit: identity squash + horizontal pill sized to w·sx × h·sy.
+  for (const char* preset : {"schlaeft", "doest", "schlaefrig"}) {
+    RigRuntime rig(bundled(), 1);
+    settle(rig, preset);
+    TileScale scale = tile_scale(rig.doc(), 368, 368, 1.0f);
+    EyesFrame frame = eyes_frame(rig, 368, 368, scale, 3000);
+    CHECK(frame.left.sx == doctest::Approx(1.0f));
+    CHECK(frame.left.sy == doctest::Approx(1.0f));
+    CHECK(frame.right.sx == doctest::Approx(1.0f));
+    CHECK(frame.right.sy == doctest::Approx(1.0f));
+    REQUIRE(frame.left.parts.size() == 1);
+    const auto& path = frame.left.parts[0].path;
+    REQUIRE(path.n > 4);
+    float min_x = 1e30f, max_x = -1e30f, min_y = 1e30f, max_y = -1e30f;
+    for (int i = 0; i < path.n; ++i) {
+      min_x = std::min(min_x, path.pts[static_cast<std::size_t>(i)].x);
+      max_x = std::max(max_x, path.pts[static_cast<std::size_t>(i)].x);
+      min_y = std::min(min_y, path.pts[static_cast<std::size_t>(i)].y);
+      max_y = std::max(max_y, path.pts[static_cast<std::size_t>(i)].y);
+    }
+    float bw = max_x - min_x, bh = max_y - min_y;
+    CHECK(bw > bh);  // horizontal bar
+    // Round ends: a point near the left tip is on-path; the AABB corner is outside.
+    float tip_x = min_x;
+    float mid_y = (min_y + max_y) / 2.0f;
+    float corner_x = min_x;
+    float corner_y = min_y;
+    auto near = [&](float px, float py) {
+      float best = 1e30f;
+      for (int i = 0; i < path.n; ++i) {
+        float dx = path.pts[static_cast<std::size_t>(i)].x - px;
+        float dy = path.pts[static_cast<std::size_t>(i)].y - py;
+        best = std::min(best, dx * dx + dy * dy);
+      }
+      return best;
+    };
+    CHECK(near(tip_x, mid_y) < 1.0f);
+    CHECK(near(corner_x, corner_y) > (bh * 0.2f) * (bh * 0.2f));
+  }
+}
+
 TEST_CASE("raster: tile buckets and scale follow the Android view") {
   CHECK(tile_bucket(368, 368, 1.0f) == "2x2");
   CHECK(tile_bucket(720, 352, 1.0f) == "4x2");

@@ -1,8 +1,9 @@
 // Draws the assistant's eyes into a pixel buffer, with anti-aliasing and no GPU: the reference
 // renderer. The shapes, the Minkowski-rounded fill and the outline ring follow the Android
-// drawing (AssistantView.kt, EyeGeometry.kt). Each pixel is covered by a signed distance to the
-// silhouette in the eye's own space; under a squash the distance is converted to device pixels
-// along its gradient, so a flattened eye keeps a clean edge.
+// drawing (AssistantView.kt, EyeGeometry.kt). Pill and oval with squashY below 0.6 are a straight
+// rounded bar (drawSlit), not a squashed silhouette. Each other pixel is covered by a signed
+// distance to the silhouette in the eye's own space; under a squash the distance is converted to
+// device pixels along its gradient, so a flattened eye keeps a clean edge.
 //
 // This is the readable version. A faster one (analytic shapes, dirty rectangles) can replace it
 // and has to match its output in the image tests.

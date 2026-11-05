@@ -116,6 +116,19 @@ float fill_radius(float outline, float inner_w, float full_w, float fill_height)
   return std::max(std::min(base, 0.45f * fill_height), 0.0f);
 }
 
+// EyeGeometry.kt: pill/oval below this squash are a straight rounded bar, not a squashed blob.
+constexpr float kSlitSquash = 0.6f;
+
+bool is_slit(const std::string& shape, float squash_y) {
+  return squash_y < kSlitSquash && (shape == "pill" || shape == "oval");
+}
+
+// Device size of the bar. Matches EyeGeometry.slitSize.
+void slit_size(float w, float h, float sx, float sy, float& bw, float& bh) {
+  bw = w * sx;
+  bh = std::max(h * sy, 2.0f);
+}
+
 // ---- distance ----
 
 struct Hit {
@@ -274,7 +287,17 @@ EyeShape shape_eye(const RigRuntime& rig, const EyePose& eye, float cx, float cy
 
   std::vector<Part> parts;
 
-  if (shape == "crescent") {
+  // Android drawSlit: size the stadium in device space and skip the squash transform, otherwise a
+  // tall pill flattened in Y keeps flat sides and elliptical caps instead of round left/right ends.
+  if (is_slit(shape, sy)) {
+    float bw = 0, bh = 0;
+    slit_size(w, h, sx, sy, bw, bh);
+    Part part;
+    part.path = sample_shape("pill", bw, bh, 1.0f);
+    parts.push_back(std::move(part));
+    sx = 1.0f;
+    sy = 1.0f;
+  } else if (shape == "crescent") {
     float thickness = std::min(w, h) * 0.34f;
     Part part;
     part.path = sample_shape("crescent", w, h, 0);
