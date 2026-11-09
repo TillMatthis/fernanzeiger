@@ -86,6 +86,13 @@ object PanelTheme {
     const val trackRail = 0.08f
     const val trackValue = -0.02f
 
+    /**
+     * Worst-case HH:MM advance / font px from `type.clockFit`.
+     * Caps the clock face so digits stay inside tile pad on every profile cell size.
+     */
+    const val clockDisplayEm = 4.0f
+    const val clockSemiEm = 3.1f
+
     /** Label size for a tile. Only a 1×1 tile uses [labelCompact]. */
     fun labelSize(columns: Int, rows: Int): Float {
         return if (columns == 1 && rows == 1) labelCompact else label
@@ -94,6 +101,34 @@ object PanelTheme {
     /** Label tracking for a tile, in em. */
     fun labelTracking(columns: Int, rows: Int): Float {
         return if (columns == 1 && rows == 1) trackLabelCompact else trackLabel
+    }
+
+    /** Nominal clock face for the span (Display when [columns] ≥ 2, else Semi [value]). */
+    fun clockNominal(columns: Int, rows: Int): Float {
+        return when {
+            columns >= 4 && rows >= 2 -> clock
+            rows >= 2 && columns >= 2 -> clockL
+            columns >= 2 -> clockM
+            else -> value
+        }
+    }
+
+    /**
+     * Span token, capped so `00:00` fits in [tileWidth] − 2·[tilePad].
+     * Same rule on 168 px and 176 px cells.
+     */
+    fun clockSize(
+        columns: Int,
+        rows: Int,
+        tileWidth: Float,
+        tilePad: Float = PanelGrid.TILE_PAD.toFloat(),
+    ): Float {
+        val nominal = clockNominal(columns, rows)
+        val em = if (columns >= 2) clockDisplayEm else clockSemiEm
+        if (em <= 0f) return nominal
+        val room = tileWidth - 2f * tilePad
+        if (room <= 0f) return nominal
+        return minOf(nominal, room / em)
     }
 
     fun tint(name: String?): Ink {

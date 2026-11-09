@@ -142,7 +142,8 @@ ThemeResult parse(const json::Value& tokens) {
   const char* faces[] = {"display", "regular", "semi", "bold", "mono"};
   for (int i = 0; i < 5; ++i) t.font_file[i] = r.text(r.object(font, faces[i]), "file");
 
-  const json::Value* scale = r.object(r.object(r.object(&tokens, "type"), "scales"), "regular");
+  const json::Value* type = r.object(&tokens, "type");
+  const json::Value* scale = r.object(r.object(type, "scales"), "regular");
   const json::Value* size = r.object(scale, "size");
   const json::Value* tracking = r.object(scale, "tracking");
   TypeScale& s = t.regular;
@@ -171,6 +172,9 @@ ThemeResult parse(const json::Value& tokens) {
   s.track_button = r.number(tracking, "button");
   s.track_rail = r.number(tracking, "rail");
   s.track_value = r.number(tracking, "value");
+  const json::Value* clock_fit = r.object(type, "clockFit");
+  s.clock_display_em = r.number(clock_fit, "displayEm");
+  s.clock_semi_em = r.number(clock_fit, "semiEm");
 
   const json::Value* shape = r.object(&tokens, "shape");
   t.shape.unit = r.integer(shape, "unit");
