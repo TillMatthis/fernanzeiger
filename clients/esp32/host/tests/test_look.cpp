@@ -23,12 +23,22 @@ TEST_CASE("theme: the embedded tokens read, with the values PanelTheme.kt has") 
   CHECK(t.backdrop == 0x12151cu);
   CHECK(t.backdrop_alpha == 210);
   CHECK(t.regular.clock == 120.0f);
+  CHECK(t.regular.clock_l == 96.0f);
+  CHECK(t.regular.clock_display_em == doctest::Approx(4.0f));
+  CHECK(t.regular.clock_semi_em == doctest::Approx(3.1f));
   CHECK(t.regular.label_size(1, 1) == 13.0f);
   CHECK(t.regular.label_size(2, 1) == 14.0f);
   CHECK(t.regular.label_tracking(1, 1) == doctest::Approx(0.06f));
   CHECK(t.regular.track_value == doctest::Approx(-0.02f));
   CHECK(t.shape.radius == 16);
   CHECK(t.shape.tile_pad == 16);
+  // 2×2 clockL is capped to the tile pad on 168 and 176 cells (widest HH:MM).
+  const float pad = static_cast<float>(t.shape.tile_pad);
+  CHECK(t.regular.clock_size(1, 1, 168.0f, pad) == doctest::Approx(40.0f));
+  CHECK(t.regular.clock_size(2, 1, 352.0f, pad) == doctest::Approx(72.0f));
+  CHECK(t.regular.clock_size(2, 2, 352.0f, pad) == doctest::Approx(80.0f));   // 168-cell 2-wide
+  CHECK(t.regular.clock_size(2, 2, 368.0f, pad) == doctest::Approx(84.0f));   // 176-cell 2-wide
+  CHECK(t.regular.clock_size(4, 2, 720.0f, pad) == doctest::Approx(120.0f));
   // tints are triples of tokens, unknown names are the off tile
   CHECK(t.tint(std::string("indigo")).bg == t.day.indigo);
   CHECK(t.tint(std::string("indigo")).sub == t.day.on_indigo);

@@ -561,12 +561,7 @@ internal class FramePainter(view: View) {
             canvas.drawText(FrameLabels.upper(face.week), box.right - pad, box.top + pad + PanelTheme.label, text)
         }
         val gravitas = widget.w >= 2
-        val size = when {
-            widget.w >= 4 && widget.h >= 2 -> PanelTheme.clock
-            widget.h >= 2 && widget.w >= 2 -> PanelTheme.clockL
-            widget.w >= 2 -> PanelTheme.clockM
-            else -> PanelTheme.value
-        }
+        val size = PanelTheme.clockSize(widget.w, widget.h, box.width, pad)
         val subtitle = widget.optionText("greeting") ?: widget.optionText("subtitle")
         val clockBaseline = if (subtitle != null) box.bottom - pad - 36f else box.bottom - pad - 8f
         style(size, if (gravitas) display else semi, Paint.Align.LEFT, 0f, ink.fg, alpha)

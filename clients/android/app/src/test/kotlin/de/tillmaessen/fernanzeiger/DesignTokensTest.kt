@@ -124,6 +124,15 @@ class DesignTokensTest {
         assertEquals(tracking.getDouble("button").toFloat(), PanelTheme.trackButton, 0f)
         assertEquals(tracking.getDouble("rail").toFloat(), PanelTheme.trackRail, 0f)
         assertEquals(tracking.getDouble("value").toFloat(), PanelTheme.trackValue, 0f)
+        val clockFit = tokens.getJSONObject("type").getJSONObject("clockFit")
+        assertEquals(clockFit.getDouble("displayEm").toFloat(), PanelTheme.clockDisplayEm, 0f)
+        assertEquals(clockFit.getDouble("semiEm").toFloat(), PanelTheme.clockSemiEm, 0f)
+        val pad = PanelGrid.TILE_PAD.toFloat()
+        assertEquals(40f, PanelTheme.clockSize(1, 1, 168f, pad), 0f)
+        assertEquals(72f, PanelTheme.clockSize(2, 1, 352f, pad), 0f)
+        assertEquals(80f, PanelTheme.clockSize(2, 2, 352f, pad), 0f) // 168-cell 2-wide
+        assertEquals(84f, PanelTheme.clockSize(2, 2, 368f, pad), 0f) // 176-cell 2-wide
+        assertEquals(120f, PanelTheme.clockSize(4, 2, 720f, pad), 0f)
     }
 
     @Test

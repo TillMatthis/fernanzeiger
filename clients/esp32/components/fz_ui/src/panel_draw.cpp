@@ -498,10 +498,7 @@ void PanelView::draw_clock(Painter& p, const model::WidgetSpec& w, const Rect& b
            style(Face::Bold, type_->label, Align::Right, type_->track_label, ink.sub, alpha));
   }
   bool gravitas = w.w >= 2;
-  float size = w.w >= 4 && w.h >= 2   ? type_->clock
-               : w.h >= 2 && w.w >= 2 ? type_->clock_l
-               : w.w >= 2             ? type_->clock_m
-                                      : type_->value;
+  float size = type_->clock_size(w.w, w.h, box.width(), pad);
   std::optional<std::string> subtitle = w.option_text("greeting");
   if (!subtitle) subtitle = w.option_text("subtitle");
   float baseline = subtitle ? box.bottom - pad - 36.0f : box.bottom - pad - 8.0f;

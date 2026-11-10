@@ -1915,7 +1915,7 @@ void Native::sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::st
       show(t.week_label.obj, false);
     }
     bool gravitas = w.w >= 2;
-    float size = w.w >= 4 && w.h >= 2 ? type.clock : w.h >= 2 && w.w >= 2 ? type.clock_l : w.w >= 2 ? type.clock_m : type.value;
+    float size = type.clock_size(w.w, w.h, W, pad);
     std::optional<std::string> subtitle = w.option_text("greeting");
     if (!subtitle) subtitle = w.option_text("subtitle");
     float baseline = subtitle ? H - pad - 36.0f : H - pad - 8.0f;

@@ -37,10 +37,31 @@ struct TypeScale {
   float value_xl = 0, value_l = 0, value = 0, unit = 0, unit_xl = 0, name = 0, body = 0, label = 0;
   float label_compact = 0, button = 0, button_overlay = 0, button_critical = 0, rail_label = 0, overview_name = 0;
   float track_label = 0, track_label_compact = 0, track_button = 0, track_rail = 0, track_value = 0;
+  // type.clockFit: worst-case HH:MM advance / font px (Display vs Semi).
+  float clock_display_em = 4.0f, clock_semi_em = 3.1f;
 
   // A 1x1 tile uses the compact label.
   float label_size(int cols, int rows) const { return cols == 1 && rows == 1 ? label_compact : label; }
   float label_tracking(int cols, int rows) const { return cols == 1 && rows == 1 ? track_label_compact : track_label; }
+
+  // Nominal clock face for the span (Display when cols >= 2, else Semi value).
+  float clock_nominal(int cols, int rows) const {
+    if (cols >= 4 && rows >= 2) return clock;
+    if (rows >= 2 && cols >= 2) return clock_l;
+    if (cols >= 2) return clock_m;
+    return value;
+  }
+
+  // Span token, capped so 00:00 fits inside tileWidth − 2·tilePad on this profile's cell size.
+  float clock_size(int cols, int rows, float tile_width, float tile_pad) const {
+    float nominal = clock_nominal(cols, rows);
+    float em = cols >= 2 ? clock_display_em : clock_semi_em;
+    if (em <= 0.0f) return nominal;
+    float room = tile_width - 2.0f * tile_pad;
+    if (room <= 0.0f) return nominal;
+    float capped = room / em;
+    return capped < nominal ? capped : nominal;
+  }
 };
 
 struct Shape {

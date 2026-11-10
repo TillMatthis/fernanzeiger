@@ -22,6 +22,7 @@ The format follows Keep a Changelog. Versions follow Semantic Versioning once th
 
 ### Fixed
 
+- Clock tile digits no longer clip on the right of 2×2 cards: face size is the span token capped by `type.clockFit` so widest `HH:MM` fits in `tileWidth − 2·tilePad` on 168 px and 176 px cells (ESP canvas, native LVGL, Android).
 - Hub voice ghost listens: near-silence `/audio` captures (peak/mean below STT speech floor) skip TTS — no more „Das habe ich nicht verstanden“ on EmptyTranscript hush; panel ignores taps while a voice turn is in progress and applies `zuhoeren` locally on voice tap so listening eyes are not lost behind `bounce_happy` / dropped frame cues. Logs `path=SilentSkip` and cue `delivery=ok|missing|partial`.
 - Hub voice Needle empty `calls=[]` / token-budget `NeedleUnavailable`: use `complete_with_options(512)` (was cactus default 256 → Complete „token budget exhausted“); surface `suppressed_calls` when grounded/raw are empty (DE turns with correct reasoning but low engine confidence were dropped); DE `Licht`/`Lampe` triggers on `light_set` and Schalter/Steckdose on `switch_set` (bypass confidence floor); require `on` in light/switch schemas. Dump logs `needle parse source=suppressed|empty`.
 - Hub voice Needle refresh: if reopening after a schema drop fails, immediately restore the previous schema so the text slot is not left empty (dominant `path=NeedleUnavailable` after house_miss). Coalesce catalog rebuilds (~400 ms) and log `Unavailable reason=` / `engine_alive=` for ops. Follow-up to #82 fingerprint dedupe.
