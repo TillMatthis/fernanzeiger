@@ -1,8 +1,8 @@
 # Fernanzeiger Voice – Gesamtplan
 
 Präzisiert und überstimmt schrittweise `docs/voice-concept.md` für den freien
-Hausbefehl-Pfad. Das Konzept bleibt Hintergrund (Charakterstimme, Wake-Word,
-V0-Zahlen); wo dieser Plan widerspricht, gilt **dieser Plan**.
+Hausbefehl-Pfad. Das Konzept bleibt Hintergrund (Charakterstimme, V0-Zahlen);
+das Wake-Word ist Schritt 10. Wo dieser Plan widerspricht, gilt **dieser Plan**.
 
 ## Vorgehen für Cursor
 
@@ -31,6 +31,9 @@ Panel
 
 HA (Pi, 192.168.178.200): nur Text / saubere Befehle, kein Audio.
 ```
+
+Wake-Word (Schritt 10) entscheidet auf dem Panel. Erst danach — oder nach einem
+Tap — geht Audio an den Hub. Kein Dauerstream.
 
 Ports im Hub (austauschbar):
 
@@ -117,10 +120,21 @@ Grok ist nur Tills Default, nicht die Architektur.
 | **8** | TTS-Bake-off: Piper vs Pocket TTS (Kyutai) vs Kokoro German. Zeit bis erstes Audio + Klang. |
 | **9** | Barge-in / Full-Duplex: AEC am Panel (ES7210 Ch3 Referenz), Hub stoppt Playback, streamende TTS — hängt an `Session`. |
 
+### Wake-Word (Panel)
+
+Eigener kleiner Schritt, **nachdem** der Audio-Eingang (Mic-Capture) auf dem P4
+steht. Nur der ESP32-P4-Client (Waveshare ESP32-P4 7B). Für den Android-Frame
+nicht relevant (eingebautes Mic unbrauchbar). Unabhängig von Whistle/Needle auf
+dem Hub; sitzt vor dem STT.
+
+| # | Was |
+| --- | --- |
+| **10** | Freihändige Aktivierung: das Wake-Word wird **auf dem Gerät** erkannt, Audio geht erst danach an den Hub, kein Dauerstream. Kandidat: [microWakeWord](https://github.com/kahrendt/microWakeWord) (TensorFlow-Trainingsframework mit synthetischen Samples; Inferenz per TFLite Micro auf dem Mikrocontroller; eingesetzt bei ESPHome / Home Assistant). Alternative: Espressif ESP-SR WakeNet (weniger flexibel für eigene Wörter). Eigenes Wort, z. B. „Frag Grok“, passend zum konfigurierbaren ChatBrain-Stichwort. Training einmal offline auf dem Mac (M2 Max); kein Python auf dem Zotac, nur das trainierte Modell aufs Gerät. Offen: welches Mic die P4-Platine nutzt, die Fehlauslöserate, und ob Wake-Word und ChatBrain-Stichwort dasselbe sein sollen. |
+
 ## Hardware
 
 - **Zotac N5100, 8 GB, keine GPU** — Ziel-Host für Hub + Whistle/Needle/Piper. Messen in Schritt 6 (echter Betrieb nach Schritt 5).
-- **Mac (M2 Max, 32 GB)** — Fine-Tuning Needle (Schritt 7); nicht für vorgezogenen DE-Test.
+- **Mac (M2 Max, 32 GB)** — Fine-Tuning Needle (Schritt 7) und einmaliges Wake-Word-Training (Schritt 10). Nicht für vorgezogenen DE-Test.
 - **Mac mini** (oder vergleichbare stärkere Box), wenn:
   1. Schritt 6 zeigt: N5100 schafft die Latenz (&lt; ~1,3 s) nicht, **oder**
   2. später lokaler Chat (größeres LLM / LFM3-Audio) auf eigener Maschine laufen soll.
@@ -135,13 +149,17 @@ Grok ist nur Tills Default, nicht die Architektur.
 
 Das ist der **eine** Bau-Fahrplan. Alte Konzept-Phasen (V0–V6) und dieser Stufenplan
 sind zusammengeführt: Erledigtes bleibt erledigt; der freie lokale Pfad läuft über
-Schritte 1–6 (dann optional 7–9).
+Schritte 1–6 (dann optional 7–9). Das Wake-Word ist Schritt 10, sobald der
+Audio-Eingang auf dem P4 steht.
 
 ```
 Erledigt (Konzept + Board)
   V0     Engines/Messung auf Zotac (STP+Piper)
   V1/V2  /audio Hub+Panel Tap-to-Talk
   V1a    16 kHz Wire + ACK + Panel-PCM-Inbox  ← PR #69 auf main
+
+Danach am Panel (unabhängig von 1–9, vor dem STT)
+  10 Wake-Word on-device (microWakeWord); Stream zum Hub erst nach Erkennung
 
 Nächste Bau-Phasen (dieser Plan)
   1  Hub: stateful Resampler + Chunk↔Ganz-Regression (Pflicht)
@@ -157,8 +175,8 @@ Später / optional
   9  Barge-in / Full-Duplex (AEC Panel; Session)
 
 Konzept-Rest (Hintergrund, nicht ersetzt)
-  V4 speak/Announce · V5 Wake-Word · V6 Charakterstimme Piper
-  (ChatBrain nach Schritt 5; kein Cloud-STT)
+  V4 speak/Announce · V6 Charakterstimme Piper
+  (V5 Wake-Word → Schritt 10; ChatBrain nach Schritt 5; kein Cloud-STT)
 ```
 
 | Alte Phase | Status im gemeinsamen Plan |
@@ -168,7 +186,8 @@ Konzept-Rest (Hintergrund, nicht ersetzt)
 | V1a Wire/ACK/Inbox | erledigt (#69) |
 | V1b STP-Phrasen erweitern | **nicht** der Hauptweg mehr; STP nur Fallback |
 | V3 freieres STT / Grok | **aufgelöst** in Schritte 2+5 (+ ChatBrain); STT lokal |
-| S1 / V4 / V5 / V6 | bleiben Konzept-Hintergrund; nach 1–6 bzw. parallel wo sinnvoll |
+| V5 Wake-Word | Schritt 10 (on-device, nach Mic-Capture) |
+| S1 / V4 / V6 | bleiben Konzept-Hintergrund; nach 1–6 bzw. parallel wo sinnvoll |
 
 ## Bezug zum alten Konzept (Detail)
 
@@ -176,6 +195,7 @@ Konzept-Rest (Hintergrund, nicht ersetzt)
 | --- | --- | --- |
 | Haus-STT | Speech-to-Phrase (Phrasen) | Whistle (Cactus) frei lokal; STP nur Fallback; VAD; max. 30 s |
 | Outside-LLM | bewusster Einstieg „Frag Grok“; xAI-STT für Grok-Audio | ChatBrain anbieterneutral; Stichwort konfigurierbar; STT lokal; Cloud nur Text |
+| Wake-Word | V5: erst Stock-WakeNet, dann der Charaktername; „Hey Grok“ kann „Frag Grok“ ersetzen | Schritt 10: on-device auf dem P4, z. B. „Frag Grok“; microWakeWord, WakeNet nur Alternative; Stream erst nach Erkennung |
 | Needle | — | nur Routing + Confidence; Hub führt aus; `ask_chat`; kritische Rückfrage |
 | Wire 16 kHz + ACK | V1a (board OK) | bleibt; Resampler stateful+gefiltert; Chunk-Regression Pflicht |
 | Engines | Wyoming-first | Ports; Whistle/Needle bevorzugt via Cactus-FFI (`libneedle.a`) |
