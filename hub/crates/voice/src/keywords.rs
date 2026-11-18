@@ -27,7 +27,15 @@ pub const CORE_DE_KEYWORDS: &[&str] = &[
     "einschalten",
     "schalte",
     "mach",
+    // Covers — Step-6 panel logs mangled Rollo→Holo/Hallo/Dile without these lemmas.
     "Rollo",
+    "Jalousie",
+    "öffnen",
+    "schließen",
+    "hoch",
+    "runter",
+    "zu",
+    "auf",
     "Heizung",
     "Szene",
     "Küche",
@@ -35,6 +43,8 @@ pub const CORE_DE_KEYWORDS: &[&str] = &[
     "Büro",
     "Flur",
     "Bad",
+    "Badezimmer",
+    "Esszimmer",
     "Schlafzimmer",
 ];
 
@@ -274,6 +284,14 @@ mod tests {
         assert!(words.contains(&"einschalten".to_string()));
         assert!(words.contains(&"an".to_string()));
         assert!(words.contains(&"Küche".to_string()));
+        assert!(words.contains(&"Rollo".to_string()));
+        assert!(words.contains(&"Jalousie".to_string()));
+        assert!(words.contains(&"öffnen".to_string()));
+        assert!(words.contains(&"schließen".to_string()));
+        assert!(words.contains(&"runter".to_string()));
+        assert!(words.contains(&"Büro".to_string()));
+        assert!(words.contains(&"Badezimmer".to_string()));
+        assert!(words.contains(&"Esszimmer".to_string()));
         assert!(!words.is_empty());
     }
 
