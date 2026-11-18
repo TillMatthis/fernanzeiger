@@ -208,18 +208,16 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
     if !lights.is_empty() {
         // DE triggers bypass Needle's confidence floor (cactus Tool::with_trigger).
         // Without them, DE „Licht … ausschalten“ often lands in suppressed_calls → hub saw calls=[].
+        // Schema stays room-first: fat entity_id enums blow Needle prefix/token budget on N5100.
         tools.push(
             ToolSpec::new(
                 "light_set",
                 "Licht ein- oder ausschalten (oder Helligkeit setzen). \
-                 Für Sätze mit „Licht“/„Lampe“. entity_id oder room (z.B. Küche); on=true/false Pflicht.",
+                 Für Sätze mit „Licht“/„Lampe“. room (z.B. Küche) bevorzugen; on=true/false Pflicht.",
                 object_schema(
                     &[
-                        (
-                            "entity_id",
-                            string_enum(lights.iter().map(|e| e.id.as_str())),
-                        ),
-                        ("room", string_enum(room_labels(&lights))),
+                        ("entity_id", entity_id_string_param()),
+                        ("room", room_enum_param(&lights)),
                         ("on", json!({"type": "boolean"})),
                         (
                             "brightness",
@@ -239,14 +237,11 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
             ToolSpec::new(
                 "switch_set",
                 "Schalter oder Steckdose ein- oder ausschalten (Sonoff o.ä.). \
-                 Nicht für Licht — dafür light_set. entity_id oder room (z.B. Küche); on=true/false Pflicht.",
+                 Nicht für Licht — dafür light_set. room (z.B. Küche) bevorzugen; on=true/false Pflicht.",
                 object_schema(
                     &[
-                        (
-                            "entity_id",
-                            string_enum(switches.iter().map(|e| e.id.as_str())),
-                        ),
-                        ("room", string_enum(room_labels(&switches))),
+                        ("entity_id", entity_id_string_param()),
+                        ("room", room_enum_param(&switches)),
                         ("on", json!({"type": "boolean"})),
                     ],
                     &["on"],
@@ -258,14 +253,11 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
     if !covers.is_empty() {
         tools.push(ToolSpec::new(
             "cover_set",
-            "Open, close, or set position of a cover / blind / garage door.",
+            "Rollo/Jalousie öffnen, schließen, stoppen oder Position setzen. room bevorzugen.",
             object_schema(
                 &[
-                    (
-                        "entity_id",
-                        string_enum(covers.iter().map(|e| e.id.as_str())),
-                    ),
-                    ("room", string_enum(room_labels(&covers))),
+                    ("entity_id", entity_id_string_param()),
+                    ("room", room_enum_param(&covers)),
                     (
                         "action",
                         json!({"type": "string", "enum": ["open", "close", "stop", "set_position"]}),
@@ -282,14 +274,11 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
     if !climates.is_empty() {
         tools.push(ToolSpec::new(
             "climate_set",
-            "Set climate / heating target temperature in Celsius.",
+            "Heizung / Klima Zieltemperatur in °C. room bevorzugen.",
             object_schema(
                 &[
-                    (
-                        "entity_id",
-                        string_enum(climates.iter().map(|e| e.id.as_str())),
-                    ),
-                    ("room", string_enum(room_labels(&climates))),
+                    ("entity_id", entity_id_string_param()),
+                    ("room", room_enum_param(&climates)),
                     ("temperature", json!({"type": "number"})),
                 ],
                 &["temperature"],
@@ -297,37 +286,28 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
         ));
     }
     if !scenes.is_empty() {
+        // Scenes: small capped name enum (not every friendly-name token).
         tools.push(ToolSpec::new(
             "scene_activate",
-            "Activate a Home Assistant scene.",
+            "Home-Assistant-Szene aktivieren.",
             object_schema(
                 &[
+                    ("entity_id", entity_id_string_param()),
                     (
-                        "entity_id",
-                        string_enum(scenes.iter().map(|e| e.id.as_str())),
+                        "scene",
+                        capped_string_enum(
+                            scenes.iter().map(|e| e.name.as_str()),
+                            MAX_SCENE_ENUM,
+                        ),
                     ),
-                    ("scene", string_enum(room_labels(&scenes))),
                 ],
                 &[],
             ),
         ));
     }
-    if !locks.is_empty() {
-        tools.push(ToolSpec::new(
-            "lock_set",
-            "Lock or unlock a door lock. Critical — hub will always confirm.",
-            object_schema(
-                &[
-                    (
-                        "entity_id",
-                        string_enum(locks.iter().map(|e| e.id.as_str())),
-                    ),
-                    ("locked", json!({"type": "boolean"})),
-                ],
-                &["locked"],
-            ),
-        ));
-    }
+    // Locks stay out of the auto schema: critical domain + fat enums; hub confirm path
+    // remains for explicit future tooling. Step-6 / N5100 Needle must stay slim.
+    let _ = locks;
     tools.push(ToolSpec::new(
         "ask_chat",
         "Forward the user's question to the outside ChatBrain (only when house tools do not apply).",
@@ -598,7 +578,44 @@ pub fn map_tool_to_ha_service(
     }
 }
 
-/// Friendly names plus room aliases for the Needle `room` enum.
+/// Soft cap for scene name enums in the Needle schema (N5100 prefix budget).
+const MAX_SCENE_ENUM: usize = 16;
+/// Soft cap for spoken room enums per tool.
+const MAX_ROOM_ENUM: usize = 24;
+
+/// Optional HA `entity_id` without an enum — fat ID lists exploded Needle token budget.
+fn entity_id_string_param() -> Value {
+    json!({
+        "type": "string",
+        "description": "Optional HA entity_id; prefer room when possible"
+    })
+}
+
+/// Spoken room labels only (known aliases), not every friendly-name token.
+fn room_enum_param(entities: &[&HaToolEntity]) -> Value {
+    capped_string_enum(spoken_room_labels(entities), MAX_ROOM_ENUM)
+}
+
+/// Known room tokens derived from entity names (Küche, Büro, …) — slim for Needle.
+fn spoken_room_labels(entities: &[&HaToolEntity]) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for entity in entities {
+        for alias in known_room_aliases(entity.name.trim()) {
+            set.insert(alias);
+        }
+        // Short exact friendly name that is itself a room word.
+        let trimmed = entity.name.trim();
+        if known_room_aliases(trimmed)
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(trimmed))
+        {
+            set.insert(trimmed.to_string());
+        }
+    }
+    set.into_iter().collect()
+}
+
+/// Friendly names plus room aliases (resolve path / tests). Kept broader than schema enums.
 fn room_labels(entities: &[&HaToolEntity]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for entity in entities {
@@ -616,7 +633,39 @@ fn room_labels(entities: &[&HaToolEntity]) -> Vec<String> {
     set.into_iter().collect()
 }
 
-fn string_enum<I, S>(values: I) -> Value
+/// Only the curated room map (no leftover token spam from name stripping).
+fn known_room_aliases(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lower = name.trim().to_lowercase();
+    if lower.is_empty() {
+        return out;
+    }
+    for (needle, alias) in [
+        ("küche", "Küche"),
+        ("kueche", "Küche"),
+        ("büro", "Büro"),
+        ("buero", "Büro"),
+        ("wohnzimmer", "Wohnzimmer"),
+        ("schlafzimmer", "Schlafzimmer"),
+        ("badezimmer", "Badezimmer"),
+        ("bad", "Bad"),
+        ("flur", "Flur"),
+        ("esszimmer", "Esszimmer"),
+        ("essen", "Esszimmer"),
+        ("garage", "Garage"),
+        ("keller", "Keller"),
+        ("terrasse", "Terrasse"),
+        ("garten", "Garten"),
+        ("auffahrt", "Auffahrt"),
+    ] {
+        if lower.contains(needle) {
+            out.push(alias.into());
+        }
+    }
+    out
+}
+
+fn capped_string_enum<I, S>(values: I, max: usize) -> Value
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -628,7 +677,26 @@ where
             set.insert(trimmed.to_string());
         }
     }
-    json!({"type": "string", "enum": set.into_iter().collect::<Vec<_>>()})
+    let mut list: Vec<String> = set.into_iter().collect();
+    if list.len() > max {
+        list.truncate(max);
+    }
+    if list.is_empty() {
+        json!({
+            "type": "string",
+            "description": "Room or scene label"
+        })
+    } else {
+        json!({"type": "string", "enum": list})
+    }
+}
+
+fn string_enum<I, S>(values: I) -> Value
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    capped_string_enum(values, usize::MAX)
 }
 
 fn object_schema(properties: &[(&str, Value)], required: &[&str]) -> Value {
@@ -726,9 +794,46 @@ mod tests {
     }
 
     #[test]
-    fn lock_tool_when_locks_exist() {
+    fn locks_are_not_auto_exposed_in_needle_schema() {
+        // Slim N5100 schema: critical locks stay out of auto tools (hub may confirm later).
         let tools = tools_from_ha_entities(&[entity("lock.haustuer", "lock", "Haustür")]);
-        assert!(tools.iter().any(|t| t.name == "lock_set"));
+        assert!(
+            !tools.iter().any(|t| t.name == "lock_set"),
+            "lock_set must not inflate Needle schema: {:?}",
+            tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>()
+        );
+        assert!(tools.iter().any(|t| t.name == "ask_chat"));
+    }
+
+    #[test]
+    fn light_schema_uses_room_enum_not_entity_id_enum() {
+        let mut entities = vec![entity("light.kueche", "light", "Küchenlicht")];
+        for i in 0..40 {
+            entities.push(entity(
+                &format!("light.junk_{i}"),
+                "light",
+                &format!("Sensor Junk Light {i}"),
+            ));
+        }
+        let tools = tools_from_ha_entities(&entities);
+        let light = tools.iter().find(|t| t.name == "light_set").unwrap();
+        let entity_prop = &light.parameters["properties"]["entity_id"];
+        assert!(
+            entity_prop.get("enum").is_none(),
+            "entity_id must not be a fat enum: {entity_prop}"
+        );
+        let room_enum = light.parameters["properties"]["room"]["enum"]
+            .as_array()
+            .expect("room enum");
+        let rooms: Vec<&str> = room_enum.iter().filter_map(|v| v.as_str()).collect();
+        assert!(
+            rooms.iter().any(|r| *r == "Küche"),
+            "expected Küche in room enum: {rooms:?}"
+        );
+        assert!(
+            !rooms.iter().any(|r| r.contains("Junk")),
+            "junk friendly names must not flood room enum: {rooms:?}"
+        );
     }
 
     #[test]

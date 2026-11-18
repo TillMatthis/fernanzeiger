@@ -9,7 +9,8 @@ use std::sync::{Arc, RwLock};
 
 /// Soft cap so a huge HA catalog cannot flood Whistle's keyword list.
 /// Core lemmas and area labels are kept first; leftover entity names fill the rest.
-pub const KEYWORD_BAG_CAP: usize = 256;
+/// Official Whistle DE guidance peaks near ~100 high-value keywords.
+pub const KEYWORD_BAG_CAP: usize = 100;
 
 /// How many keywords to print in refresh logs.
 pub const KEYWORD_LOG_SAMPLE: usize = 12;
@@ -310,5 +311,17 @@ mod tests {
         let words = vec!["a".into(), "b".into(), "c".into()];
         assert_eq!(format_keyword_sample(&words, 2), "a, b");
         assert_eq!(format_keyword_sample(&[], 5), "");
+    }
+
+    #[test]
+    fn stt_bag_caps_near_one_hundred() {
+        assert_eq!(KEYWORD_BAG_CAP, 100);
+        let names: Vec<String> = (0..300).map(|i| format!("Gerät Nummer {i} Langname")).collect();
+        let words = stt_keywords_from_ha_names(&names);
+        assert!(words.len() <= KEYWORD_BAG_CAP, "len={}", words.len());
+        // Core lemmas survive the cap.
+        assert!(words.contains(&"Licht".to_string()));
+        assert!(words.contains(&"Rollo".to_string()));
+        assert!(words.contains(&"Küche".to_string()));
     }
 }
