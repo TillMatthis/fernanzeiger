@@ -48,7 +48,8 @@ TEST_CASE("voice_ctrl: energy VAD ends after speech then silence") {
   vad.min_speech_chunks = 2;
   vad.silence_chunks_end = 2;
   vad.min_chunks_before_end = 4;
-  vad.speech_thresh = 500;
+  vad.speech_enter = 500;
+  vad.speech_leave = 300;
 
   std::int16_t quiet[8] = {};
   std::int16_t loud[8];
@@ -69,4 +70,32 @@ TEST_CASE("voice_ctrl: EnergyVad defaults are patient for mid-phrase pauses") {
   CHECK(vad.min_speech_chunks == 4);
   CHECK(vad.silence_chunks_end == 9);
   CHECK(vad.min_chunks_before_end == 8);
+  CHECK(vad.speech_enter == 800);
+  CHECK(vad.speech_leave == 550);
+  CHECK(vad.speech_leave < vad.speech_enter);
+}
+
+TEST_CASE("voice_ctrl: EnergyVad hysteresis ignores mid-phrase dips") {
+  EnergyVad vad;
+  vad.min_speech_chunks = 2;
+  vad.silence_chunks_end = 3;
+  vad.min_chunks_before_end = 4;
+  vad.speech_enter = 800;
+  vad.speech_leave = 500;
+
+  std::int16_t loud[8];
+  std::int16_t mid[8];
+  std::int16_t quiet[8] = {};
+  for (auto& s : loud) s = 2000;
+  for (auto& s : mid) s = 600;  // between leave and enter
+
+  CHECK_FALSE(vad.on_chunk(loud, 8));
+  CHECK_FALSE(vad.on_chunk(loud, 8));
+  // Dip above leave must not start the silence counter.
+  CHECK_FALSE(vad.on_chunk(mid, 8));
+  CHECK_FALSE(vad.on_chunk(mid, 8));
+  CHECK(vad.silence_after_speech == 0);
+  CHECK_FALSE(vad.on_chunk(quiet, 8));
+  CHECK_FALSE(vad.on_chunk(quiet, 8));
+  CHECK(vad.on_chunk(quiet, 8));
 }

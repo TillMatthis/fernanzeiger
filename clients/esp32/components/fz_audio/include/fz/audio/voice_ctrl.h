@@ -51,11 +51,15 @@ void mono_to_stereo(const std::int16_t* mono, std::size_t mono_samples, std::int
 std::uint32_t mean_abs_s16(const std::int16_t* samples, std::size_t count);
 
 /// Fixed-window energy VAD: end after speech followed by trailing silence.
+///
+/// EOS B2: enter/leave hysteresis so mid-phrase dips between leave and enter
+/// do not count as silence (avoids cutting „ausschalten“).
 struct EnergyVad {
-  std::uint32_t speech_thresh = 800;
-  int min_speech_chunks = 4;      // ~400 ms at 100 ms chunks
-  int silence_chunks_end = 9;     // ~900 ms silence after speech (patient mid-phrase pauses)
-  int min_chunks_before_end = 8;  // ignore early noise blips (~800 ms)
+  std::uint32_t speech_enter = 800;  // start / continue counting speech above this
+  std::uint32_t speech_leave = 550;  // after speech, only count silence below this
+  int min_speech_chunks = 4;        // ~400 ms at 100 ms chunks
+  int silence_chunks_end = 9;       // ~900 ms silence after speech (patient mid-phrase pauses)
+  int min_chunks_before_end = 8;    // ignore early noise blips (~800 ms)
 
   int chunks_seen = 0;
   int speech_chunks = 0;

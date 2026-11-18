@@ -134,7 +134,11 @@ std::uint32_t mean_abs_s16(const std::int16_t* samples, std::size_t count) {
 bool EnergyVad::on_chunk(const std::int16_t* mono, std::size_t samples) {
   ++chunks_seen;
   const std::uint32_t level = mean_abs_s16(mono, samples);
-  if (level >= speech_thresh) {
+  const std::uint32_t enter = speech_enter;
+  const std::uint32_t leave = speech_leave < enter ? speech_leave : enter;
+
+  // Above enter → speech. After speech has started, stay in speech until below leave.
+  if (level >= enter || (heard_speech && level >= leave)) {
     heard_speech = true;
     ++speech_chunks;
     silence_after_speech = 0;
