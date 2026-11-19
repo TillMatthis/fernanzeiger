@@ -43,8 +43,10 @@ pub const CORE_DE_KEYWORDS: &[&str] = &[
     "Wohnzimmer",
     "Büro",
     "Flur",
+    "Diele",
     "Bad",
     "Badezimmer",
+    "Gästebad",
     "Esszimmer",
     "Schlafzimmer",
 ];
@@ -291,7 +293,9 @@ mod tests {
         assert!(words.contains(&"schließen".to_string()));
         assert!(words.contains(&"runter".to_string()));
         assert!(words.contains(&"Büro".to_string()));
+        assert!(words.contains(&"Diele".to_string()));
         assert!(words.contains(&"Badezimmer".to_string()));
+        assert!(words.contains(&"Gästebad".to_string()));
         assert!(words.contains(&"Esszimmer".to_string()));
         assert!(!words.is_empty());
     }
