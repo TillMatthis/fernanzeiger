@@ -1,0 +1,423 @@
+{
+  "version": 1,
+  "frame_id": "wand-hochkant-demo",
+  "profile": "wall-600x1024",
+  "calendars": [
+    {
+      "id": "familie",
+      "label": "Familie",
+      "entity_id": "calendar.familie",
+      "color": "indigo"
+    },
+    {
+      "id": "schule",
+      "label": "Schule",
+      "entity_id": "calendar.stundenplan",
+      "color": "lime",
+      "title": "Schulplan"
+    },
+    {
+      "id": "arbeit",
+      "label": "Arbeit",
+      "entity_id": "calendar.arbeit",
+      "color": "aqua",
+      "title": "Arbeit"
+    }
+  ],
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "assistent",
+          "kind": "assistant",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 3,
+          "h": 2,
+          "options": {
+            "wander": true,
+            "clock": "auto"
+          }
+        },
+        {
+          "id": "wetter",
+          "kind": "weather",
+          "entity_id": "weather.forecast_home",
+          "col": 0,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "tint": "indigo"
+          }
+        },
+        {
+          "id": "spots",
+          "kind": "light",
+          "entity_id": "light.kueche_spots",
+          "col": 1,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche Spots"
+          }
+        },
+        {
+          "id": "szenen",
+          "kind": "scene_bar",
+          "entity_id": [
+            "scene.morgen",
+            "scene.essen",
+            "scene.film",
+            "scene.alles_aus",
+            "scene.nacht"
+          ],
+          "col": 0,
+          "row": 3,
+          "w": 3,
+          "h": 1,
+          "options": {
+            "label": "Szenen"
+          }
+        }
+      ]
+    },
+    {
+      "id": "licht",
+      "title": "Licht",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "esstisch",
+          "kind": "light",
+          "entity_id": "light.esstisch",
+          "col": 0,
+          "row": 0,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "label": "Esstisch"
+          }
+        },
+        {
+          "id": "decke",
+          "kind": "switch",
+          "entity_id": "switch.kueche_decke",
+          "col": 2,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Küche Decke"
+          }
+        },
+        {
+          "id": "flur",
+          "kind": "light",
+          "entity_id": "TODO.flur_licht",
+          "col": 2,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Flur"
+          }
+        },
+        {
+          "id": "rollo_kueche",
+          "kind": "cover",
+          "entity_id": "cover.kuche",
+          "col": 2,
+          "row": 2,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Rollo Küche"
+          }
+        },
+        {
+          "id": "stehlampe",
+          "kind": "light",
+          "entity_id": "light.stehlampe",
+          "col": 0,
+          "row": 2,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Stehlampe"
+          }
+        },
+        {
+          "id": "film",
+          "kind": "scene",
+          "entity_id": "scene.film",
+          "col": 2,
+          "row": 3,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Film",
+            "icon": "play"
+          }
+        },
+        {
+          "id": "rollo_ess",
+          "kind": "cover",
+          "entity_id": "cover.esstisch",
+          "col": 0,
+          "row": 3,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Rollo Esszimmer",
+            "buttons": [
+              "open",
+              "stop",
+              "close"
+            ]
+          }
+        },
+        {
+          "id": "rollos",
+          "kind": "cover_group",
+          "entity_id": [
+            "cover.kuche",
+            "cover.esstisch",
+            "cover.wohnen_links"
+          ],
+          "col": 0,
+          "row": 4,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Alle Rollos"
+          }
+        },
+        {
+          "id": "essen",
+          "kind": "scene",
+          "entity_id": "scene.essen",
+          "col": 2,
+          "row": 4,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Essen",
+            "icon": "utensils",
+            "tint": "khaki"
+          }
+        }
+      ]
+    },
+    {
+      "id": "klima",
+      "title": "Klima & Termine",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "wetter_gross",
+          "kind": "weather",
+          "entity_id": "weather.forecast_home",
+          "col": 0,
+          "row": 0,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "tint": "indigo",
+            "climate": "climate.home_zone"
+          }
+        },
+        {
+          "id": "heizung",
+          "kind": "climate",
+          "entity_id": "climate.home_zone",
+          "col": 0,
+          "row": 2,
+          "w": 2,
+          "h": 2,
+          "options": {
+            "label": "Heizung"
+          }
+        },
+        {
+          "id": "uhr",
+          "kind": "clock",
+          "entity_id": null,
+          "col": 2,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {}
+        },
+        {
+          "id": "heute",
+          "kind": "calendar",
+          "entity_id": [
+            "calendar.familie",
+            "calendar.stundenplan",
+            "calendar.arbeit"
+          ],
+          "col": 2,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "mode": "today",
+            "label": "Heute"
+          }
+        },
+        {
+          "id": "naechster",
+          "kind": "calendar",
+          "entity_id": [
+            "calendar.familie",
+            "calendar.stundenplan",
+            "calendar.arbeit"
+          ],
+          "col": 0,
+          "row": 4,
+          "w": 3,
+          "h": 1,
+          "options": {
+            "mode": "today",
+            "label": "Als Nächstes"
+          }
+        }
+      ]
+    },
+    {
+      "id": "woche",
+      "title": "Familienkalender",
+      "hidden": false,
+      "type": "grid",
+      "options": {
+        "calendars": [
+          {
+            "id": "familie",
+            "label": "Familie",
+            "entity_id": "calendar.familie",
+            "color": "indigo"
+          },
+          {
+            "id": "schule",
+            "label": "Schule",
+            "entity_id": "calendar.stundenplan",
+            "color": "lime",
+            "title": "Schulplan"
+          },
+          {
+            "id": "arbeit",
+            "label": "Arbeit",
+            "entity_id": "calendar.arbeit",
+            "color": "aqua",
+            "title": "Arbeit"
+          }
+        ],
+        "default_filter": "alle",
+        "filter_reset": [
+          "leave_page",
+          "idle"
+        ]
+      },
+      "widgets": [
+        {
+          "id": "woche",
+          "kind": "calendar",
+          "entity_id": [
+            "calendar.familie",
+            "calendar.stundenplan",
+            "calendar.arbeit"
+          ],
+          "col": 0,
+          "row": 0,
+          "w": 3,
+          "h": 5,
+          "options": {
+            "mode": "week",
+            "hours": [
+              7,
+              21
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "diagnose",
+      "title": "Diagnose",
+      "hidden": true,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "t",
+          "kind": "title",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "text": "Diagnose"
+          }
+        },
+        {
+          "id": "ha",
+          "kind": "diag",
+          "entity_id": null,
+          "col": 0,
+          "row": 1,
+          "w": 2,
+          "h": 1,
+          "options": {
+            "label": "Home Assistant"
+          }
+        }
+      ]
+    }
+  ],
+  "rail": [
+    {
+      "page": "home",
+      "icon": "house",
+      "label": "Home"
+    },
+    {
+      "page": "licht",
+      "icon": "lightbulb",
+      "label": "Licht"
+    },
+    {
+      "page": "klima",
+      "icon": "sun",
+      "label": "Klima"
+    },
+    {
+      "page": "woche",
+      "icon": "calendar",
+      "label": "Woche"
+    },
+    {
+      "page": "__overview",
+      "icon": "layout-grid",
+      "label": "Alles",
+      "position": "bottom"
+    }
+  ],
+  "idle": {
+    "home_page": "home",
+    "timeout_s": 60
+  },
+  "night": {
+    "lux_on": 3,
+    "lux_off": 12,
+    "delay_s": 30
+  }
+}

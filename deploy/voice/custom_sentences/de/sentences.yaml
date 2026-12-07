@@ -1,0 +1,62 @@
+# V1b — widen Speech-to-Phrase for natural German light/area commands.
+# Retrain: cd deploy/voice && docker compose up -d --force-recreate speech-to-phrase
+# (needs --retrain-on-start; wait until train logs finish).
+# {name}/{area} come from Assist-exposed HA entities. Keep STP — freer STT is V3.
+language: "de"
+
+expansion_rules:
+  an: "(ein|an)"
+  aus: "(aus|ab)"
+  area_prep: "(in der|im|in|in dem)"
+  licht: "(Licht|Lichter|Lampe|Lampen)"
+
+intents:
+  HassTurnOn:
+    data:
+      - sentences:
+          - "schalte [das|die] <licht> <area_prep> {area} <an>"
+          - "schalte <licht> <area_prep> {area} <an>"
+          - "mach [das|die] <licht> <area_prep> {area} <an>"
+          - "mache [das|die] <licht> <area_prep> {area} <an>"
+          - "[das|die] <licht> <area_prep> {area} <an>"
+          - "<licht> <area_prep> {area} <an>"
+          - "<licht> <area_prep> {area} einschalten"
+          - "<area_prep> {area} [das|die] <licht> <an>"
+          - "{area} <licht> <an>"
+          - "schalte [das|die|den] {name} <an>"
+          - "mach [das|die|den] {name} <an>"
+          - "mache [das|die|den] {name} <an>"
+          - "{name} <an>"
+          - "{name} einschalten"
+          - "{name} anmachen"
+        requires_context:
+          domain:
+            - light
+            - switch
+            - fan
+            - input_boolean
+
+  HassTurnOff:
+    data:
+      - sentences:
+          - "schalte [das|die] <licht> <area_prep> {area} <aus>"
+          - "schalte <licht> <area_prep> {area} <aus>"
+          - "mach [das|die] <licht> <area_prep> {area} <aus>"
+          - "mache [das|die] <licht> <area_prep> {area} <aus>"
+          - "[das|die] <licht> <area_prep> {area} <aus>"
+          - "<licht> <area_prep> {area} <aus>"
+          - "<licht> <area_prep> {area} ausschalten"
+          - "<area_prep> {area} [das|die] <licht> <aus>"
+          - "{area} <licht> <aus>"
+          - "schalte [das|die|den] {name} <aus>"
+          - "mach [das|die|den] {name} <aus>"
+          - "mache [das|die|den] {name} <aus>"
+          - "{name} <aus>"
+          - "{name} ausschalten"
+          - "{name} ausmachen"
+        requires_context:
+          domain:
+            - light
+            - switch
+            - fan
+            - input_boolean

@@ -1,0 +1,115 @@
+menu "Fernanzeiger"
+
+    config FZ_TOUCH_SWAP_XY
+        bool "Touch: swap x and y"
+        default y
+        help
+            The panel runs in portrait at 270 degrees. Measured on the board: swap x and y, then
+            mirror x (a tap on the bottom rail arrived at the top with mirror y). If a finger lands
+            in the wrong place, these three options are what to change; the log prints each point
+            as "touch x y".
+
+    config FZ_TOUCH_MIRROR_X
+        bool "Touch: mirror x"
+        default y
+
+    config FZ_TOUCH_MIRROR_Y
+        bool "Touch: mirror y"
+        default n
+
+    choice FZ_RENDERER
+        prompt "Renderer"
+        default FZ_RENDERER_NATIVE
+        help
+            How the panel is drawn (docs/esp32-rendering.md).
+
+        config FZ_RENDERER_NATIVE
+            bool "Native: LVGL objects per tile (fz_lv)"
+        config FZ_RENDERER_CANVAS
+            bool "Canvas: one object that draws everything (fz_ui), as before"
+    endchoice
+
+    config FZ_EYES_CORE1
+        bool "Paint the eyes on the second core"
+        default y
+        depends on FZ_RENDERER_NATIVE
+        help
+            The eyes are painted by a task on core 1 and shown one tick later, so the UI task never
+            waits for them. Off: painted on the UI task, as before.
+
+    config FZ_EYES_HALF
+        bool "Paint the eyes at half resolution"
+        default y
+        depends on FZ_RENDERER_NATIVE
+        help
+            The eyes are painted at half resolution and stretched back by LVGL: 10 ms a frame on
+            the board instead of 36 ms, with softer edges (docs/esp32-rendering.md).
+
+    config FZ_BENCH
+        bool "Bench: tap through every page after boot and print a summary"
+        default n
+        help
+            For measuring (docs/esp32-rendering.md): about 4 s after boot the panel taps every rail
+            item three times and the light on the home page, then logs one summary (tap to shown,
+            render times, eye frames, internal RAM) against the budgets, and for a minute the panel
+            changes pages by itself. Off by default; turn it on to measure a change.
+
+    menu "Network (Wi-Fi and hub)"
+        config FZ_NET_ENABLE
+            bool "Connect to Wi-Fi and the hub"
+            default y
+            help
+                When on, the board joins Wi-Fi (ESP32-C6 via esp-hosted) and opens a WebSocket to
+                the Fernanzeiger hub. When off, or when the SSID is empty, or when Wi-Fi/hub fails,
+                the panel keeps the embedded demo template so it still boots.
+
+        config FZ_WIFI_SSID
+            string "WiFi SSID (2.4 GHz)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Empty: stay on the demo template. NVS key fz/wifi_ssid overrides this after first
+                write. The C6 is 2.4 GHz only.
+
+        config FZ_WIFI_PASSWORD
+            string "WiFi password"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                NVS key fz/wifi_pass overrides this.
+
+        config FZ_HUB_URL
+            string "Hub WebSocket URL (empty = mDNS)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Example: ws://192.0.2.20:8787/frame. Empty browses _fernanzeiger._tcp on the LAN.
+                NVS key fz/hub_url overrides this.
+
+        config FZ_FRAME_ID
+            string "Frame id in hello"
+            default "wand-7zoll-hochkant"
+            depends on FZ_NET_ENABLE
+            help
+                Must match a template the hub knows (protocol/templates/<id>.json). NVS key
+                fz/frame_id overrides this.
+
+        config FZ_AUDIO_TOKEN
+            string "Hub /audio token (empty = tap-to-talk off)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Must match FERNANZEIGER_AUDIO_TOKEN on the hub. NVS key fz/audio_tok overrides this.
+                Empty keeps voice off so a tap only does the bounce animation.
+
+        config FZ_AUDIO_LISTEN_MS
+            int "Tap-to-talk max listen window (ms)"
+            default 8000
+            range 500 15000
+            depends on FZ_NET_ENABLE
+            help
+                Maximum mic capture after a tap. Energy VAD may end earlier after speech + trailing
+                silence. NVS key fz/audio_ms overrides this. Speak soon after tapping the assistant.
+    endmenu
+
+endmenu

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "profile.schema.json",
+  "title": "Fernanzeiger screen profile",
+  "description": "The geometry of one screen class, in logical px on an 8 px lattice. One file per profile in protocol/profiles/. The hub checks the sums (2 * margin.x + cols * cell + (cols - 1) * gutter == width, and the same for the height, with rail.size added to the width for a left rail and to the height for a top or bottom rail) and that every length is a multiple of 8; a JSON Schema cannot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "width", "height", "scale", "rail", "margin", "grid", "type_scale"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "width": { "type": "integer", "minimum": 1 },
+    "height": { "type": "integer", "minimum": 1 },
+    "scale": { "type": "integer", "minimum": 1 },
+    "rail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["position", "size", "item"],
+      "properties": {
+        "position": { "enum": ["left", "top", "bottom", "none"] },
+        "size": { "type": "integer", "minimum": 0, "multipleOf": 8 },
+        "item": { "type": "integer", "minimum": 0, "multipleOf": 8 }
+      }
+    },
+    "margin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0, "multipleOf": 8 },
+        "y": { "type": "integer", "minimum": 0, "multipleOf": 8 }
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cols", "rows", "cell", "gutter"],
+      "properties": {
+        "cols": { "type": "integer", "minimum": 1 },
+        "rows": { "type": "integer", "minimum": 1 },
+        "cell": { "type": "integer", "minimum": 8, "multipleOf": 8 },
+        "gutter": { "type": "integer", "minimum": 0, "multipleOf": 8 }
+      }
+    },
+    "type_scale": { "enum": ["regular", "compact"] }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "wall-1280x800",
+  "width": 1280,
+  "height": 800,
+  "scale": 1,
+  "rail": { "position": "left", "size": 112, "item": 80 },
+  "margin": { "x": 16, "y": 24 },
+  "grid": { "cols": 6, "rows": 4, "cell": 176, "gutter": 16 },
+  "type_scale": "regular"
+}

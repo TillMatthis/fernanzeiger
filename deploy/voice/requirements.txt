@@ -1,0 +1,2 @@
+wyoming>=1.5,<2
+websockets>=12,<16

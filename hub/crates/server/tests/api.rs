@@ -1,0 +1,264 @@
+//! Live API: a frame hello, then an assistant cue and a tap on the event stream.
+
+#![forbid(unsafe_code)]
+
+use std::time::Duration;
+
+use fernanzeiger_server::{serve_with, AppState};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message;
+
+const WAIT: Duration = Duration::from_secs(5);
+const TOKEN: &str = "test-token";
+
+/// A hub whose quiet hours are decided here, not by the clock of the machine.
+async fn spawn_quiet(quiet: bool) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut state = AppState::standalone();
+    state.enable_api(TOKEN, true);
+    state.set_quiet_hours(move || quiet);
+    tokio::spawn(async move {
+        serve_with(listener, state).await.unwrap();
+    });
+    addr
+}
+
+async fn spawn() -> std::net::SocketAddr {
+    spawn_quiet(false).await
+}
+
+fn hello() -> String {
+    json!({
+        "t": "hello",
+        "v": 1,
+        "seq": 1,
+        "body": {
+            "frame_id": "kueche-flur",
+            "app_version": "0.1.0",
+            "protocol_version": 1,
+            "screen": {"width": 1280, "height": 800}
+        }
+    })
+    .to_string()
+}
+
+fn tap() -> String {
+    json!({
+        "t": "event",
+        "v": 1,
+        "seq": 2,
+        "body": {"name": "tap", "widget_id": "assistent"}
+    })
+    .to_string()
+}
+
+async fn http(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<&str>,
+) -> (u16, String) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let auth = token
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
+    let payload = body.unwrap_or("");
+    let length = payload.len();
+    let extra = if body.is_some() {
+        format!("Content-Type: application/json\r\nContent-Length: {length}\r\n")
+    } else {
+        String::new()
+    };
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{auth}{extra}\r\n{payload}"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.unwrap();
+    let text = String::from_utf8(raw).unwrap();
+    let status = text.split_whitespace().nth(1).unwrap().parse().unwrap();
+    (status, text)
+}
+
+#[tokio::test]
+async fn assistant_cue_reaches_the_frame_and_a_tap_is_an_event() {
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let snapshot = next_text(&mut socket).await;
+    assert_eq!(snapshot["t"], "snapshot");
+    let config = next_text(&mut socket).await;
+    assert_eq!(config["t"], "config");
+
+    let (status, frames) = http(addr, "GET", "/api/v1/frames", Some(TOKEN), None).await;
+    assert_eq!(status, 200);
+    assert!(frames.contains("kueche-flur"), "{frames}");
+
+    let (status, _) = http(
+        addr,
+        "POST",
+        "/api/v1/assistant",
+        Some(TOKEN),
+        Some(r#"{"frame":"kueche-flur","preset":"freut_sich","clock":"small","look":{"x":0.5,"y":0.25}}"#),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let assistant = next_text(&mut socket).await;
+    assert_eq!(assistant["t"], "assistant");
+    assert_eq!(assistant["body"]["preset"], "freut_sich");
+    assert_eq!(assistant["body"]["clock"], "small");
+    assert_eq!(assistant["body"]["look"]["x"], 0.5);
+
+    let events = tokio::spawn(async move { read_events(addr).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    socket.send(Message::Text(tap())).await.unwrap();
+    let stream = timeout(WAIT, events).await.expect("sse join").unwrap();
+    assert!(
+        stream.contains("\"type\":\"tap\"") || stream.contains("\"type\": \"tap\""),
+        "{stream}"
+    );
+    assert!(stream.contains("assistent"), "{stream}");
+
+    let (status, state) = http(addr, "GET", "/api/v1/state", Some(TOKEN), None).await;
+    assert_eq!(status, 200);
+    assert!(state.contains("\"entities\""), "{state}");
+}
+
+#[tokio::test]
+async fn a_message_is_shown_on_the_frame_and_an_ack_clears_it() {
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"The doorbell rang","title":"Door","priority":"normal","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"id\""), "{body}");
+    let shown = next_text(&mut socket).await;
+    assert_eq!(shown["t"], "message_show");
+    assert_eq!(shown["body"]["surface"], "bubble");
+    assert_eq!(shown["body"]["text"], "The doorbell rang");
+    let id = shown["body"]["id"].as_str().unwrap();
+
+    socket
+        .send(Message::Text(
+            json!({
+                "t": "message_ack",
+                "v": 1,
+                "seq": 2,
+                "body": {"id": id}
+            })
+            .to_string(),
+        ))
+        .await
+        .unwrap();
+    let cleared = next_text(&mut socket).await;
+    assert_eq!(cleared["t"], "message_clear");
+    assert_eq!(cleared["body"]["reason"], "ack");
+
+    let (status, listed) = http(addr, "GET", "/api/v1/messages", Some(TOKEN), None).await;
+    assert_eq!(status, 200, "{listed}");
+    assert!(listed.contains("acked"), "{listed}");
+}
+
+#[tokio::test]
+async fn a_posted_message_can_be_deleted_over_http() {
+    let addr = spawn().await;
+    let (status, posted) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"Pizza ist da","priority":"normal"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{posted}");
+    let body = posted.split("\r\n\r\n").nth(1).unwrap_or_default();
+    let id = serde_json::from_str::<Value>(body).unwrap()["id"]
+        .as_str()
+        .expect("message id")
+        .to_string();
+
+    let path = format!("/api/v1/messages/{id}");
+    let (status, deleted) = http(addr, "DELETE", &path, Some(TOKEN), None).await;
+    assert_eq!(status, 200, "{deleted}");
+    let (status, again) = http(addr, "DELETE", &path, Some(TOKEN), None).await;
+    assert_eq!(status, 404, "{again}");
+    assert!(again.contains("not_found"), "{again}");
+}
+
+async fn read_events(addr: std::net::SocketAddr) -> String {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let request = format!(
+        "GET /api/v1/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TOKEN}\r\nAccept: text/event-stream\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while tokio::time::Instant::now() < deadline {
+        let mut chunk = [0u8; 1024];
+        match timeout(Duration::from_millis(200), stream.read(&mut chunk)).await {
+            Ok(Ok(0)) | Err(_) => {}
+            Ok(Ok(n)) => {
+                buf.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&buf);
+                if text.contains("assistent") {
+                    return text.into_owned();
+                }
+            }
+            Ok(Err(_)) => break,
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+async fn next_text(
+    socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
+) -> Value {
+    let item = timeout(WAIT, socket.next())
+        .await
+        .expect("timed out")
+        .unwrap()
+        .unwrap();
+    match item {
+        Message::Text(text) => serde_json::from_str(&text).unwrap(),
+        other => panic!("expected text, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_normal_message_is_only_a_badge_in_quiet_hours() {
+    let addr = spawn_quiet(true).await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"The doorbell rang","title":"Door","priority":"normal","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let shown = next_text(&mut socket).await;
+    assert_eq!(shown["t"], "message_show");
+    assert_eq!(shown["body"]["surface"], "badge");
+}

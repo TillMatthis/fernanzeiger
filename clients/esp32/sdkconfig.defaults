@@ -1,0 +1,65 @@
+# ESP32-P4 rev3.x (the board's chip is v3.2), 32 MB flash, 32 MB PSRAM at 200 MHz.
+# From the vendor demo (examples/esp-idf/09_lvgl_demo_v9) and config/esp32p4_rev3_x.defaults.
+CONFIG_IDF_TARGET="esp32p4"
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is not set
+CONFIG_ESP32P4_REV_MIN_300=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# Allocations ≤ this size always land in INTERNAL. Session/hub entity strings and short JSON
+# crumbs used to sit at 1 KB and drained DRAM after hub connect (Phase E). 256 keeps tiny
+# driver crumbs internal while medium protocol strings prefer PSRAM. Re-soak after changing.
+# NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — edit sdkconfig too.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+# esp-hosted SDIO (C6) needs DMA-capable internal buffers for RX (~4 KB). Reserve a fat DMA pool.
+# NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — CMakeLists.txt refuses to
+# configure if this is still the IDF default (32 KB). Boot order: Wi-Fi → I2S → display (Phase E).
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=131072
+# Prefer PSRAM for Wi-Fi / lwIP buffers where the stack allows it (leaves DRAM for SDIO DMA).
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_CACHE_L2_CACHE_256KB=y
+# 128 B is correct with the current esp_hosted 1.4.* pin (Phase F item 4 still blocked).
+# When a board-proven hosted build exposes CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM:
+#   - set CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+#   - replace the next line with CONFIG_CACHE_L2_CACHE_LINE_64B=y (128 B + SPIRAM mempool
+#     breaks SDIO TX). Do not enable either change on 1.4.* alone.
+# CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM is not set
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+CONFIG_FREERTOS_HZ=1000
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+
+# LVGL 9.5 as the BSP's esp_lvgl_adapter wants it. Fonts are baked bitmaps (no tiny_ttf on device).
+# LVGL heap → PSRAM (main/lv_mem_psram.cpp). Hub WS snapshots assemble in PSRAM (fz_net/psram_string.h).
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
+CONFIG_LV_DEF_REFR_PERIOD=15
+CONFIG_LV_OS_FREERTOS=y
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
+# CONFIG_LV_USE_TINY_TTF is not set
+# Baked fonts ship uncompressed (--no-compress). Keep this on so a future compressed regen still draws.
+CONFIG_LV_USE_FONT_COMPRESSED=y
+# the overview's page pictures (fz_lv)
+CONFIG_LV_USE_SNAPSHOT=y
+
+
+# A UI task that stops ticking (main/main.cpp subscribes it) restarts the chip and prints its last stage.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
+
+# Wi-Fi through the on-board ESP32-C6 (esp_wifi_remote + esp-hosted). SoftAP is unused and costs ROM.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
+# Slave target defaults to C6 for P4 in esp_wifi_remote; pin it so a menuconfig drift cannot flip it.
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+
+# Tap-to-talk max listen window (EOS phase A). Existing sdkconfig / NVS fz/audio_ms override this.
+# NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — edit sdkconfig or menuconfig too.
+CONFIG_FZ_AUDIO_LISTEN_MS=8000

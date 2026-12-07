@@ -1,0 +1,120 @@
+{
+  "default": {
+    "L": 10.44008198191418,
+    "l": 7.9400819819141795,
+    "h": 1.2,
+    "h_tip": 0.9,
+    "y": 0.8,
+    "P": 9.922270710732603,
+    "eps": 0.015710425694795332,
+    "x_eps_max": 1.0391582293830182,
+    "eps_bayer_rect": 0.02272722739157782,
+    "eps_bayer_C": 0.017706095758554818,
+    "eps_bayer_B": 0.013969947112254258,
+    "eps_allow": 0.0168,
+    "W_in": 15.027959152097084,
+    "W_out": 41.53692974758018,
+    "alpha_lead": 30.0,
+    "alpha_ret": 50.0,
+    "b_root": 10.5,
+    "b_load": 5.750718071428066
+  },
+  "coupons": [
+    {
+      "variant": 1,
+      "arm_h": 1.0,
+      "arm_h_tip": 0.75,
+      "strain_pct": 1.31,
+      "P_N": 5.7,
+      "push_on_N": 8.6,
+      "pull_off_N": 23.8
+    },
+    {
+      "variant": 2,
+      "arm_h": 1.2,
+      "arm_h_tip": 0.9,
+      "strain_pct": 1.57,
+      "P_N": 9.9,
+      "push_on_N": 15.0,
+      "pull_off_N": 41.5
+    },
+    {
+      "variant": 3,
+      "arm_h": 1.4,
+      "arm_h_tip": 1.05,
+      "strain_pct": 1.84,
+      "P_N": 15.9,
+      "push_on_N": 24.1,
+      "pull_off_N": 66.7
+    }
+  ],
+  "acoustics": {
+    "holes": 19,
+    "membrane_mm2": 263.89378290154264,
+    "open_mm2": 72.22521510602935,
+    "ratio": 0.2736904761904762,
+    "duct_mm2": 73.5,
+    "cable_window": [
+      49.0,
+      61.0,
+      16.0,
+      6.0
+    ],
+    "cable_exit": "lower",
+    "speaker_centre": [
+      56.855000000000004,
+      41.76999999999999
+    ],
+    "sound_duct_u": [
+      55.0,
+      76.0
+    ],
+    "gasket": {
+      "outer": [
+        30.0,
+        20.0
+      ],
+      "band": 3.0,
+      "foam_t": 3.0,
+      "rib_w": 0.8,
+      "rib_h": 0.6
+    }
+  },
+  "acoustics_3525": {
+    "holes": 33,
+    "membrane_mm2": 432.75438803199404,
+    "open_mm2": 125.44379465784046,
+    "ratio": 0.28987295825771325,
+    "duct_mm2": 87.5,
+    "cable_window": [
+      49.0,
+      61.0,
+      16.0,
+      6.0
+    ],
+    "speaker_thickness": 6.0,
+    "speaker_recess": 0.0,
+    "sound_duct_u": [
+      55.0,
+      80.0
+    ],
+    "gasket": {
+      "outer": [
+        35.0,
+        25.0
+      ],
+      "band": 3.0,
+      "foam_t": 3.0,
+      "rib_w": 0.8,
+      "rib_h": 0.6
+    }
+  },
+  "watermark": {
+    "text": "tillmaessen.de",
+    "depth": 0.4,
+    "pos": [
+      23.5,
+      78.5
+    ]
+  }
+}

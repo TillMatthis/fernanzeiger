@@ -1,0 +1,84 @@
+unit 109.3 x 178.2 mm, 27.1 mm from the wall (plate 2.5, gap 1.0, case 23.6)
+  join hook: 5 site(s)
+  front symmetric: board shift u/v +2.36/+0.27 mm
+  solid wall L/R 7.11/2.40 mm, B/T 2.94/2.40 mm (min 2.4)
+  white rim L/R 11.03/11.03 mm, B/T 13.90/8.94 mm
+  lip over glass L/R 3.62/8.33 mm, B/T 2.66/6.24 mm (reveal 0.40)
+  bezel        109.3 x  178.2 x  23.6 mm, 55.8 cm3
+  back_cover    99.4 x  173.5 x  12.4 mm, 42.1 cm3
+  plate         87.0 x  147.0 x   8.0 mm, 25.7 cm3
+  hook arm: L 10.44 mm (load at 7.94), h 1.20->0.90 mm, undercut 0.80 mm
+  strain 1.57 % (beam model; allow 1.68 %), Bayer rect 2.27 / type C 1.77 %
+  deflection force 9.9 N, push-on 15.0 N, pull-off 41.5 N per hook
+fit checks
+  ok        plate hides behind the cover: 3.8 mm inside the cover's edge
+  ok        box screws and plugs on the plate: countersinks 4.5 mm from the plate's edge
+  ok        pegs / box screws and plugs: 14.2 mm between peg head and countersink
+  ok        pegs / box openings: 20.5 mm between peg head and opening
+  ok        box bores under the unit: +23.6 mm between the bore and the unit's edge
+  info      an old 80 x 151 mm frame, centred on the boxes, leaves +14.6 mm left, +14.6 right, +13.6 bottom, +13.6 top to the unit's edge (negative: it sticks out)
+  ok        bezel / board: overlap 0.00 mm3
+  ok        bezel / speaker 3525 (6.0 mm): overlap 0.00 mm3
+  ok        bezel / USB-C plug: overlap 0.00 mm3
+  ok        back_cover / board: overlap 0.00 mm3
+  ok        back_cover / speaker 3525 (6.0 mm): overlap 0.00 mm3
+  ok        back_cover / USB-C plug: overlap 0.00 mm3
+  ok        plate / board: overlap 0.00 mm3
+  ok        plate / speaker 3525 (6.0 mm): overlap 0.00 mm3
+  ok        plate / USB-C plug: overlap 0.00 mm3
+  ok        back_cover / bezel (assembled): overlap 0.00 mm3
+  ok        plate / back_cover: overlap 0.00 mm3
+  ok        plate / bezel: overlap 0.00 mm3
+  ok        air over the speaker membrane (inside the gasket) / back cover: overlap 0.00 mm3
+            membrane to cover: 5.0 mm of air (recess 0.0 mm)
+  ok        hang, plate 0.0 mm below hung: cover 0.00, board 0.00 mm3
+  ok        hang, plate 1.5 mm below hung: cover 0.00, board 0.00 mm3
+  ok        hang, plate 3.0 mm below hung: cover 0.00, board 0.00 mm3
+  ok        hang, plate 4.5 mm below hung: cover 0.00, board 0.00 mm3
+  ok        hang, plate 6.0 mm below hung: cover 0.00, board 0.00 mm3
+acoustics / cable
+  ok        sound holes: 33 x 2.2 mm = 125.4 mm2 open = 29% of the 29 x 19 mm membrane ellipse (433 mm2)
+  ok        wall plate vs sound holes: overlap 0.000 mm3
+  ok        sound duct exit: duct u 55.0-80.0, 25 x 3.5 mm = 88 mm2, from the field (v 33.3-50.3) to the plate edge v 4.5, then 15.6 mm of free gap to the unit's bottom edge
+  ok        duct / sound field vs box screws: 2.0 mm of plate between the duct or sound field and the nearest box screw countersink (duct u 55-80, notched round each countersink)
+  ok        cable window away from the speaker: window centre (49.0, 61.0), 20.8 mm from the membrane centre, 2.1 mm from the speaker clips, 3.7 mm outside the gasket
+  ok        cable path through the wall plate: window/notch column vs plate 0.000 mm3
+  ok        plate web between sound field and cable opening: 4.7 mm
+  ok        watermark on solid plate (front = print top face): 'tillmaessen.de' 5.3 x 55.7 mm at u 20.7-26.0, v 50.5-106.2, 0.4 deep from the front face (floor w -14.8); zone +2 mm: 100.0% solid plate, pegs in zone 0.000 mm3, cover over it 100.0% solid (no keyholes); plate there 96.5% after the deboss
+            gasket: foam ring 35 x 25 outer, 3 mm band, gap speaker top to pocket floor 3.0 mm, 2.4 mm at the rib
+clearance behind the board
+  ok        free height over the tallest board part: cover inner face w -11.0, tallest modelled part at w -6.5: 4.5 mm free (was 2.5 mm with the repo layout, +2.0 mm)
+  ok        free height over the USB-C plug model: plug modelled to w -4.2: 6.8 mm free (was 4.8 mm)
+  ok        board screws: standoff pad height: pads 5.0 mm tall (was 3.0); cover 2.4 mm + pad = 7.4 mm of plastic under the screw head -> M2.5 x 10
+flush-box screw holes
+  ok        box screw holes per box: 8 holes for 2 boxes (4 per box, pitch 60 mm, 3.8 mm hole, 7 mm countersink)
+  ok        box screws vs plate edge: 4.5 mm of plate between countersink and edge (>= 2)
+  ok        box screws vs pegs: 14.2 mm between peg head and countersink (keyholes are in the cover, not the plate)
+  ok        box screws vs box openings: 9.5 mm between the 34 mm openings and the nearest countersink
+  ok        box screws vs each other: 4.0 mm between neighbouring countersinks
+  ok        box screws vs cable opening: 2.0 mm between the cable opening (u 38.0-66.0) and the nearest countersink
+  ok        box screws vs watermark: 15.1 mm between the text and the nearest countersink
+  ok        box screws vs sound field / duct: 2.0 mm
+  ok        box screw hole (49.0, 12.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (49.0, 72.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (19.0, 42.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (79.0, 42.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (49.0, 83.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (49.0, 143.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (19.0, 113.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        box screw hole (79.0, 113.5): through-hole free, plate solid in the 2 mm ring around the countersink 100.0%
+  ok        hook L@22.0: catch 4.5 mm3 into a plain cover, deflected arm vs bezel 0.00 mm3, fused 100%
+  ok        hook L@142.0: catch 4.5 mm3 into a plain cover, deflected arm vs bezel 0.00 mm3, fused 100%
+  ok        hook R@22.0: catch 6.5 mm3 into a plain cover, deflected arm vs bezel 0.00 mm3, fused 100%
+  ok        hook R@142.0: catch 6.5 mm3 into a plain cover, deflected arm vs bezel 0.00 mm3, fused 100%
+  ok        hook B@20.0: catch 6.5 mm3 into a plain cover, deflected arm vs bezel 0.00 mm3, fused 100%
+  ok        insertion, cover 0.5 mm out: clash 7.80 mm3, outside hook zones 0.000 mm3
+  ok        insertion, cover 1.0 mm out: clash 15.54 mm3, outside hook zones 0.000 mm3
+  ok        insertion, cover 1.5 mm out: clash 19.75 mm3, outside hook zones 0.000 mm3
+  ok        insertion, cover 2.0 mm out: clash 18.27 mm3, outside hook zones 0.000 mm3
+  ok        insertion, cover 2.5 mm out: clash 10.53 mm3, outside hook zones 0.000 mm3
+  ok        insertion, cover 3.0 mm out: clash 1.92 mm3, outside hook zones 0.000 mm3
+  ok        insertion, cover 4.0 mm out: clash 0.00 mm3, outside hook zones 0.000 mm3
+  ok        control: hooks vs cover without windows: overlap 60.30 mm3 (must be > 0)
+  info      cover vs bezel without notches/arms: 30.64 mm3 (lugs + posts need the notches)
+  ok        control: bezel / board moved 1.5 mm: overlap 626.30 mm3 (must be > 0)

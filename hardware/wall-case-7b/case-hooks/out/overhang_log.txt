@@ -1,0 +1,103 @@
+PASS  out/parts/back_cover_3020.stl: 21608 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 0, slivers 0, FAILS 0
+PASS  out/parts/back_cover_3525.stl: 29248 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 0, slivers 0, FAILS 0
+PASS  out/parts/bezel.stl: 15444 faces, watertight True, bodies 1, bed patches 1, first-mm 1, bridges 15, slivers 2, FAILS 0
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 152.8, 11.3)
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 16.8, 11.3)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (42.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (46.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (49.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (53.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (57.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (60.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (64.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (67.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (71.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (75.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (78.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (82.3, 176.8, 18.2)
+      bridge  span 1.01 x 19.30 mm at z 7.00, xyz (107.4, 20.8, 7.0)
+      first-mm span 108.70 mm, z (0.0, 0.18), tilt >= 0.0
+PASS  out/parts/bezel_3525.stl: 15444 faces, watertight True, bodies 1, bed patches 1, first-mm 1, bridges 15, slivers 2, FAILS 0
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 152.8, 11.3)
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 16.8, 11.3)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (42.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (46.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (49.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (53.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (57.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (60.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (64.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (67.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (71.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (75.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (78.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (82.3, 176.8, 18.2)
+      bridge  span 1.01 x 19.30 mm at z 7.00, xyz (107.4, 20.8, 7.0)
+      first-mm span 108.70 mm, z (0.0, 0.18), tilt >= 0.0
+PASS  out/parts/wall_plate.stl: 33132 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 4, slivers 0, FAILS 0
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (8.0, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (79.0, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (8.0, 130.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (79.0, 130.5, 7.5)
+PASS  out/parts/wall_plate_3525.stl: 33192 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 4, slivers 0, FAILS 0
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (8.0, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (79.0, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (8.0, 130.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (79.0, 130.5, 7.5)
+ALL PASS
+PASS  out/plates/plate1_bezel.stl: 15444 faces, watertight True, bodies 1, bed patches 1, first-mm 1, bridges 15, slivers 2, FAILS 0
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 152.8, 11.3)
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 16.8, 11.3)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (42.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (46.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (49.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (53.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (57.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (60.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (64.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (67.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (71.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (75.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (78.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (82.3, 176.8, 18.2)
+      bridge  span 1.01 x 19.30 mm at z 7.00, xyz (107.4, 20.8, 7.0)
+      first-mm span 108.70 mm, z (0.0, 0.18), tilt >= 0.0
+PASS  out/plates/plate1_bezel_3525.stl: 15444 faces, watertight True, bodies 1, bed patches 1, first-mm 1, bridges 15, slivers 2, FAILS 0
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 152.8, 11.3)
+      short   span 0.75 x 2.40 mm at z 11.30, xyz (108.1, 16.8, 11.3)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (42.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (46.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (49.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (53.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (57.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (60.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (64.3, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (67.9, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (71.5, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (75.1, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (78.7, 176.8, 18.2)
+      bridge  span 1.40 x 2.94 mm at z 18.20, xyz (82.3, 176.8, 18.2)
+      bridge  span 1.01 x 19.30 mm at z 7.00, xyz (107.4, 20.8, 7.0)
+      first-mm span 108.70 mm, z (0.0, 0.18), tilt >= 0.0
+PASS  out/plates/plate2_cover_and_wallplate.stl: 54740 faces, watertight True, bodies 2, bed patches 2, first-mm 0, bridges 4, slivers 0, FAILS 0
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (117.4, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (188.4, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (117.4, 130.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (188.4, 130.5, 7.5)
+PASS  out/plates/plate2_cover_and_wallplate_3525.stl: 62440 faces, watertight True, bodies 2, bed patches 2, first-mm 0, bridges 4, slivers 0, FAILS 0
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (117.4, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (188.4, 58.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (117.4, 130.5, 7.5)
+      bridge  span 7.00 x 7.00 mm at z 7.49, xyz (188.4, 130.5, 7.5)
+PASS  out/plates/plate3_coupon_3arms_1cover.stl: 3646 faces, watertight True, bodies 4, bed patches 4, first-mm 0, bridges 3, slivers 1, FAILS 0
+      short   span 0.75 x 2.40 mm at z 4.60, xyz (48.8, 25.7, 4.6)
+      short   span 0.75 x 2.40 mm at z 4.60, xyz (26.1, 25.7, 4.6)
+      short   span 0.75 x 2.40 mm at z 4.60, xyz (3.5, 25.7, 4.6)
+PASS  out/coupon/coupon_bezel_1_arm1.0.stl: 1046 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 1, slivers 0, FAILS 0
+      short   span 0.75 x 2.40 mm at z 4.60, xyz (3.5, 25.7, 4.6)
+PASS  out/coupon/coupon_bezel_2_arm1.2.stl: 1242 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 1, slivers 0, FAILS 0
+      short   span 0.75 x 2.40 mm at z 4.60, xyz (3.5, 25.7, 4.6)
+PASS  out/coupon/coupon_bezel_3_arm1.4.stl: 1302 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 1, slivers 0, FAILS 0
+      short   span 0.75 x 2.40 mm at z 4.60, xyz (3.5, 25.7, 4.6)
+PASS  out/coupon/coupon_cover.stl: 56 faces, watertight True, bodies 1, bed patches 1, first-mm 0, bridges 0, slivers 0, FAILS 0
+ALL PASS

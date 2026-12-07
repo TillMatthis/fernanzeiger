@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "frame_id": "wand-7zoll",
+  "profile": "wall-1024x600",
+  "pages": [
+    {
+      "id": "home",
+      "title": "Home",
+      "hidden": false,
+      "type": "grid",
+      "widgets": [
+        {
+          "id": "assistent",
+          "kind": "assistant",
+          "entity_id": null,
+          "col": 0,
+          "row": 0,
+          "w": 4,
+          "h": 2,
+          "options": {
+            "wander": true,
+            "clock": "auto"
+          }
+        },
+        {
+          "id": "licht_gruppe_1",
+          "kind": "light",
+          "entity_id": "TODO.licht_gruppe_1",
+          "col": 4,
+          "row": 0,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Gruppe 1"
+          }
+        },
+        {
+          "id": "licht_gruppe_2",
+          "kind": "light",
+          "entity_id": "TODO.licht_gruppe_2",
+          "col": 4,
+          "row": 1,
+          "w": 1,
+          "h": 1,
+          "options": {
+            "label": "Gruppe 2"
+          }
+        },
+        {
+          "id": "szenen",
+          "kind": "scene_bar",
+          "entity_id": [
+            "TODO.scene_morgen",
+            "TODO.scene_essen",
+            "TODO.scene_film",
+            "TODO.scene_alles_aus",
+            "TODO.scene_nacht"
+          ],
+          "col": 0,
+          "row": 2,
+          "w": 5,
+          "h": 1,
+          "options": {
+            "label": "Szenen"
+          }
+        }
+      ]
+    }
+  ],
+  "rail": [
+    {
+      "page": "home",
+      "icon": "house",
+      "label": "Home"
+    },
+    {
+      "page": "__overview",
+      "icon": "layout-grid",
+      "label": "Alles",
+      "position": "bottom"
+    }
+  ],
+  "idle": {
+    "home_page": "home",
+    "timeout_s": 60
+  },
+  "night": {
+    "lux_on": 3,
+    "lux_off": 12,
+    "delay_s": 30
+  }
+}

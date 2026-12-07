@@ -1,0 +1,177 @@
+{
+ "version": 1,
+ "frame_id": "wand-7zoll-demo",
+ "profile": "wall-1024x600",
+ "calendars": [
+  {
+   "id": "familie",
+   "label": "Familie",
+   "entity_id": "calendar.familie",
+   "color": "indigo"
+  },
+  {
+   "id": "schule",
+   "label": "Schule",
+   "entity_id": "calendar.stundenplan",
+   "color": "lime",
+   "title": "Schulplan"
+  },
+  {
+   "id": "arbeit",
+   "label": "Arbeit",
+   "entity_id": "calendar.arbeit",
+   "color": "aqua",
+   "title": "Arbeit"
+  }
+ ],
+ "pages": [
+  {
+   "id": "sensoren",
+   "title": "Sensoren",
+   "hidden": false,
+   "type": "grid",
+   "widgets": [
+    {
+     "id": "flur",
+     "kind": "sensor",
+     "entity_id": "sensor.flur_temperatur",
+     "col": 0,
+     "row": 0,
+     "w": 1,
+     "h": 1,
+     "options": {}
+    },
+    {
+     "id": "feuchte",
+     "kind": "sensor",
+     "entity_id": "sensor.luftfeuchte",
+     "col": 1,
+     "row": 0,
+     "w": 1,
+     "h": 1,
+     "options": {
+      "label": "Luftfeuchte"
+     }
+    },
+    {
+     "id": "leistung",
+     "kind": "sensor",
+     "entity_id": "sensor.leistung",
+     "col": 2,
+     "row": 0,
+     "w": 2,
+     "h": 1,
+     "options": {
+      "label": "Leistung"
+     }
+    },
+    {
+     "id": "haustuer",
+     "kind": "sensor",
+     "entity_id": "binary_sensor.haustuer",
+     "col": 4,
+     "row": 0,
+     "w": 1,
+     "h": 1,
+     "options": {}
+    },
+    {
+     "id": "strom",
+     "kind": "sensor",
+     "entity_id": "sensor.verbrauch",
+     "col": 0,
+     "row": 1,
+     "w": 2,
+     "h": 2,
+     "options": {
+      "label": "Strom heute",
+      "tint": "lime"
+     }
+    },
+    {
+     "id": "bewegung",
+     "kind": "sensor",
+     "entity_id": "binary_sensor.bewegung",
+     "col": 2,
+     "row": 1,
+     "w": 1,
+     "h": 1,
+     "options": {}
+    },
+    {
+     "id": "modus",
+     "kind": "sensor",
+     "entity_id": "sensor.heizmodus",
+     "col": 3,
+     "row": 1,
+     "w": 1,
+     "h": 1,
+     "options": {
+      "label": "Heizung"
+     }
+    },
+    {
+     "id": "tot",
+     "kind": "sensor",
+     "entity_id": "sensor.ausgefallen",
+     "col": 4,
+     "row": 1,
+     "w": 1,
+     "h": 1,
+     "options": {
+      "label": "Außen"
+     }
+    },
+    {
+     "id": "genau",
+     "kind": "sensor",
+     "entity_id": "sensor.flur_temperatur",
+     "col": 2,
+     "row": 2,
+     "w": 2,
+     "h": 1,
+     "options": {
+      "label": "Flur genau",
+      "tint": "indigo",
+      "decimals": 2,
+      "icon": "sun"
+     }
+    },
+    {
+     "id": "offen",
+     "kind": "sensor",
+     "entity_id": "TODO.sensor",
+     "col": 4,
+     "row": 2,
+     "w": 1,
+     "h": 1,
+     "options": {
+      "label": "Keller"
+     }
+    }
+   ]
+  }
+ ],
+ "rail": [
+  {
+   "page": "sensoren",
+   "icon": "gauge",
+   "label": "Sensoren"
+  },
+  {
+   "page": "__overview",
+   "icon": "layout-grid",
+   "label": "Alles",
+   "position": "bottom"
+  }
+ ],
+ "idle": {
+  "home_page": "sensoren",
+  "timeout_s": 60
+ },
+ "night": {
+  "lux_on": 3,
+  "lux_off": 12,
+  "delay_s": 30
+ }
+}

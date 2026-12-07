@@ -1,0 +1,10 @@
+These files are under the hardware licence. The authoritative text is ../../LICENSE (hardware/LICENSE).
+
+Standard Digital File License – private printing only, no commercial use, no redistribution.
+
+Copyright (c) 2026 Till Maessen (tillmaessen.de). All rights reserved except as granted below.
+
+You may download these files and print them for your own private, non-commercial use.
+You may not sell, rent or otherwise use the files, prints made from them, or derivatives commercially.
+You may not share, upload, publish or redistribute the files or modified versions of them, in whole or in part.
+No warranty. Use at your own risk.

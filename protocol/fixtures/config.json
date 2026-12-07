@@ -1,0 +1,49 @@
+{
+  "t": "config",
+  "v": 1,
+  "seq": 5,
+  "body": {
+    "night_mode": "auto",
+    "profile": "wall-1280x800",
+    "template": {
+      "version": 1,
+      "frame_id": "panel-kitchen",
+      "pages": [
+        {
+          "id": "home",
+          "title": "Home",
+          "hidden": false,
+          "type": "grid",
+          "widgets": [
+            {
+              "id": "kitchen",
+              "kind": "light",
+              "entity_id": "light.kitchen",
+              "col": 0,
+              "row": 2,
+              "w": 1,
+              "h": 1,
+              "options": { "label": "Kitchen" }
+            },
+            {
+              "id": "dining",
+              "kind": "light",
+              "entity_id": "light.dining",
+              "col": 1,
+              "row": 2,
+              "w": 1,
+              "h": 1,
+              "options": { "dimmer": true, "label": "Dining" }
+            }
+          ]
+        }
+      ],
+      "rail": [
+        { "page": "home", "icon": "house", "label": "Home" },
+        { "page": "__overview", "icon": "layout-grid", "label": "Alles", "position": "bottom" }
+      ],
+      "idle": { "home_page": "home", "timeout_s": 60 },
+      "night": { "lux_on": 3, "lux_off": 12, "delay_s": 30 }
+    }
+  }
+}

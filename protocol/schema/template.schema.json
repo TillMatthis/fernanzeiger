@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "template.schema.json",
+  "title": "Fernanzeiger frame template",
+  "description": "One file per frame, written for one profile (protocol/profiles/). The hub wraps it in a config message. Unknown widget kinds are valid and draw as placeholders. The grid bounds and the allowed spans come from the profile, so the hub checks them; this schema cannot.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "frame_id", "pages", "rail", "idle", "night"],
+  "properties": {
+    "version": { "const": 1 },
+    "frame_id": { "type": "string", "minLength": 1 },
+    "profile": {
+      "description": "The profile whose grid col, row, w, and h are written for. Default wall-1280x800. The hub never sends it to a frame.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "default": "wall-1280x800"
+    },
+    "calendars": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/calendar" }
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/page" }
+    },
+    "rail": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/railItem" }
+    },
+    "idle": { "$ref": "#/$defs/idle" },
+    "night": { "$ref": "#/$defs/night" }
+  },
+  "$defs": {
+    "nonEmpty": { "type": "string", "minLength": 1 },
+    "entityRef": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/nonEmpty" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/nonEmpty" }
+        }
+      ]
+    },
+    "size": {
+      "description": "S 1x1, M 2x1, L 2x2, 2x3, XL 4x2, and the full-width bars: one row, two rows, and the whole grid (6x1, 6x2, 6x4 on 6x4; 5x1, 5x2, 5x3 on 5x3). Only those that fit the profile are allowed.",
+      "type": "object",
+      "properties": {
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "calendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "entity_id", "color"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "label": { "$ref": "#/$defs/nonEmpty" },
+        "entity_id": { "$ref": "#/$defs/nonEmpty" },
+        "color": { "$ref": "#/$defs/nonEmpty" },
+        "title": { "$ref": "#/$defs/nonEmpty" }
+      }
+    },
+    "widget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "entity_id", "col", "row", "w", "h"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "kind": { "$ref": "#/$defs/nonEmpty" },
+        "entity_id": { "$ref": "#/$defs/entityRef" },
+        "col": { "type": "integer", "minimum": 0 },
+        "row": { "type": "integer", "minimum": 0 },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 },
+        "options": { "type": "object" }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "type", "widgets"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "title": { "$ref": "#/$defs/nonEmpty" },
+        "hidden": { "type": "boolean", "default": false },
+        "type": { "enum": ["grid", "fullscreen"] },
+        "widgets": { "type": "array", "items": { "$ref": "#/$defs/widget" } },
+        "options": { "type": "object" }
+      }
+    },
+    "railItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page", "icon", "label"],
+      "properties": {
+        "page": { "$ref": "#/$defs/nonEmpty" },
+        "icon": { "$ref": "#/$defs/nonEmpty" },
+        "label": { "$ref": "#/$defs/nonEmpty" },
+        "position": { "const": "bottom" }
+      }
+    },
+    "idle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["home_page"],
+      "properties": {
+        "home_page": { "$ref": "#/$defs/nonEmpty" },
+        "timeout_s": { "type": "integer", "minimum": 1, "default": 60 },
+        "doze_s": { "type": "integer", "minimum": 0, "default": 120 },
+        "sleep_s": { "type": "integer", "minimum": 0, "default": 300 },
+        "sleep_brightness": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+      }
+    },
+    "night": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lux_on", "lux_off", "delay_s"],
+      "properties": {
+        "lux_on": { "type": "integer", "minimum": 0 },
+        "lux_off": { "type": "integer", "minimum": 0 },
+        "delay_s": { "type": "integer", "minimum": 0 },
+        "quiet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+            "to": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+          }
+        },
+        "brightness": { "type": "integer", "minimum": 1, "maximum": 100, "default": 10 },
+        "wake_brightness": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 }
+      }
+    }
+  }
+}

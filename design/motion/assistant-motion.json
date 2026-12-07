@@ -1,0 +1,1751 @@
+{
+ "version": 6,
+ "units": {
+  "length": "dp (reference: 2x2 tile = 368dp)",
+  "pair": "fraction of tile inner bounds 0..1",
+  "angle": "deg",
+  "time": "ms"
+ },
+ "rig": {
+  "eye": {
+   "shape": "pill",
+   "w": 34,
+   "h": 95,
+   "radius": 1.0,
+   "rotation": 0,
+   "offsetX": 0,
+   "offsetY": 0,
+   "fill": 1.0,
+   "fillFrom": "bottom",
+   "fillCut": 0,
+   "outline": 0,
+   "outlineNote": "no outlines, Till 2026-11-03: outline is always 0 in every state; a partial fill is the whole visible eye (reads smaller), no ghost frame",
+   "squashX": 1,
+   "squashY": 1,
+   "color": "#12151c",
+   "fillCorner": "round",
+   "fillCornerNote": "'sharp' = straight fill edge with sharp corners, clipped to the eye silhouette (closed/near-closed sleep states); 'round' = Minkowski-rounded fill (open/partial states, chubby)"
+  },
+  "shapes": [
+   "pill",
+   "oval",
+   "circle",
+   "half",
+   "bowl",
+   "crescent",
+   "tri"
+  ],
+  "ratio": {
+   "default": 2.8,
+   "exaggerated": 3.2,
+   "exaggeratedFor": [
+    "ueberrascht",
+    "aufgeregt",
+    "alarm"
+   ]
+  },
+  "fillRounding": {
+   "partial": "min(0.22*w, 0.45*fillHeight)",
+   "solidCut": "0.22*w",
+   "method": "inset by r, clip half-plane shifted r, stroke 2r round join",
+   "note": "v6: no outline, so the fill uses the full silhouette (w, h), not an inner pill"
+  },
+  "pair": {
+   "pairX": 0.5,
+   "pairY": 0.56,
+   "spacing": 0.5,
+   "spacingUnit": "fraction of eye w",
+   "boundsInset": 16,
+   "peekOverflow": 0.6,
+   "wanderSpeed": 12,
+   "wanderSpeedUnit": "dp/s",
+   "pairScale": 1.0,
+   "overlapMs": 60,
+   "overlapNote": "right eye starts 40-80 ms after left (overlapping action)"
+  },
+  "sizes": {
+   "2x2": {
+    "w": 34,
+    "h": 95
+   },
+   "2x1": {
+    "w": 19,
+    "h": 53
+   },
+   "fullscreen": {
+    "w": 82,
+    "h": 230
+   },
+   "4x2": {
+    "w": 44,
+    "h": 123,
+    "scaleFromPresets": 1.3
+   },
+   "6x2": {
+    "w": 44,
+    "h": 123,
+    "scaleFromPresets": 1.3
+   }
+  },
+  "tileStates": {
+   "default": {
+    "label": "Standard",
+    "dayBg": "#f6efd3",
+    "dayEyes": "#12151c",
+    "nightBg": "#4a4538",
+    "nightEyes": "#12151c"
+   },
+   "sleep": {
+    "label": "Schläft",
+    "dayBg": "#a99e84",
+    "dayEyes": "#12151c",
+    "nightBg": "#2b2f38",
+    "nightEyes": "#12151c"
+   },
+   "notice": {
+    "label": "Hinweis / Nachricht",
+    "dayBg": "#ffb249",
+    "dayEyes": "#12151c",
+    "nightBg": "#7a5520",
+    "nightEyes": "#12151c"
+   },
+   "calendar": {
+    "label": "Termin-Erinnerung",
+    "dayBg": "#3f9c95",
+    "dayEyes": "#12151c",
+    "nightBg": "#2a6b66",
+    "nightEyes": "#12151c"
+   },
+   "critical": {
+    "label": "Kritisch",
+    "dayBg": "#b8322a",
+    "dayEyes": "#12151c",
+    "nightBg": "#b8322a",
+    "nightEyes": "#12151c"
+   },
+   "offline": {
+    "label": "Offline / Fehler",
+    "dayBg": "#2b2f38",
+    "dayEyes": "#a99e84",
+    "nightBg": "#1c2029",
+    "nightEyes": "#4a4538"
+   }
+  },
+  "habitat": {
+   "minSize": "4x2",
+   "4x2": {
+    "w": 760,
+    "h": 368
+   },
+   "6x2": {
+    "w": 1136,
+    "h": 368
+   },
+   "inset": 16,
+   "contentAvoid": {
+    "pairX": 0.08,
+    "pairY": 0.62,
+    "pairScale": 0.7,
+    "note": "when bubble/content shows, eyes step aside left and shrink"
+   },
+   "bubble": {
+    "x": "after eyes + 24dp",
+    "maxWidth": "habitat.w - eyesZone - 32",
+    "growTo": "habitat bottom inset (16dp)",
+    "minHeight": 96,
+    "radius": 16,
+    "tail": "left, pointing at eye pair",
+    "fill": "#12151c",
+    "text": "#f6efd3"
+   },
+   "layouts": {
+    "small": {
+     "clock": {
+      "clockScale": 1,
+      "clockOpacity": 1
+     },
+     "pair": {
+      "pairX": 0.55,
+      "pairY": 0.45,
+      "pairScale": 1
+     },
+     "wander": {
+      "pairX": [
+       0.32,
+       0.86
+      ],
+      "pairY": [
+       0.3,
+       0.55
+      ]
+     },
+     "note": "idle/active: bot free, small clock bottom-left, wander excludes clock keep-out"
+    },
+    "large": {
+     "clock": {
+      "clockScale": 4,
+      "clockOpacity": 0.9
+     },
+     "pair": {
+      "pairX": 0.88,
+      "pairY": 0.2,
+      "pairScale": 0.7
+     },
+     "note": "sleep: clock grows at the anchor and dominates; slit eyes top-right"
+    },
+    "hidden": {
+     "clock": {
+      "clockScale": 0,
+      "clockOpacity": 1
+     },
+     "pair": {
+      "pairX": 0.5,
+      "pairY": 0.5,
+      "pairScale": 1
+     },
+     "note": "messages (pair overridden to contentAvoid: left .08/.62/.7), big animations, alarm"
+    }
+   },
+   "replaces": "clock tile on Home (habitat 4x2 col 0-3, row 0-1)"
+  },
+  "clock": {
+   "font": "Gravitas One",
+   "baseSizePx": 40,
+   "format": "HH:mm",
+   "color": "tile ink",
+   "anchor": {
+    "x": 24,
+    "y": 344,
+    "origin": "bottom-left",
+    "note": "baseline-left of the time text = bottom-left inset 24 px of the 4x2 habitat; never moves"
+   },
+   "params": [
+    "clockScale",
+    "clockOpacity"
+   ],
+   "scales": {
+    "small": 1.0,
+    "large": 4.0,
+    "hidden": 0.0
+   },
+   "templateOption": "habitat.clock: auto | small | large | hidden",
+   "runtimeSwitch": "setClockMode(mode) overrides until next state change",
+   "keepOut": {
+    "small": {
+     "x": 0,
+     "y": 288,
+     "w": 176,
+     "h": 80
+    },
+    "large": {
+     "x": 0,
+     "y": 160,
+     "w": 600,
+     "h": 208
+    },
+    "note": "tile px; eyes/wander never enter this rect"
+   }
+  },
+  "clockModeByState": {
+   "default": "small",
+   "sleep": "large",
+   "notice": "hidden",
+   "calendar": "hidden",
+   "critical": "hidden",
+   "offline": "small"
+  }
+ },
+ "presets": {
+  "wach_neutral": {
+   "left": {},
+   "right": {
+    "h": 89.2
+   },
+   "clockMode": "small"
+  },
+  "neugierig_verspielt": {
+   "left": {
+    "shape": "oval",
+    "w": 32.3,
+    "h": 90.1,
+    "rotation": 18
+   },
+   "right": {
+    "shape": "oval",
+    "w": 30.6,
+    "h": 85.0,
+    "rotation": 18,
+    "offsetY": 3.4
+   },
+   "clockMode": "small",
+   "returnMs": 10000
+  },
+  "aufwachen": {
+   "left": {
+    "fill": 1,
+    "outline": 0,
+    "squashY": 1.12,
+    "squashX": 0.9
+   },
+   "right": {
+    "fill": 1,
+    "outline": 0,
+    "squashY": 1.12,
+    "squashX": 0.9
+   },
+   "clockMode": "small"
+  },
+  "doest": {
+   "left": {
+    "fill": 1,
+    "outline": 0,
+    "fillCorner": "round",
+    "squashY": 0.3,
+    "squashX": 1.25,
+    "offsetY": 0,
+    "rotation": 3
+   },
+   "right": {
+    "fill": 1,
+    "outline": 0,
+    "fillCorner": "round",
+    "squashY": 0.3,
+    "squashX": 1.25,
+    "offsetY": 0,
+    "rotation": -3
+   },
+   "clockMode": "large",
+   "pair": {
+    "pairX": 0.88,
+    "pairY": 0.2,
+    "pairScale": 0.7
+   }
+  },
+  "schlaefrig": {
+   "left": {
+    "fill": 1,
+    "outline": 0,
+    "fillCorner": "round",
+    "squashY": 0.2,
+    "squashX": 1.3,
+    "offsetY": 6,
+    "rotation": 6
+   },
+   "right": {
+    "fill": 1,
+    "outline": 0,
+    "fillCorner": "round",
+    "squashY": 0.2,
+    "squashX": 1.3,
+    "offsetY": 6,
+    "rotation": -6
+   },
+   "pair": {
+    "pairX": 0.88,
+    "pairY": 0.2,
+    "pairScale": 0.7
+   },
+   "clockMode": "large"
+  },
+  "schlaeft": {
+   "left": {
+    "fill": 1,
+    "outline": 0,
+    "fillCorner": "round",
+    "squashY": 0.12,
+    "squashX": 1.35,
+    "offsetY": 10,
+    "rotation": 7
+   },
+   "right": {
+    "fill": 1,
+    "outline": 0,
+    "fillCorner": "round",
+    "squashY": 0.12,
+    "squashX": 1.35,
+    "offsetY": 10,
+    "rotation": -7
+   },
+   "companion": "z",
+   "pair": {
+    "pairX": 0.88,
+    "pairY": 0.2,
+    "pairScale": 0.7
+   },
+   "tile": "sleep",
+   "clockMode": "large",
+   "slit": "eye height x 0.12, solid, no outline, rotated 7 deg outward-down (droop)"
+  },
+  "freut_sich": {
+   "left": {
+    "shape": "crescent",
+    "w": 51.0,
+    "h": 37.4
+   },
+   "right": {
+    "shape": "crescent",
+    "w": 51.0,
+    "h": 37.4
+   },
+   "clockMode": "small",
+   "returnMs": 8000
+  },
+  "lacht": {
+   "left": {
+    "shape": "half",
+    "w": 52.7,
+    "h": 37.4
+   },
+   "right": {
+    "shape": "half",
+    "w": 52.7,
+    "h": 37.4
+   },
+   "clockMode": "small",
+   "returnMs": 6000
+  },
+  "traurig": {
+   "left": {
+    "fill": 0.82,
+    "fillCut": 22
+   },
+   "right": {
+    "fill": 0.82,
+    "fillCut": -22
+   },
+   "clockMode": "small",
+   "returnMs": 10000
+  },
+  "wuetend": {
+   "left": {
+    "fill": 0.82,
+    "fillCut": -22
+   },
+   "right": {
+    "fill": 0.82,
+    "fillCut": 22
+   },
+   "clockMode": "small",
+   "returnMs": 8000
+  },
+  "ueberrascht": {
+   "left": {
+    "w": 32.3,
+    "h": 103.7
+   },
+   "right": {
+    "w": 32.3,
+    "h": 103.7
+   },
+   "clockMode": "hidden",
+   "returnMs": 4000
+  },
+  "aufgeregt": {
+   "left": {
+    "w": 30.6,
+    "h": 97.8,
+    "rotation": -8,
+    "offsetY": -5.1
+   },
+   "right": {
+    "w": 30.6,
+    "h": 97.8,
+    "rotation": 8,
+    "offsetY": -5.1
+   },
+   "clockMode": "hidden",
+   "returnMs": 8000
+  },
+  "misstrauisch": {
+   "left": {
+    "w": 57.8,
+    "h": 17.0
+   },
+   "right": {
+    "w": 57.8,
+    "h": 17.0
+   },
+   "clockMode": "small",
+   "returnMs": 8000
+  },
+  "denkt_laedt": {
+   "left": {
+    "fill": 0.55,
+    "w": 27.2,
+    "h": 74.8,
+    "offsetY": 10.2,
+    "outline": 0
+   },
+   "right": {
+    "w": 34.0,
+    "h": 100.3,
+    "offsetY": -6.8,
+    "rotation": -6
+   },
+   "companion": "cloud",
+   "clockMode": "small",
+   "returnMs": 60000
+  },
+  "zwinkern": {
+   "left": {
+    "w": 51.0,
+    "h": 13.6,
+    "offsetY": 8.5
+   },
+   "right": {},
+   "clockMode": "small",
+   "returnMs": 3000
+  },
+  "zuhoeren": {
+   "left": {
+    "shape": "circle",
+    "w": 56.1,
+    "h": 56.1
+   },
+   "right": {
+    "shape": "circle",
+    "w": 56.1,
+    "h": 56.1
+   },
+   "companion": "listen",
+   "clockMode": "small",
+   "returnMs": 30000
+  },
+  "spricht": {
+   "left": {
+    "squashX": 1.08,
+    "squashY": 0.86
+   },
+   "right": {
+    "squashX": 1.08,
+    "squashY": 0.86
+   },
+   "companion": "speak",
+   "clockMode": "hidden",
+   "returnMs": 20000
+  },
+  "wartet_auf_antwort": {
+   "left": {
+    "fill": 0.5,
+    "fillFrom": "top",
+    "outline": 0
+   },
+   "right": {
+    "fill": 0.5,
+    "fillFrom": "top",
+    "outline": 0
+   },
+   "companion": "dots",
+   "clockMode": "hidden",
+   "returnMs": 90000
+  },
+  "besorgt_warnung": {
+   "left": {
+    "shape": "oval",
+    "w": 34.0,
+    "h": 91.8,
+    "fill": 0.85,
+    "fillCut": 14
+   },
+   "right": {
+    "shape": "oval",
+    "w": 34.0,
+    "h": 91.8,
+    "fill": 0.85,
+    "fillCut": -14
+   },
+   "companion": "warn",
+   "clockMode": "hidden",
+   "returnMs": 30000
+  },
+  "alarm": {
+   "left": {
+    "w": 30.6,
+    "h": 97.8,
+    "color": "#ffb249"
+   },
+   "right": {
+    "w": 30.6,
+    "h": 97.8,
+    "color": "#ffb249"
+   },
+   "tile": "critical",
+   "clockMode": "hidden",
+   "returnMs": 30000
+  },
+  "verlegen_fehler": {
+   "left": {
+    "shape": "tri",
+    "w": 45.9,
+    "h": 42.5,
+    "rotation": -10,
+    "offsetY": 5.1
+   },
+   "right": {
+    "shape": "tri",
+    "w": 45.9,
+    "h": 42.5,
+    "rotation": 10,
+    "offsetY": 5.1
+   },
+   "clockMode": "small",
+   "returnMs": 8000
+  },
+  "blick_links": {
+   "left": {
+    "offsetX": -13.6,
+    "rotation": -8
+   },
+   "right": {
+    "offsetX": -13.6,
+    "rotation": -8,
+    "h": 89.2
+   },
+   "clockMode": "small",
+   "returnMs": 5000
+  },
+  "blick_rechts": {
+   "left": {
+    "offsetX": 13.6,
+    "rotation": 8
+   },
+   "right": {
+    "offsetX": 13.6,
+    "rotation": 8,
+    "h": 89.2
+   },
+   "clockMode": "small",
+   "returnMs": 5000
+  },
+  "hat_nachricht": {
+   "left": {
+    "rotation": 6,
+    "offsetX": 5.1
+   },
+   "right": {
+    "rotation": 6,
+    "offsetX": 5.1,
+    "h": 89.2
+   },
+   "companion": "badge",
+   "tile": "notice",
+   "clockMode": "hidden"
+  }
+ },
+ "transitions": {
+  "default": {
+   "type": "spring",
+   "stiffness": 220,
+   "damping": 22
+  },
+  "params": {
+   "offsetX": {
+    "type": "spring",
+    "stiffness": 200,
+    "damping": 16
+   },
+   "offsetY": {
+    "type": "spring",
+    "stiffness": 200,
+    "damping": 16
+   },
+   "rotation": {
+    "type": "spring",
+    "stiffness": 160,
+    "damping": 14
+   },
+   "pairX": {
+    "type": "spring",
+    "stiffness": 70,
+    "damping": 12
+   },
+   "pairY": {
+    "type": "spring",
+    "stiffness": 70,
+    "damping": 12
+   },
+   "w": {
+    "type": "spring",
+    "stiffness": 300,
+    "damping": 16
+   },
+   "h": {
+    "type": "spring",
+    "stiffness": 300,
+    "damping": 16
+   },
+   "squashX": {
+    "type": "spring",
+    "stiffness": 420,
+    "damping": 12
+   },
+   "squashY": {
+    "type": "spring",
+    "stiffness": 420,
+    "damping": 12
+   },
+   "fill": {
+    "type": "tween",
+    "durationMs": 240,
+    "easing": "cubic-bezier(0.45,0,0.55,1)"
+   },
+   "fillCut": {
+    "type": "tween",
+    "durationMs": 200,
+    "easing": "cubic-bezier(0.2,0,0,1)"
+   },
+   "color": {
+    "type": "tween",
+    "durationMs": 0,
+    "easing": "step"
+   },
+   "shape": {
+    "type": "swap",
+    "viaSquashY": 0.2,
+    "halfMs": 80
+   },
+   "pairScale": {
+    "type": "spring",
+    "stiffness": 180,
+    "damping": 16
+   },
+   "spacing": {
+    "type": "spring",
+    "stiffness": 180,
+    "damping": 18
+   }
+  },
+  "presets": {
+   "schlaeft": {
+    "fill": {
+     "type": "tween",
+     "durationMs": 1200,
+     "easing": "cubic-bezier(0.45,0,0.55,1)"
+    },
+    "pairY": {
+     "type": "tween",
+     "durationMs": 1400,
+     "easing": "cubic-bezier(0.45,0,0.55,1)"
+    }
+   },
+   "aufwachen": {
+    "fill": {
+     "type": "tween",
+     "durationMs": 900,
+     "easing": "linear"
+    }
+   },
+   "ueberrascht": {
+    "h": {
+     "type": "spring",
+     "stiffness": 500,
+     "damping": 14
+    }
+   },
+   "aufgeregt": {
+    "h": {
+     "type": "spring",
+     "stiffness": 500,
+     "damping": 14
+    }
+   },
+   "sleep_close": {
+    "squashY": {
+     "type": "tween",
+     "durationMs": 300,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    },
+    "squashX": {
+     "type": "tween",
+     "durationMs": 300,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    },
+    "pairX": {
+     "type": "spring",
+     "stiffness": 90,
+     "damping": 14
+    },
+    "pairY": {
+     "type": "spring",
+     "stiffness": 90,
+     "damping": 14
+    },
+    "rotation": {
+     "type": "tween",
+     "durationMs": 300,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    }
+   },
+   "sleep_droop": {
+    "squashY": {
+     "type": "tween",
+     "durationMs": 300,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    },
+    "squashX": {
+     "type": "tween",
+     "durationMs": 300,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    },
+    "pairX": {
+     "type": "spring",
+     "stiffness": 90,
+     "damping": 14
+    },
+    "pairY": {
+     "type": "spring",
+     "stiffness": 90,
+     "damping": 14
+    },
+    "rotation": {
+     "type": "tween",
+     "durationMs": 300,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    }
+   },
+   "wake": {
+    "squashY": {
+     "type": "tween",
+     "durationMs": 220,
+     "easing": "overshoot"
+    },
+    "squashX": {
+     "type": "tween",
+     "durationMs": 220,
+     "easing": "overshoot"
+    }
+   }
+  },
+  "clock": {
+   "small->hidden": {
+    "clockScale": {
+     "type": "tween",
+     "durationMs": 180,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    },
+    "delayMs": 0,
+    "note": "messages: clock is gone before the bubble starts (bubble at 200 ms) — bubble never loses space"
+   },
+   "hidden->small": {
+    "clockScale": {
+     "type": "tween",
+     "durationMs": 360,
+     "easing": "overshoot"
+    },
+    "delayMs": 200,
+    "note": "after bubble exit"
+   },
+   "small->large": {
+    "clockScale": {
+     "type": "tween",
+     "durationMs": 700,
+     "easing": "slowInOut"
+    },
+    "delayMs": 0,
+    "note": "falling asleep: grows at the anchor while eyes drift top-right"
+   },
+   "large->small": {
+    "clockScale": {
+     "type": "tween",
+     "durationMs": 360,
+     "easing": "slowInOut"
+    },
+    "delayMs": 0,
+    "note": "waking: eyes stretch first, then clock shrinks back"
+   },
+   "large->hidden": {
+    "clockScale": {
+     "type": "tween",
+     "durationMs": 160,
+     "easing": "cubic-bezier(0.55,0,1,0.45)"
+    }
+   },
+   "hidden->large": {
+    "clockScale": {
+     "type": "tween",
+     "durationMs": 600,
+     "easing": "slowInOut"
+    },
+    "delayMs": 200
+   },
+   "origin": "bottom-left anchor for every mode; scale only, no translation"
+  }
+ },
+ "idle": {
+  "blink": {
+   "intervalMinMs": 3000,
+   "intervalMaxMs": 7000,
+   "durationMs": 270,
+   "closeMs": 70,
+   "holdMs": 60,
+   "openMs": 140,
+   "doubleChance": 0.15,
+   "easing": "cubic-bezier(0.45,0,0.55,1)",
+   "method": "squashY->0.1 with squashX 1.08 (squash), open overshoots to 1.04 (follow-through)",
+   "overlapMs": 0,
+   "note": "v3: hold 60 ms so closed pose survives 20 fps"
+  },
+  "saccade": {
+   "intervalMinMs": 1500,
+   "intervalMaxMs": 4000,
+   "amplitudeX": 10,
+   "amplitudeY": 5,
+   "rotationDeg": 6,
+   "anticipationDx": 3,
+   "arcDy": 4,
+   "overlapMs": 50
+  },
+  "wander": {
+   "retargetMinMs": 4000,
+   "retargetMaxMs": 8000,
+   "pauseMinMs": 2000,
+   "pauseMaxMs": 5000
+  },
+  "breathNight": {
+   "squashY": [
+    1.0,
+    0.97
+   ],
+   "periodMs": 4000
+  },
+  "fps": {
+   "loops": 30,
+   "gestures": 60
+  }
+ },
+ "sequences": {
+  "blink": {
+   "principles": [
+    "slow-in/out",
+    "squash & stretch",
+    "follow-through"
+   ],
+   "overlapMs": 0,
+   "keys": [
+    {
+     "t_ms": 0,
+     "params": {
+      "squashY": 1,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 70,
+     "params": {
+      "squashY": 0.1,
+      "squashX": 1.08
+     }
+    },
+    {
+     "t_ms": 130,
+     "params": {
+      "squashY": 0.1
+     }
+    },
+    {
+     "t_ms": 200,
+     "params": {
+      "squashY": 1.04,
+      "squashX": 0.98
+     }
+    },
+    {
+     "t_ms": 270,
+     "params": {
+      "squashY": 1,
+      "squashX": 1
+     }
+    }
+   ]
+  },
+  "wake": {
+   "principles": [
+    "anticipation (Schlitz presst sich zu)",
+    "squash & stretch (Strecken)",
+    "overlap",
+    "follow-through",
+    "slow-in/out"
+   ],
+   "overlapMs": 70,
+   "keys": [
+    {
+     "t_ms": 0,
+     "preset": "schlaeft"
+    },
+    {
+     "t_ms": 0,
+     "tile": "sleep"
+    },
+    {
+     "t_ms": 250,
+     "params": {
+      "squashY": 0.07,
+      "squashX": 1.42
+     }
+    },
+    {
+     "t_ms": 450,
+     "params": {
+      "squashY": 1.18,
+      "squashX": 0.88,
+      "rotation": 0,
+      "offsetY": -4
+     }
+    },
+    {
+     "t_ms": 450,
+     "tile": "default",
+     "clockMode": "small"
+    },
+    {
+     "t_ms": 700,
+     "params": {
+      "squashY": 0.95,
+      "squashX": 1.04,
+      "offsetY": 0
+     }
+    },
+    {
+     "t_ms": 750,
+     "params": {
+      "pairX": 0.55,
+      "pairY": 0.45,
+      "pairScale": 1
+     },
+     "note": "move only after clock has shrunk (never cross digits)"
+    },
+    {
+     "t_ms": 880,
+     "params": {
+      "squashY": 1,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 900,
+     "preset": "wach_neutral"
+    }
+   ]
+  },
+  "look_around": {
+   "principles": [
+    "anticipation",
+    "arcs",
+    "overlap",
+    "slow-in/out",
+    "follow-through"
+   ],
+   "overlapMs": 60,
+   "keys": [
+    {
+     "t_ms": 0,
+     "params": {
+      "offsetX": 3
+     }
+    },
+    {
+     "t_ms": 80,
+     "params": {
+      "offsetX": -8,
+      "offsetY": 4,
+      "rotation": -4
+     }
+    },
+    {
+     "t_ms": 260,
+     "params": {
+      "offsetX": -16,
+      "offsetY": 0,
+      "rotation": -8
+     }
+    },
+    {
+     "t_ms": 1100,
+     "params": {
+      "offsetX": -13
+     }
+    },
+    {
+     "t_ms": 1220,
+     "params": {
+      "offsetX": 0,
+      "offsetY": 5,
+      "rotation": 0
+     }
+    },
+    {
+     "t_ms": 1400,
+     "params": {
+      "offsetX": 16,
+      "offsetY": 0,
+      "rotation": 8
+     }
+    },
+    {
+     "t_ms": 2300,
+     "params": {
+      "offsetX": 0,
+      "offsetY": 0,
+      "rotation": 0
+     }
+    }
+   ]
+  },
+  "surprise": {
+   "principles": [
+    "anticipation",
+    "exaggeration (h:w 3.2)",
+    "squash & stretch",
+    "follow-through"
+   ],
+   "overlapMs": 40,
+   "keys": [
+    {
+     "t_ms": 0,
+     "params": {
+      "squashY": 0.8,
+      "squashX": 1.15
+     }
+    },
+    {
+     "t_ms": 120,
+     "preset": "ueberrascht"
+    },
+    {
+     "t_ms": 120,
+     "params": {
+      "squashY": 1.12,
+      "squashX": 0.9
+     }
+    },
+    {
+     "t_ms": 260,
+     "params": {
+      "squashY": 0.97,
+      "squashX": 1.03
+     }
+    },
+    {
+     "t_ms": 400,
+     "params": {
+      "squashY": 1,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 1600,
+     "preset": "wach_neutral"
+    }
+   ]
+  },
+  "bounce_happy": {
+   "principles": [
+    "squash & stretch",
+    "arcs",
+    "anticipation",
+    "follow-through",
+    "overlap"
+   ],
+   "overlapMs": 50,
+   "keys": [
+    {
+     "t_ms": 0,
+     "preset": "lacht"
+    },
+    {
+     "t_ms": 0,
+     "params": {
+      "squashY": 0.8,
+      "squashX": 1.15
+     }
+    },
+    {
+     "t_ms": 120,
+     "params": {
+      "pairY": 0.38,
+      "pairX": 0.47,
+      "squashY": 1.15,
+      "squashX": 0.9
+     }
+    },
+    {
+     "t_ms": 300,
+     "params": {
+      "pairY": 0.6,
+      "pairX": 0.5,
+      "squashY": 0.82,
+      "squashX": 1.18
+     }
+    },
+    {
+     "t_ms": 420,
+     "params": {
+      "pairY": 0.4,
+      "pairX": 0.53,
+      "squashY": 1.1,
+      "squashX": 0.92
+     }
+    },
+    {
+     "t_ms": 600,
+     "params": {
+      "pairY": 0.6,
+      "pairX": 0.5,
+      "squashY": 0.88,
+      "squashX": 1.1
+     }
+    },
+    {
+     "t_ms": 720,
+     "params": {
+      "squashY": 1,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 1500,
+     "preset": "wach_neutral",
+     "note": "the laugh holds for a moment, then the eyes are neutral again"
+    }
+   ]
+  },
+  "think_loop": {
+   "loop": true,
+   "periodMs": 1200,
+   "keys": [
+    {
+     "t_ms": 0,
+     "left": {
+      "fill": 0.55
+     },
+     "right": {
+      "offsetY": -8
+     }
+    },
+    {
+     "t_ms": 600,
+     "left": {
+      "fill": 0.7
+     },
+     "right": {
+      "offsetY": 0
+     }
+    },
+    {
+     "t_ms": 1200,
+     "left": {
+      "fill": 0.55
+     },
+     "right": {
+      "offsetY": -8
+     }
+    }
+   ],
+   "principles": [
+    "secondary action",
+    "slow-in/out"
+   ],
+   "returnMs": 60000
+  },
+  "alarm": {
+   "loop": true,
+   "periodMs": 400,
+   "maxMs": 10000,
+   "preset": "alarm",
+   "keys": [
+    {
+     "t_ms": 0,
+     "params": {
+      "squashX": 1,
+      "squashY": 1
+     }
+    },
+    {
+     "t_ms": 100,
+     "params": {
+      "squashX": 1.12,
+      "squashY": 0.88
+     }
+    },
+    {
+     "t_ms": 200,
+     "params": {
+      "squashX": 0.94,
+      "squashY": 1.1
+     }
+    },
+    {
+     "t_ms": 400,
+     "params": {
+      "squashX": 1,
+      "squashY": 1
+     }
+    }
+   ],
+   "principles": [
+    "exaggeration",
+    "squash & stretch",
+    "timing"
+   ],
+   "returnMs": 30000
+  },
+  "peek_right": {
+   "principles": [
+    "anticipation",
+    "overlap",
+    "follow-through"
+   ],
+   "overlapMs": 80,
+   "keys": [
+    {
+     "t_ms": 0,
+     "params": {
+      "pairX": 0.45,
+      "squashX": 0.94
+     }
+    },
+    {
+     "t_ms": 140,
+     "params": {
+      "pairX": 1.0,
+      "rotation": 10,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 2100,
+     "params": {
+      "pairX": 0.5,
+      "rotation": 0
+     }
+    }
+   ]
+  },
+  "message": {
+   "principles": [
+    "staging",
+    "anticipation",
+    "overlap",
+    "slow-in/out",
+    "follow-through",
+    "secondary action"
+   ],
+   "overlapMs": 60,
+   "keys": [
+    {
+     "t_ms": 0,
+     "preset": "hat_nachricht"
+    },
+    {
+     "t_ms": 0,
+     "params": {
+      "squashY": 0.9,
+      "squashX": 1.06
+     }
+    },
+    {
+     "t_ms": 200,
+     "params": {
+      "pairX": 0.08,
+      "pairY": 0.62,
+      "pairScale": 0.7,
+      "squashY": 1,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 300,
+     "bubble": {
+      "show": true,
+      "fromHeight": 0.3,
+      "toHeight": 1.0,
+      "durationMs": 420,
+      "easing": "cubic-bezier(0.34,1.56,0.64,1)"
+     }
+    },
+    {
+     "t_ms": 700,
+     "preset": "spricht"
+    },
+    {
+     "t_ms": 5200,
+     "bubble": {
+      "show": false,
+      "durationMs": 220,
+      "easing": "cubic-bezier(0.4,0,1,1)"
+     }
+    },
+    {
+     "t_ms": 5300,
+     "params": {
+      "pairX": 0.5,
+      "pairY": 0.56,
+      "pairScale": 1
+     }
+    },
+    {
+     "t_ms": 5400,
+     "preset": "wach_neutral"
+    }
+   ],
+   "clockMode": "hidden"
+  },
+  "sleep_close": {
+   "label": "A · Schwer blinzeln, dann zu (gewählt)",
+   "principles": [
+    "anticipation (2 schwere Blinzler)",
+    "timing (Schließen 300 ms ease-in)",
+    "squash & stretch (Setzen)",
+    "follow-through",
+    "secondary action (Atmen, z)"
+   ],
+   "overlapMs": 50,
+   "clockMode": "large",
+   "keys": [
+    {
+     "t_ms": 0,
+     "preset": "wach_neutral"
+    },
+    {
+     "t_ms": 0,
+     "clockMode": "large"
+    },
+    {
+     "t_ms": 0,
+     "params": {
+      "pairX": 0.88,
+      "pairY": 0.2,
+      "pairScale": 0.7
+     }
+    },
+    {
+     "t_ms": 700,
+     "params": {
+      "squashY": 0.4,
+      "squashX": 1.05
+     }
+    },
+    {
+     "t_ms": 1000,
+     "params": {
+      "squashY": 1,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 1400,
+     "params": {
+      "squashY": 0.35,
+      "squashX": 1.06
+     }
+    },
+    {
+     "t_ms": 1700,
+     "params": {
+      "squashY": 0.9,
+      "squashX": 1
+     }
+    },
+    {
+     "t_ms": 2100,
+     "params": {
+      "squashY": 0.12,
+      "squashX": 1.35,
+      "rotation": 7,
+      "offsetY": 10
+     },
+     "note": "decisive close"
+    },
+    {
+     "t_ms": 2400,
+     "params": {
+      "squashY": 0.09,
+      "squashX": 1.4
+     },
+     "note": "squash on landing"
+    },
+    {
+     "t_ms": 2700,
+     "params": {
+      "squashY": 0.12,
+      "squashX": 1.35
+     },
+     "note": "settle"
+    },
+    {
+     "t_ms": 2700,
+     "tile": "sleep"
+    },
+    {
+     "t_ms": 3000,
+     "breath": {
+      "amp": 0.02,
+      "periodMs": 4400
+     }
+    },
+    {
+     "t_ms": 3600,
+     "zz": true
+    }
+   ]
+  },
+  "sleep_droop": {
+   "label": "B · Absacken, dann zu (verworfen)",
+   "principles": [
+    "anticipation (Absacken)",
+    "follow-through (kurz wieder hoch)",
+    "timing (Schließen 300 ms ease-in)",
+    "squash & stretch",
+    "secondary action (Atmen, z)"
+   ],
+   "overlapMs": 80,
+   "clockMode": "large",
+   "keys": [
+    {
+     "t_ms": 0,
+     "preset": "wach_neutral"
+    },
+    {
+     "t_ms": 0,
+     "clockMode": "large"
+    },
+    {
+     "t_ms": 0,
+     "params": {
+      "pairX": 0.88,
+      "pairY": 0.2,
+      "pairScale": 0.7
+     }
+    },
+    {
+     "t_ms": 800,
+     "params": {
+      "squashY": 0.6,
+      "squashX": 1.06,
+      "rotation": 10,
+      "offsetY": 8
+     }
+    },
+    {
+     "t_ms": 1500,
+     "params": {
+      "squashY": 0.72,
+      "rotation": 6,
+      "offsetY": 4
+     },
+     "note": "catches itself"
+    },
+    {
+     "t_ms": 2000,
+     "params": {
+      "squashY": 0.12,
+      "squashX": 1.35,
+      "rotation": 7,
+      "offsetY": 10
+     },
+     "note": "decisive close"
+    },
+    {
+     "t_ms": 2300,
+     "params": {
+      "squashY": 0.09,
+      "squashX": 1.4
+     }
+    },
+    {
+     "t_ms": 2600,
+     "params": {
+      "squashY": 0.12,
+      "squashX": 1.35
+     }
+    },
+    {
+     "t_ms": 2600,
+     "tile": "sleep"
+    },
+    {
+     "t_ms": 2900,
+     "breath": {
+      "amp": 0.02,
+      "periodMs": 4400
+     }
+    },
+    {
+     "t_ms": 3500,
+     "zz": true
+    }
+   ],
+   "rejected": true
+  }
+ },
+ "easing": {
+  "standard": "cubic-bezier(0.2,0,0,1)",
+  "slowInOut": "cubic-bezier(0.45,0,0.55,1)",
+  "anticipate": "cubic-bezier(0.36,0,0.66,-0.56)",
+  "overshoot": "cubic-bezier(0.34,1.56,0.64,1)",
+  "exit": "cubic-bezier(0.4,0,1,1)",
+  "linear": "linear"
+ },
+ "springs": {
+  "snappy": {
+   "type": "spring",
+   "stiffness": 420,
+   "damping": 18
+  },
+  "soft": {
+   "type": "spring",
+   "stiffness": 140,
+   "damping": 14
+  },
+  "settle": {
+   "type": "spring",
+   "stiffness": 220,
+   "damping": 26
+  },
+  "wobble": {
+   "type": "spring",
+   "stiffness": 380,
+   "damping": 11
+  },
+  "drift": {
+   "type": "spring",
+   "stiffness": 60,
+   "damping": 12
+  }
+ },
+ "runtime": {
+  "targetFps": [
+   20,
+   30
+  ],
+  "integration": "fixed substeps of 1/120 s per frame, dt capped at 100 ms (no slow-motion at 20 fps)",
+  "minPoseHoldMs": 60,
+  "rules": [
+   "every pose a viewer must see is held >= 60 ms (>= 1 frame at 20 fps)",
+   "tweens/springs are sampled by wall time, never by frame count",
+   "no motion < 2 px amplitude or < 1 frame duration carries meaning",
+   "loops >= 600 ms period; secondary motion (breath, z) >= 2 s period"
+  ]
+ },
+ "sleep": {
+  "recommended": "sleep_close",
+  "variants": [
+   "sleep_close"
+  ],
+  "zz": {
+   "anchor": "left of the left slit, slightly below (x: left eye edge -40px, y: +36px); drifts up-right over the slits toward the tile's top-right corner, clipped to tile",
+   "count": 3,
+   "staggerMs": 800,
+   "periodMs": 2400,
+   "driftDx": 96,
+   "riseDy": -64,
+   "easing": "cubic-bezier(0.2,0,0.4,1)",
+   "size": [
+    18,
+    28
+   ],
+   "fadeIn": 0.15,
+   "fadeOutFrom": 0.6,
+   "properties": "opacity + position + font-size only, no blur",
+   "note": "v5: z drifts diagonally up-right away from the slits, grows slightly, fades out; 3 staggered loops"
+  },
+  "breath": "pairScale sin ±2 %, 4.4 s; eyes stay solid slits (no outline, no fill level)",
+  "dropped": "v3 lid/fill-lowering sequences removed (read as empty pill, too slow)",
+  "chosen": "sleep_close",
+  "rejected": {
+   "sleep_droop": "Variant B, rejected by Till 2026-10-16 (sequence kept for reference only)"
+  }
+ },
+ "messaging": {
+  "schema": {
+   "id": "string, unique",
+   "source": {
+    "botId": "string",
+    "name": "display, e.g. Familien-Chat",
+    "icon": "lucide name",
+    "color": "optional accent"
+   },
+   "priority": "info | normal | important | critical",
+   "type": "text | question | reminder | announcement",
+   "title": "optional, <= 40 chars",
+   "body": "plain text, preview truncated",
+   "actions": "[{id,label,style:primary|secondary,ack:true}] max 2 in habitat, 3 in takeover",
+   "createdAt": "ISO",
+   "ttlSec": "auto-expire; null = until acked",
+   "sticky": "bool: stays (badge/stack) until acknowledged",
+   "quietHours": "respect | override (only critical may override)",
+   "sound": "none | soft | chime | alarm (default derived from priority)",
+   "dedupeKey": "optional; same key replaces queued message",
+   "target": "device | room | all"
+  },
+  "presentation": {
+   "info": {
+    "surface": "badge",
+    "sound": "none",
+    "bubble": "never auto; shown in rotation only if habitat idle",
+    "defaultTtlSec": 3600
+   },
+   "normal": {
+    "surface": "bubble",
+    "clockMode": "small",
+    "sound": "soft",
+    "showMs": 12000,
+    "thenSurface": "badge",
+    "defaultTtlSec": 21600
+   },
+   "important": {
+    "surface": "bubble",
+    "clockMode": "small",
+    "tile": "notice",
+    "sound": "chime",
+    "showMs": 30000,
+    "repeatAfterMin": 10,
+    "thenSurface": "badge+sticky"
+   },
+   "critical": {
+    "surface": "takeover",
+    "clockMode": "hidden",
+    "tile": "critical",
+    "sound": "alarm",
+    "showMs": null,
+    "requiresAck": true
+   },
+   "typeRules": {
+    "question": "actions shown, waits up to showMs; unanswered -> badge, eyes preset wartet_auf_antwort",
+    "reminder": "tile calendar (teal) if source=calendar; snooze action 'In 10 min'",
+    "announcement": "no actions, auto-dismiss after showMs",
+    "text": "tap opens full text"
+   }
+  },
+  "queue": {
+   "oneAtATime": true,
+   "order": "priority desc, then createdAt asc",
+   "preempt": "critical preempts anything immediately; important waits for current bubble's min 4 s",
+   "stack": "behind current bubble show up to 2 offset cards + counter badge (total unread)",
+   "rotation": "idle habitat rotates unacked normal/info every 20 s for 8 s each, max 3 cycles",
+   "counter": "badge on habitat top-right = unacked count; 9+ cap",
+   "dedupe": "same dedupeKey replaces in place, no re-animation",
+   "expiry": "ttl expiry removes silently (bubble exits with exit easing)"
+  },
+  "night": {
+   "window": "quiet hours from template (default 22:00-07:00)",
+   "info_normal": "badge only, no sound, no eyes wake",
+   "important": "badge + eyes half-wake (doest) for 3 s, no sound",
+   "critical": "override: takeover + alarm sound, screen to full brightness",
+   "morning": "first touch after quiet hours: queued messages shown as stack"
+  },
+  "ack": {
+   "tapAction": "sends action id to bot via API, bubble exits, eyes preset freut_sich 600 ms",
+   "dismiss": "swipe left or 'Später' = snooze (re-queue after 30 min) unless type announcement",
+   "tapBody": "opens detail overlay",
+   "timeout": "after showMs -> badge (sticky) or dropped (non-sticky info/announcement)"
+  }
+ },
+ "changelog": [
+  {
+   "version": 6,
+   "date": "2026-11-03",
+   "change": "No outlines in any state (Till). outline=0 everywhere, outlineAuto and the outline tween removed; denkt_laedt (6) and wartet_auf_antwort (7.5) now show only the filled shape. Fill rounding uses full eye width."
+  }
+ ]
+}

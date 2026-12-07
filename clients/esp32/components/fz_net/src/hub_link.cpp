@@ -1,0 +1,156 @@
+#include "fz/net/hub_link.h"
+
+#include <cstring>
+
+#include "esp_log.h"
+#include "esp_websocket_client.h"
+#include "freertos/FreeRTOS.h"
+#include "fz/hub_address.h"
+#include "fz/net/mem_budget.h"
+#include "fz/net/psram_string.h"
+
+namespace fz::net {
+namespace {
+
+const char* const TAG = "fz_ws";
+constexpr std::size_t kMaxHeard = 16;
+// Payload assemble is in PSRAM; keep the client RX buffer small so it does not fight SDIO DMA.
+constexpr int kWsBufferBytes = 4 * 1024;
+
+}  // namespace
+
+struct HubLink::Impl {
+  esp_websocket_client_handle_t client = nullptr;
+  std::mutex mutex;
+  std::deque<Heard> heard;
+  PsramAssemble assemble;
+  std::uint32_t assemble_expected = 0;
+  bool open = false;
+
+  void push(Heard h) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (heard.size() >= kMaxHeard) heard.pop_front();
+    heard.push_back(std::move(h));
+  }
+};
+
+HubLink::HubLink() : impl_(new Impl) {}
+
+HubLink::~HubLink() {
+  hang_up();
+  delete impl_;
+  impl_ = nullptr;
+}
+
+esp_err_t HubLink::dial(const std::string& ws_url) {
+  hang_up();
+  if (!mem_allows_hub_dial()) {
+    mem_log("hub-dial-refuse");
+    ESP_LOGW(TAG, "refuse dial: DRAM/DMA below Phase E floor");
+    return ESP_ERR_NO_MEM;
+  }
+  fz::hub::ParsedUrl parsed;
+  if (!fz::hub::parse_ws_url(ws_url, &parsed)) {
+    ESP_LOGE(TAG, "bad hub url: %s", ws_url.c_str());
+    return ESP_ERR_INVALID_ARG;
+  }
+  url_ = ws_url;
+
+  esp_websocket_client_config_t cfg = {};
+  cfg.uri = url_.c_str();
+  cfg.buffer_size = kWsBufferBytes;
+  cfg.task_stack = 6 * 1024;
+  cfg.reconnect_timeout_ms = 10000;
+  cfg.network_timeout_ms = 10000;
+  // Session owns reconnect/backoff; the client should not redial on its own.
+  cfg.disable_auto_reconnect = true;
+
+  impl_->client = esp_websocket_client_init(&cfg);
+  if (impl_->client == nullptr) return ESP_ERR_NO_MEM;
+
+  auto handler = [](void* arg, esp_event_base_t, std::int32_t event_id, void* event_data) {
+    auto* self = static_cast<HubLink*>(arg);
+    auto* data = static_cast<esp_websocket_event_data_t*>(event_data);
+    switch (event_id) {
+      case WEBSOCKET_EVENT_CONNECTED:
+        self->impl_->open = true;
+        self->impl_->push({Heard::Kind::Opened, {}});
+        ESP_LOGI(TAG, "connected to %s", self->url_.c_str());
+        break;
+      case WEBSOCKET_EVENT_DATA:
+        if (data->op_code != 0x1) break;  // text only
+        if (data->payload_offset == 0) {
+          self->impl_->assemble.clear();
+          self->impl_->assemble_expected = static_cast<std::uint32_t>(data->payload_len);
+          if (!self->impl_->assemble.reserve(self->impl_->assemble_expected)) {
+            ESP_LOGE(TAG, "PSRAM assemble reserve failed (%u B)", self->impl_->assemble_expected);
+            self->impl_->assemble_expected = 0;
+            break;
+          }
+        }
+        if (self->impl_->assemble_expected == 0 && data->payload_offset > 0) break;
+        if (!self->impl_->assemble.append(static_cast<const char*>(data->data_ptr),
+                                          static_cast<std::size_t>(data->data_len))) {
+          ESP_LOGE(TAG, "PSRAM assemble append failed");
+          self->impl_->assemble.clear();
+          self->impl_->assemble_expected = 0;
+          break;
+        }
+        if (data->payload_offset + data->data_len >= data->payload_len) {
+          self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string()});
+          self->impl_->assemble_expected = 0;
+        }
+        break;
+      case WEBSOCKET_EVENT_DISCONNECTED:
+      case WEBSOCKET_EVENT_ERROR:
+        if (self->impl_->open) {
+          self->impl_->open = false;
+          self->impl_->push({Heard::Kind::Closed, {}});
+          ESP_LOGW(TAG, "socket closed (event %d)", static_cast<int>(event_id));
+        } else if (event_id == WEBSOCKET_EVENT_ERROR) {
+          self->impl_->push({Heard::Kind::Closed, {}});
+          ESP_LOGW(TAG, "socket error before open");
+        }
+        break;
+      default:
+        break;
+    }
+  };
+
+  esp_websocket_register_events(impl_->client, WEBSOCKET_EVENT_ANY, handler, this);
+  esp_err_t err = esp_websocket_client_start(impl_->client);
+  if (err != ESP_OK) {
+    esp_websocket_client_destroy(impl_->client);
+    impl_->client = nullptr;
+  }
+  return err;
+}
+
+void HubLink::send(const std::string& text) {
+  if (impl_->client == nullptr || !esp_websocket_client_is_connected(impl_->client)) return;
+  esp_websocket_client_send_text(impl_->client, text.c_str(), static_cast<int>(text.size()), pdMS_TO_TICKS(2000));
+}
+
+void HubLink::hang_up() {
+  if (impl_->client != nullptr) {
+    if (esp_websocket_client_is_connected(impl_->client)) {
+      esp_websocket_client_close(impl_->client, pdMS_TO_TICKS(1000));
+    }
+    esp_websocket_client_destroy(impl_->client);
+    impl_->client = nullptr;
+  }
+  impl_->open = false;
+  impl_->assemble.clear();
+  impl_->assemble_expected = 0;
+}
+
+std::deque<HubLink::Heard> HubLink::take() {
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  std::deque<Heard> out;
+  out.swap(impl_->heard);
+  return out;
+}
+
+bool HubLink::connected() const { return impl_ != nullptr && impl_->open; }
+
+}  // namespace fz::net

@@ -1,0 +1,7 @@
+.env
+.venv/
+out/
+samples/*.wav
+samples/*.s16le
+__pycache__/
+*.pyc

@@ -1,0 +1,709 @@
+{
+  "version": 1,
+  "note": "Scenarios on the rig runtime, run against assistant-motion.json in the parent directory. Taken from the Android unit tests (MotionTests.kt). A client passes when every expectation holds. See README.md for the vocabulary.",
+  "motion": "../assistant-motion.json",
+  "cases": [
+    {
+      "name": "the neutral pose has uneven pills",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "wach_neutral"
+            },
+            {
+              "probe": "left.h.value",
+              "approx": 95,
+              "tol": 0.01
+            },
+            {
+              "probe": "right.h.value",
+              "approx": 89.2,
+              "tol": 0.01
+            },
+            {
+              "probe": "left.shape",
+              "equals": "pill"
+            },
+            {
+              "probe": "tileState",
+              "equals": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "laughing swaps the shape through a squash",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "lacht",
+          "t": 0
+        },
+        {
+          "op": "advanceTo",
+          "t": 79
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.shape",
+              "equals": "pill"
+            },
+            {
+              "probe": "left.swapScale",
+              "lt": 0.35
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 80
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.shape",
+              "equals": "half"
+            },
+            {
+              "probe": "left.swapScale",
+              "approx": 0.2,
+              "tol": 0.03
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 160
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.shape",
+              "equals": "half"
+            },
+            {
+              "probe": "left.swapScale",
+              "approx": 1,
+              "tol": 0.03
+            },
+            {
+              "probe": "left.swapActive",
+              "equals": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sleep sinks to a slit, makes the clock large and starts the z",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "schlaeft",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "tileState",
+              "equals": "sleep"
+            },
+            {
+              "probe": "left.squashY.target",
+              "approx": 0.12,
+              "tol": 0.001
+            },
+            {
+              "probe": "pair.y.target",
+              "approx": 0.2,
+              "tol": 0.001
+            },
+            {
+              "probe": "clockLayout",
+              "equals": "large"
+            },
+            {
+              "probe": "clock.scale.target",
+              "approx": 4,
+              "tol": 0.001
+            },
+            {
+              "probe": "zzOn",
+              "equals": true
+            },
+            {
+              "probe": "pairLocked",
+              "equals": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "look_around turns both eyes the same way",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "playSequence",
+          "name": "look_around",
+          "t": 0
+        },
+        {
+          "op": "advanceTo",
+          "t": 300
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.offsetX.target",
+              "approx": -16,
+              "tol": 0.001
+            },
+            {
+              "probe": "right.offsetX.target",
+              "approx": -16,
+              "tol": 0.001
+            },
+            {
+              "probe": "left.rotation.target",
+              "approx": -8,
+              "tol": 0.001
+            },
+            {
+              "probe": "right.rotation.target",
+              "approx": -8,
+              "tol": 0.001
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "think_loop retargets the fill mid-cycle",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "playSequence",
+          "name": "think_loop",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.fill.target",
+              "approx": 0.55,
+              "tol": 0.001
+            },
+            {
+              "probe": "right.offsetY.target",
+              "approx": -8,
+              "tol": 0.001
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 240
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.fill.value",
+              "approx": 0.55,
+              "tol": 0.03
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 600
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.fill.target",
+              "approx": 0.7,
+              "tol": 0.001
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 840
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.fill.value",
+              "approx": 0.7,
+              "tol": 0.03
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "night breath replaces the idle gestures",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "set",
+          "night": true
+        },
+        {
+          "t": 0,
+          "expect": [
+            {
+              "probe": "breathScale",
+              "approx": 1,
+              "tol": 0.001
+            },
+            {
+              "probe": "needsFrames",
+              "equals": true
+            },
+            {
+              "probe": "gesture",
+              "equals": false
+            },
+            {
+              "probe": "frameIntervalMs",
+              "equals": 33
+            }
+          ]
+        },
+        {
+          "t": 2000,
+          "expect": [
+            {
+              "probe": "breathScale",
+              "approx": 0.97,
+              "tol": 0.001
+            }
+          ]
+        },
+        {
+          "t": 4000,
+          "expect": [
+            {
+              "probe": "breathScale",
+              "approx": 1,
+              "tol": 0.02
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a slider mirrors the cut and does not morph the shape",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "setRigParam",
+          "name": "fillCut",
+          "value": 22,
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.fillCut.target",
+              "approx": 22,
+              "tol": 0.001
+            },
+            {
+              "probe": "right.fillCut.target",
+              "approx": -22,
+              "tol": 0.001
+            }
+          ]
+        },
+        {
+          "op": "setShape",
+          "shape": "tri",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.shape",
+              "equals": "pill"
+            },
+            {
+              "probe": "left.shapePending",
+              "equals": "tri"
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 160
+        },
+        {
+          "expect": [
+            {
+              "probe": "left.shape",
+              "equals": "tri"
+            },
+            {
+              "probe": "right.shape",
+              "equals": "tri"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an unknown preset is ignored",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "not-a-preset",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "wach_neutral"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lookAt clamps to 0..1 and locks the pair",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "lookAt",
+          "x": 1.4,
+          "y": -0.2,
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "pair.x.target",
+              "approx": 1,
+              "tol": 0.001
+            },
+            {
+              "probe": "pair.y.target",
+              "approx": 0,
+              "tol": 0.001
+            },
+            {
+              "probe": "pairLocked",
+              "equals": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the clock is gone in 180 ms, before a bubble starts",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "clockLayout",
+              "equals": "small"
+            },
+            {
+              "probe": "clock.scale.value",
+              "approx": 1,
+              "tol": 0.01
+            }
+          ]
+        },
+        {
+          "op": "playSequence",
+          "name": "message",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "clockLayout",
+              "equals": "hidden"
+            },
+            {
+              "probe": "clock.scale.target",
+              "approx": 0,
+              "tol": 0.001
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 179
+        },
+        {
+          "expect": [
+            {
+              "probe": "clock.scale.value",
+              "gt": 0.02
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 180
+        },
+        {
+          "expect": [
+            {
+              "probe": "clock.scale.value",
+              "approx": 0,
+              "tol": 0.05
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 200
+        },
+        {
+          "expect": [
+            {
+              "probe": "pair.x.target",
+              "approx": 0.08,
+              "tol": 0.02
+            },
+            {
+              "probe": "pair.scale.target",
+              "approx": 0.7,
+              "tol": 0.02
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sleep_close turns the z on after 3600 ms and they drift up and right",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "playSequence",
+          "name": "sleep_close",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "clockLayout",
+              "equals": "large"
+            },
+            {
+              "probe": "zzOn",
+              "equals": false
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 3600
+        },
+        {
+          "expect": [
+            {
+              "probe": "zzOn",
+              "equals": true
+            },
+            {
+              "probe": "zz.0.dx@0",
+              "approx": 0,
+              "tol": 0.001
+            },
+            {
+              "probe": "zz.0.opacity@0",
+              "approx": 0,
+              "tol": 0.001
+            },
+            {
+              "probe": "zz.1.present@0",
+              "equals": false
+            },
+            {
+              "probe": "zz.0.dx@1200",
+              "gt": 0
+            },
+            {
+              "probe": "zz.0.dy@1200",
+              "lt": 0
+            },
+            {
+              "probe": "zz.0.size@1200",
+              "between": [
+                18,
+                28
+              ]
+            },
+            {
+              "probe": "zz.0.opacity@2200",
+              "lt": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wake ends the z that sleep started",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "schlaeft",
+          "t": 0
+        },
+        {
+          "expect": [
+            {
+              "probe": "zzOn",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "op": "playSequence",
+          "name": "wake",
+          "t": 100
+        },
+        {
+          "op": "advanceTo",
+          "t": 500
+        },
+        {
+          "expect": [
+            {
+              "probe": "zzOn",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 1100
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "wach_neutral"
+            },
+            {
+              "probe": "zzOn",
+              "equals": false
+            },
+            {
+              "probe": "tileState",
+              "equals": "default"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bounce_happy laughs, then the eyes are neutral again",
+      "seed": 1,
+      "steps": [
+        {
+          "op": "start",
+          "t": 0
+        },
+        {
+          "op": "applyPreset",
+          "name": "wach_neutral",
+          "t": 0
+        },
+        {
+          "op": "playSequence",
+          "name": "bounce_happy",
+          "t": 0
+        },
+        {
+          "op": "advanceTo",
+          "t": 700
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "lacht"
+            }
+          ]
+        },
+        {
+          "op": "advanceTo",
+          "t": 1600
+        },
+        {
+          "expect": [
+            {
+              "probe": "activePreset",
+              "equals": "wach_neutral"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

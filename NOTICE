@@ -1,0 +1,37 @@
+Fernanzeiger
+
+Required Notice: Copyright (c) 2026 Till Maessen (https://github.com/TillMatthis/fernanzeiger)
+
+
+Licences in this repository
+
+Code, documentation and pictures: LICENSE.
+  Copyright Till Maessen. All rights reserved. Viewing the source for
+  evaluation is permitted. Any use, copying, modification or distribution
+  requires prior written permission. Beta access on request.
+  This covers everything except the 3D print files under hardware/.
+  That includes hub/, clients/ (except vendored third-party files listed
+  below), protocol/, deploy/, design/tokens.json and design/motion/,
+  docs/ (including the pictures in docs/media/), and the scripts.
+
+3D print files: hardware/LICENSE.
+  Private, non-commercial printing for personal use is allowed.
+  Redistribution, selling, re-uploading and publishing modified versions
+  are not allowed. This covers the wall-case model, the stl/ kits, and
+  case-hooks/. case-hooks/LICENSE.txt points at the same text.
+
+Beta access or any other use: nachricht@tillmaessen.de.
+
+
+Third-party parts, under their own licences
+
+  Fonts: Gravitas One, Libre Franklin and Source Code Pro, SIL Open Font
+    License 1.1 (design/fonts/*/OFL.txt, design/fonts/source-code-pro/LICENSE.md).
+  Icons: Lucide, ISC License (design/icons/lucide/LICENSE).
+  doctest: MIT License (clients/esp32/host/third_party/doctest/).
+  LVGL: MIT License. Fetched at build time, not stored in this repository.
+  Gradle wrapper (clients/android/gradlew, gradlew.bat, gradle/wrapper/):
+    Apache License 2.0.
+  Libraries that Cargo, Gradle and the ESP-IDF component manager download
+    (for example axum, tokio, OkHttp and the Waveshare board support package)
+    are not part of this repository and keep their own licences.

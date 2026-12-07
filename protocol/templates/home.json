@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "frame_id": "fernanzeiger-flur-eg",
+  "pages": [
+    {"id": "home", "title": "Home", "hidden": false, "type": "grid", "widgets": [
+      {"id": "uhr", "kind": "clock", "entity_id": null, "col": 0, "row": 0, "w": 4, "h": 2, "options": {"tint": "cream", "show_date": true, "show_week": true, "greeting": "Hallo"}},
+      {"id": "wetter", "kind": "weather", "entity_id": "weather.forecast_home", "col": 4, "row": 0, "w": 2, "h": 2, "options": {"tint": "indigo", "forecast_days": 3, "label": "Wetter"}},
+      {"id": "licht_wohnen", "kind": "light", "entity_id": "light.wohnzimmer", "col": 0, "row": 2, "w": 1, "h": 1, "options": {"label": "Wohnen", "presets": [0, 25, 50, 75, 100]}},
+      {"id": "licht_kueche", "kind": "light", "entity_id": "light.kueche", "col": 1, "row": 2, "w": 1, "h": 1, "options": {"label": "Küche", "presets": [0, 25, 50, 75, 100]}},
+      {"id": "klima_wohnen", "kind": "climate", "entity_id": "climate.wohnzimmer", "col": 2, "row": 2, "w": 2, "h": 1, "options": {"label": "Wohnzimmer", "show_target": true}},
+      {"id": "termin", "kind": "calendar", "entity_id": "calendar.familie", "col": 4, "row": 2, "w": 2, "h": 1, "options": {"mode": "next", "label": "Nächster Termin"}},
+      {"id": "filmabend", "kind": "scene", "entity_id": "scene.filmabend", "col": 0, "row": 3, "w": 1, "h": 1, "options": {"tint": "khaki", "label": "Szene"}},
+      {"id": "haustuer", "kind": "status", "entity_id": "lock.haustuer", "col": 1, "row": 3, "w": 1, "h": 1, "options": {"label": "Haustür", "icon": "lock"}},
+      {"id": "strom", "kind": "sensor", "entity_id": "sensor.energie_heute", "col": 2, "row": 3, "w": 2, "h": 1, "options": {"tint": "lime", "label": "Strom heute", "unit": "kWh", "secondary": ["sensor.pv_heute", "sensor.netz_saldo_heute"]}},
+      {"id": "rollos_eg", "kind": "cover", "entity_id": "cover.erdgeschoss", "col": 4, "row": 3, "w": 2, "h": 1, "options": {"label": "Rollos Erdgeschoss", "buttons": ["open", "close"]}}
+    ]},
+    {"id": "wohnen", "title": "Wohnzimmer", "hidden": false, "type": "grid", "widgets": []},
+    {"id": "kueche", "title": "Küche", "hidden": false, "type": "grid", "widgets": []},
+    {"id": "schlafen", "title": "Schlafen", "hidden": false, "type": "grid", "widgets": []},
+    {"id": "kalender", "title": "Familienkalender", "hidden": false, "type": "fullscreen", "widgets": [
+      {"id": "woche", "kind": "calendar", "entity_id": "calendar.familie", "col": 0, "row": 0, "w": 6, "h": 4, "options": {"mode": "week", "hours": [7, 21], "people": {"Demo A": "indigo", "Demo B": "magenta", "Demo C": "amber", "Demo D": "lime", "Alle": "khaki"}}}
+    ]},
+    {"id": "kamera", "title": "Kamera Einfahrt", "hidden": true, "type": "fullscreen", "widgets": []},
+    {"id": "technik", "title": "Technik", "hidden": true, "type": "grid", "widgets": []},
+    {"id": "gast", "title": "Gästemodus", "hidden": true, "type": "grid", "widgets": []}
+  ],
+  "rail": [
+    {"page": "home", "icon": "house", "label": "Home"},
+    {"page": "wohnen", "icon": "sofa", "label": "Wohnen"},
+    {"page": "kueche", "icon": "utensils", "label": "Küche"},
+    {"page": "schlafen", "icon": "bed", "label": "Schlafen"},
+    {"page": "kalender", "icon": "calendar", "label": "Kalender"},
+    {"page": "__overview", "icon": "layout-grid", "label": "Alles", "position": "bottom"}
+  ],
+  "idle": {"home_page": "home", "timeout_s": 60},
+  "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+}

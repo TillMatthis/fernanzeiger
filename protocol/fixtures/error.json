@@ -1,0 +1,10 @@
+{
+  "t": "error",
+  "v": 1,
+  "seq": 1,
+  "body": {
+    "code": "version_mismatch",
+    "text": "unsupported protocol version",
+    "peer_v": 2
+  }
+}

@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "v1.schema.json",
+  "title": "Fernanzeiger protocol v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["t", "v", "seq"],
+  "properties": {
+    "t": {
+      "enum": [
+        "hello",
+        "command",
+        "snapshot",
+        "entity_delta",
+        "ack",
+        "alert",
+        "config",
+        "forecast",
+        "calendar",
+        "theme",
+        "assistant",
+        "event",
+        "message_show",
+        "message_clear",
+        "message_ack",
+        "error"
+      ]
+    },
+    "v": { "const": 1 },
+    "seq": { "type": "integer", "minimum": 1 },
+    "body": true
+  },
+  "allOf": [
+    { "$ref": "#/$defs/whenHello" },
+    { "$ref": "#/$defs/whenCommand" },
+    { "$ref": "#/$defs/whenSnapshot" },
+    { "$ref": "#/$defs/whenEntityDelta" },
+    { "$ref": "#/$defs/whenAck" },
+    { "$ref": "#/$defs/whenAlert" },
+    { "$ref": "#/$defs/whenConfig" },
+    { "$ref": "#/$defs/whenForecast" },
+    { "$ref": "#/$defs/whenCalendar" },
+    { "$ref": "#/$defs/whenTheme" },
+    { "$ref": "#/$defs/whenAssistant" },
+    { "$ref": "#/$defs/whenEvent" },
+    { "$ref": "#/$defs/whenMessageShow" },
+    { "$ref": "#/$defs/whenMessageClear" },
+    { "$ref": "#/$defs/whenMessageAck" },
+    { "$ref": "#/$defs/whenError" }
+  ],
+  "$defs": {
+    "nonEmpty": { "type": "string", "minLength": 1 },
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+    "entityKind": {
+      "enum": [
+        "light",
+        "switch",
+        "sensor",
+        "binary_sensor",
+        "climate",
+        "scene",
+        "cover",
+        "fan",
+        "todo"
+      ]
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "state"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "kind": { "$ref": "#/$defs/entityKind" },
+        "name": { "$ref": "#/$defs/nonEmpty" },
+        "state": { "type": "string" },
+        "brightness": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "position": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "current_temperature": { "type": "number" },
+        "target_temperature": { "type": "number" },
+        "hvac_action": { "$ref": "#/$defs/nonEmpty" },
+        "unit": { "$ref": "#/$defs/nonEmpty" },
+        "device_class": { "$ref": "#/$defs/nonEmpty" }
+      }
+    },
+    "templateFile": {
+      "description": "Per-frame template. The standalone file schema is template.schema.json.",
+      "type": "object"
+    },
+    "hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame_id", "app_version", "protocol_version", "screen"],
+      "properties": {
+        "frame_id": { "$ref": "#/$defs/nonEmpty" },
+        "app_version": { "$ref": "#/$defs/nonEmpty" },
+        "protocol_version": { "const": 1 },
+        "screen": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height"],
+          "properties": {
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "features": {
+          "description": "Optional. What the client can do beyond the v1 baseline. The hub sends a feature's message or field only to a client that lists it. Unknown names are accepted and ignored.",
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/nonEmpty" }
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "name", "entity_id", "service", "data"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/nonEmpty" },
+        "name": { "const": "call_service" },
+        "entity_id": { "$ref": "#/$defs/nonEmpty" },
+        "service": { "$ref": "#/$defs/nonEmpty" },
+        "data": { "type": "object" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entities", "layout"],
+      "properties": {
+        "entities": { "type": "array", "items": { "$ref": "#/$defs/entity" } },
+        "layout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id"],
+          "properties": { "id": { "$ref": "#/$defs/nonEmpty" } }
+        }
+      }
+    },
+    "entityDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entities"],
+      "properties": {
+        "entities": { "type": "array", "items": { "$ref": "#/$defs/entity" } }
+      }
+    },
+    "ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "ok"],
+      "properties": {
+        "request_id": { "$ref": "#/$defs/nonEmpty" },
+        "ok": { "type": "boolean" },
+        "error": { "$ref": "#/$defs/nonEmpty" }
+      },
+      "oneOf": [
+        {
+          "properties": { "ok": { "const": true } },
+          "not": { "required": ["error"] }
+        },
+        {
+          "properties": { "ok": { "const": false } },
+          "required": ["error"]
+        }
+      ]
+    },
+    "alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "title", "text"],
+      "properties": {
+        "level": { "enum": ["info", "nudge", "urgent"] },
+        "title": { "$ref": "#/$defs/nonEmpty" },
+        "text": { "$ref": "#/$defs/nonEmpty" },
+        "ttl_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["night_mode"],
+      "properties": {
+        "night_mode": { "enum": ["auto", "on", "off"] },
+        "profile": {
+          "description": "Id of the screen profile the hub chose from hello.screen (protocol/profiles). Sent only to a frame that listed layout_profile in hello.features.",
+          "$ref": "#/$defs/nonEmpty"
+        },
+        "template": { "$ref": "#/$defs/templateFile" }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "background", "foreground", "accent"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "background": { "$ref": "#/$defs/color" },
+        "foreground": { "$ref": "#/$defs/color" },
+        "accent": { "$ref": "#/$defs/color" }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "text"],
+      "properties": {
+        "code": {
+          "enum": [
+            "version_mismatch",
+            "inconsistent_version",
+            "reserved_seq",
+            "malformed",
+            "unknown_type",
+            "unknown_command",
+            "wrong_direction",
+            "seq_gap"
+          ]
+        },
+        "text": { "$ref": "#/$defs/nonEmpty" },
+        "peer_v": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "whenHello": {
+      "if": { "properties": { "t": { "const": "hello" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/hello" } } }
+    },
+    "whenCommand": {
+      "if": { "properties": { "t": { "const": "command" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/command" } } }
+    },
+    "whenSnapshot": {
+      "if": { "properties": { "t": { "const": "snapshot" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/snapshot" } } }
+    },
+    "whenEntityDelta": {
+      "if": { "properties": { "t": { "const": "entity_delta" } }, "required": ["t"] },
+      "then": {
+        "required": ["body"],
+        "properties": { "body": { "$ref": "#/$defs/entityDelta" } }
+      }
+    },
+    "whenAck": {
+      "if": { "properties": { "t": { "const": "ack" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/ack" } } }
+    },
+    "whenAlert": {
+      "if": { "properties": { "t": { "const": "alert" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/alert" } } }
+    },
+    "whenConfig": {
+      "if": { "properties": { "t": { "const": "config" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/config" } } }
+    },
+    "whenForecast": {
+      "if": { "properties": { "t": { "const": "forecast" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "type": "object" } } }
+    },
+    "whenCalendar": {
+      "if": { "properties": { "t": { "const": "calendar" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "type": "object" } } }
+    },
+    "assistant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": { "$ref": "#/$defs/nonEmpty" },
+        "sequence": { "$ref": "#/$defs/nonEmpty" },
+        "look": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y"],
+          "properties": {
+            "x": { "type": "number", "minimum": 0, "maximum": 1 },
+            "y": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "clock": { "enum": ["auto", "large", "small", "hidden"] }
+      },
+      "anyOf": [
+        { "required": ["preset"] },
+        { "required": ["sequence"] },
+        { "required": ["look"] },
+        { "required": ["clock"] }
+      ]
+    },
+    "panelEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "widget_id"],
+      "properties": {
+        "name": { "const": "tap" },
+        "widget_id": { "$ref": "#/$defs/nonEmpty" }
+      }
+    },
+    "whenAssistant": {
+      "if": { "properties": { "t": { "const": "assistant" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/assistant" } } }
+    },
+    "whenEvent": {
+      "if": { "properties": { "t": { "const": "event" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/panelEvent" } } }
+    },
+    "whenTheme": {
+      "if": { "properties": { "t": { "const": "theme" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/theme" } } }
+    },
+    "messageShow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "priority", "surface", "sender", "unread"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "text": { "$ref": "#/$defs/nonEmpty" },
+        "title": { "$ref": "#/$defs/nonEmpty" },
+        "priority": { "enum": ["info", "normal", "important", "critical"] },
+        "surface": { "enum": ["badge", "bubble", "takeover"] },
+        "sender": { "$ref": "#/$defs/nonEmpty" },
+        "show_ms": { "type": "integer", "minimum": 0 },
+        "unread": { "type": "integer", "minimum": 0 },
+        "eyes": { "$ref": "#/$defs/nonEmpty" },
+        "coalesced": { "type": "boolean" }
+      }
+    },
+    "messageClear": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reason"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmpty" },
+        "reason": { "enum": ["ack", "expired", "deleted", "replaced"] }
+      }
+    },
+    "messageAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": { "id": { "$ref": "#/$defs/nonEmpty" } }
+    },
+    "whenMessageShow": {
+      "if": { "properties": { "t": { "const": "message_show" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageShow" } } }
+    },
+    "whenMessageClear": {
+      "if": { "properties": { "t": { "const": "message_clear" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageClear" } } }
+    },
+    "whenMessageAck": {
+      "if": { "properties": { "t": { "const": "message_ack" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageAck" } } }
+    },
+    "whenError": {
+      "if": { "properties": { "t": { "const": "error" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/error" } } }
+    }
+  }
+}

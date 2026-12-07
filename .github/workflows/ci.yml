@@ -1,0 +1,82 @@
+# Sanity CI: hub, Android frame unit checks, ESP32 host tests.
+# No remote firmware build (flash locally when needed). No APK upload.
+#
+# Triggers are on for a public repo. The jobs use no secrets and the token
+# stays contents:read, so a pull_request from a fork cannot read credentials.
+# workflow_dispatch remains for a manual run.
+#   scripts/voice_v1a_smoke.sh
+#   or Actions → ci → Run workflow
+
+name: ci
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+        with:
+          components: rustfmt, clippy
+      - name: libc++ for Cactus Whistle FFI
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libc++-dev libc++abi-dev
+      - name: fmt
+        working-directory: hub
+        run: cargo fmt --check
+      - name: clippy
+        working-directory: hub
+        run: cargo clippy --workspace --locked -- -D warnings
+      - name: test
+        working-directory: hub
+        run: cargo test --workspace --locked
+
+  frame-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-35" "build-tools;34.0.0"
+      - name: lint and unit tests
+        working-directory: clients/android
+        run: ./gradlew lint testDebugUnitTest
+
+  # Portable ESP32 core + LVGL-in-memory UI tests (clients/esp32/host/ui/golden/). No board.
+  esp32-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: zlib for the PNG files
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev
+      - name: configure
+        run: cmake -S clients/esp32/host -B build/esp32-host -DFZ_SANITIZE=ON
+      - name: build
+        run: cmake --build build/esp32-host --parallel
+      - name: test
+        env:
+          FZ_RENDER_DIR: ${{ runner.temp }}/ui-diff
+        run: |
+          mkdir -p "$FZ_RENDER_DIR"
+          ctest --test-dir build/esp32-host --output-on-failure
+      - name: pictures that differ from ui/golden
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-ui-diff
+          path: ${{ runner.temp }}/ui-diff
+          if-no-files-found: ignore

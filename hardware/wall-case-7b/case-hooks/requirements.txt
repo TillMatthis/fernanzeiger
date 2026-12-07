@@ -1,0 +1,7 @@
+cadquery>=2.4
+trimesh
+numpy
+matplotlib
+shapely
+networkx
+scipy

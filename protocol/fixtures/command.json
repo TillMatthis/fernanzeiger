@@ -1,0 +1,14 @@
+{
+  "t": "command",
+  "v": 1,
+  "seq": 2,
+  "body": {
+    "request_id": "req-1",
+    "name": "call_service",
+    "entity_id": "light.kitchen",
+    "service": "light.turn_on",
+    "data": {
+      "brightness_pct": 40
+    }
+  }
+}

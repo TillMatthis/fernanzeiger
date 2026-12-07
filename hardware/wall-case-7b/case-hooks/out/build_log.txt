@@ -1,0 +1,44 @@
+unit 109.3 x 178.2 mm, 25.1 mm from the wall (plate 2.5, gap 1.0, case 21.6)
+  join hook: 5 site(s)
+  front symmetric: board shift u/v +2.36/+0.27 mm
+  solid wall L/R 7.11/2.40 mm, B/T 2.94/2.40 mm (min 2.4)
+  white rim L/R 11.03/11.03 mm, B/T 13.90/8.94 mm
+  lip over glass L/R 3.62/8.33 mm, B/T 2.66/6.24 mm (reveal 0.40)
+  bezel        109.3 x  178.2 x  21.6 mm, 51.4 cm3
+  back_cover    99.4 x  173.5 x  10.4 mm, 40.7 cm3
+  plate         87.0 x  147.0 x   8.0 mm, 26.4 cm3
+/tmp/cq-venv/lib/python3.12/site-packages/cadquery/utils.py:82: FutureWarning: save will be removed in the next release.
+  warn(f"{f.__name__} will be removed in the next release.", FutureWarning)
+plates [109.27999878 178.22000122  21.60000028] [196.37000265 173.52999878  10.39999962]
+plate1 3525 [109.27999878 178.22000122  23.60000028]
+plate2 3525 [196.37000265 173.52999878  12.39999962]
+coupon plate [76.74999905 26.44008255 14.89999962]
+[
+ {
+  "variant": 1,
+  "arm_h": 1.0,
+  "arm_h_tip": 0.75,
+  "strain_pct": 1.31,
+  "P_N": 5.7,
+  "push_on_N": 8.6,
+  "pull_off_N": 23.8
+ },
+ {
+  "variant": 2,
+  "arm_h": 1.2,
+  "arm_h_tip": 0.9,
+  "strain_pct": 1.57,
+  "P_N": 9.9,
+  "push_on_N": 15.0,
+  "pull_off_N": 41.5
+ },
+ {
+  "variant": 3,
+  "arm_h": 1.4,
+  "arm_h_tip": 1.05,
+  "strain_pct": 1.84,
+  "P_N": 15.9,
+  "push_on_N": 24.1,
+  "pull_off_N": 66.7
+ }
+]

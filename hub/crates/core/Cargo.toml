@@ -1,0 +1,12 @@
+[package]
+name = "fernanzeiger-core"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Entity model for the Fernanzeiger hub."
+
+[dependencies]
+serde_json.workspace = true

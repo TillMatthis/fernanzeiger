@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Talk to the Fernanzeiger HTTP API.
+# FERNANZEIGER_API_URL  default http://127.0.0.1:8787
+# FERNANZEIGER_API_TOKEN  required
+set -euo pipefail
+
+base="${FERNANZEIGER_API_URL:-http://127.0.0.1:8787}"
+token="${FERNANZEIGER_API_TOKEN:-}"
+if [[ -z "$token" ]]; then
+  echo "FERNANZEIGER_API_TOKEN is unset" >&2
+  exit 1
+fi
+
+usage() {
+  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio info|normal|important|critical] | fz assistant <preset>" >&2
+  exit 2
+}
+
+cmd="${1:-}"
+shift || true
+
+auth=(-H "Authorization: Bearer ${token}" -H "Accept: application/json")
+
+case "$cmd" in
+  frames)
+    curl -fsS "${auth[@]}" "${base}/api/v1/frames"
+    echo
+    ;;
+  state)
+    curl -fsS "${auth[@]}" "${base}/api/v1/state"
+    echo
+    ;;
+  events)
+    curl -NsS "${auth[@]}" -H "Accept: text/event-stream" "${base}/api/v1/events"
+    ;;
+  msg)
+    prio="normal"
+    title=""
+    frame=""
+    ttl=""
+    dedupe=""
+    sender=""
+    text=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --prio) prio="${2:-}"; shift 2 ;;
+        --title) title="${2:-}"; shift 2 ;;
+        --frame) frame="${2:-}"; shift 2 ;;
+        --ttl) ttl="${2:-}"; shift 2 ;;
+        --dedupe) dedupe="${2:-}"; shift 2 ;;
+        --sender) sender="${2:-}"; shift 2 ;;
+        --*) echo "unknown argument: $1" >&2; usage ;;
+        *)
+          if [[ -n "$text" ]]; then
+            text="$text $1"
+          else
+            text="$1"
+          fi
+          shift
+          ;;
+      esac
+    done
+    if [[ -z "$text" ]]; then
+      usage
+    fi
+    body="$(python3 - "$text" "$prio" "$title" "$frame" "$ttl" "$dedupe" "$sender" <<'PY'
+import json, sys
+text, prio, title, frame, ttl, dedupe, sender = sys.argv[1:]
+body = {"text": text, "priority": prio or "normal"}
+if title:
+    body["title"] = title
+if frame:
+    body["frame"] = frame
+if ttl:
+    body["ttl_s"] = int(ttl)
+if dedupe:
+    body["dedupe_key"] = dedupe
+if sender:
+    body["sender"] = sender
+print(json.dumps(body))
+PY
+)"
+    curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/messages"
+    echo
+    ;;
+  assistant)
+    frame="all"
+    preset=""
+    sequence=""
+    look=""
+    clock=""
+    if [[ $# -eq 1 && "$1" != --* ]]; then
+      preset="$1"
+    else
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --frame) frame="${2:-}"; shift 2 ;;
+          --preset) preset="${2:-}"; shift 2 ;;
+          --sequence) sequence="${2:-}"; shift 2 ;;
+          --look) look="${2:-}"; shift 2 ;;
+          --clock) clock="${2:-}"; shift 2 ;;
+          *) echo "unknown argument: $1" >&2; usage ;;
+        esac
+      done
+    fi
+    if [[ -z "$preset" && -z "$sequence" && -z "$look" && -z "$clock" ]]; then
+      usage
+    fi
+    body="$(python3 - "$frame" "$preset" "$sequence" "$look" "$clock" <<'PY'
+import json, sys
+frame, preset, sequence, look, clock = sys.argv[1:]
+body = {"frame": frame or "all"}
+if preset:
+    body["preset"] = preset
+if sequence:
+    body["sequence"] = sequence
+if look:
+    x, y = look.split(",", 1)
+    body["look"] = {"x": float(x), "y": float(y)}
+if clock:
+    body["clock"] = clock
+print(json.dumps(body))
+PY
+)"
+    curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/assistant"
+    echo
+    ;;
+  *)
+    usage
+    ;;
+esac

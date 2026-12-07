@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fernanzeiger</string>
+    <string name="hub_address_title">Hub address</string>
+    <string name="hub_address_message">Leave this empty to discover the hub on the LAN.</string>
+    <string name="hub_address_hint">ws://192.0.2.20:8787/frame</string>
+    <string name="hub_address_save">Save</string>
+    <string name="hub_address_cancel">Cancel</string>
+    <string name="hub_address_invalid">Use a ws:// or wss:// address</string>
+    <string name="assistant_debug_title">Assistent</string>
+    <string name="assistant_close">Schließen</string>
+    <string name="assistant_presets">Presets</string>
+    <string name="assistant_sequences">Sequenzen</string>
+    <string name="assistant_tile">Kachel</string>
+    <string name="assistant_idle">Idle</string>
+    <string name="assistant_params">Rig</string>
+    <string name="assistant_night">Nacht</string>
+    <string name="assistant_board">Preset-Farbe</string>
+    <string name="assistant_blink">Blinzeln</string>
+    <string name="assistant_saccade">Sakkade</string>
+    <string name="assistant_wander">Wandern</string>
+    <string name="assistant_fill_from">Füllrichtung</string>
+    <string name="assistant_fill_top">Füllung von oben</string>
+    <string name="assistant_fill_bottom">Füllung von unten</string>
+</resources>

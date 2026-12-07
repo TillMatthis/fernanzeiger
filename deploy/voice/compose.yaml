@@ -1,0 +1,44 @@
+# V0 voice engines on the hub host (homeserver). No panel required.
+# See deploy/voice/README.md.
+#
+#   cp .env.example .env   # set HA_TOKEN and HA_WS_URI
+#   docker compose up -d
+#   python3 measure.py --wav samples/licht_kueche_aus.wav
+
+services:
+  piper:
+    image: rhasspy/wyoming-piper:1.6.3
+    restart: unless-stopped
+    ports:
+      - "10200:10200"
+    volumes:
+      - piper-data:/data
+    command:
+      - --voice
+      - de_DE-thorsten-medium
+
+  speech-to-phrase:
+    image: rhasspy/wyoming-speech-to-phrase:1.4.3
+    restart: unless-stopped
+    ports:
+      - "10300:10300"
+    volumes:
+      - stp-models:/models
+      - stp-train:/train
+      - ./custom_sentences:/custom_sentences:ro
+    environment:
+      HA_WS_URI: ${HA_WS_URI:?set HA_WS_URI in .env}
+      HA_TOKEN: ${HA_TOKEN:?set HA_TOKEN in .env}
+    command:
+      - --hass-websocket-uri
+      - ${HA_WS_URI}
+      - --hass-token
+      - ${HA_TOKEN}
+      - --retrain-on-start
+      - --custom-sentences-dir
+      - /custom_sentences
+
+volumes:
+  piper-data:
+  stp-models:
+  stp-train:

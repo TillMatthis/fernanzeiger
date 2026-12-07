@@ -1,0 +1,15 @@
+{
+  "t": "hello",
+  "v": 1,
+  "seq": 1,
+  "body": {
+    "frame_id": "panel-kitchen",
+    "app_version": "0.1.0",
+    "protocol_version": 1,
+    "screen": {
+      "width": 1280,
+      "height": 800
+    },
+    "features": ["layout_profile"]
+  }
+}

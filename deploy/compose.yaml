@@ -1,0 +1,35 @@
+# Hub image (homeserver / LAN host).
+# network_mode: host is required so the mDNS advertisement can multicast
+# on the LAN. Published ports are ignored in this mode.
+#
+# One-time on the server:
+#   cp deploy/.env.example deploy/.env   # fill HA / voice secrets
+#   docker compose -f deploy/compose.yaml up --build -d
+#
+# After that: git pull && docker compose -f deploy/compose.yaml up --build -d
+# Templates are always mounted from protocol/templates (live-set filter).
+
+services:
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    # Secrets: create once with `cp deploy/.env.example deploy/.env` then edit.
+    env_file:
+      - .env
+    environment:
+      FERNANZEIGER_BIND: "0.0.0.0:8787"
+      # Always on — without this the panel gets the full HA catalog (~500+ entities).
+      FERNANZEIGER_TEMPLATES: "/etc/fernanzeiger/templates"
+      # Secrets / LAN URLs: set in deploy/.env (see .env.example). Compose merges them.
+      # FERNANZEIGER_HA_URL, FERNANZEIGER_HA_TOKEN
+      # FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_ASR, FERNANZEIGER_WYOMING_TTS
+      # FERNANZEIGER_WHISTLE_WEIGHTS, FERNANZEIGER_NEEDLE_WEIGHTS  # container paths to .cact
+      # FERNANZEIGER_API_TOKEN, FERNANZEIGER_API_BIND
+    volumes:
+      - ../protocol/templates:/etc/fernanzeiger/templates:ro
+      # Cactus Whistle/Needle weights (host dir → same path in container; hub USER nobody).
+      # One-time: mkdir + curl HF pins — see cactus-rs 0.2.1 whistle/needle Weights::fetch pins.
+      - /var/lib/fernanzeiger/cactus:/var/lib/fernanzeiger/cactus:ro

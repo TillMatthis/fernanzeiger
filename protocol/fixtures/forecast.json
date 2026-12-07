@@ -1,0 +1,31 @@
+{
+  "t": "forecast",
+  "v": 1,
+  "seq": 6,
+  "body": {
+    "reports": [
+      {
+        "entity_id": "weather.forecast_home",
+        "condition": "rainy",
+        "temperature": 14,
+        "unit": "°C",
+        "daily": [
+          {
+            "at": "2026-10-16",
+            "temperature": 15.2,
+            "low": 8,
+            "condition": "cloudy"
+          }
+        ],
+        "hourly": [
+          {
+            "at": "2026-10-15T15:00:00+02:00",
+            "temperature": 14,
+            "condition": "rainy",
+            "precipitation": 80
+          }
+        ]
+      }
+    ]
+  }
+}

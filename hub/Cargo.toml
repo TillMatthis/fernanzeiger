@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/proto",
+    "crates/ha",
+    "crates/voice",
+    "crates/server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license-file = "../LICENSE"
+publish = false
+rust-version = "1.88"
+authors = ["Till Maessen"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "io-util"] }
+axum = "0.7"
+tower = { version = "0.5", features = ["util"] }
+# Held at the version in Cargo.lock. 0.1.21 needs Rust 1.85, which the 1.88
+# minimum now covers, so this pin can be relaxed. axum 0.7 accepts ^0.1.3.
+hyper-util = "=0.1.20"

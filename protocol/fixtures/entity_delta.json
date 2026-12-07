@@ -1,0 +1,15 @@
+{
+  "t": "entity_delta",
+  "v": 1,
+  "seq": 2,
+  "body": {
+    "entities": [
+      {
+        "id": "light.kitchen",
+        "kind": "light",
+        "name": "Kitchen",
+        "state": "on"
+      }
+    ]
+  }
+}

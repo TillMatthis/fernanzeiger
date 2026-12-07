@@ -1,0 +1,40 @@
+{
+  "t": "snapshot",
+  "v": 1,
+  "seq": 1,
+  "body": {
+    "entities": [
+      {
+        "id": "light.kitchen",
+        "kind": "light",
+        "name": "Kitchen",
+        "state": "off"
+      },
+      {
+        "id": "cover.kuche",
+        "kind": "cover",
+        "name": "Rollo Küche",
+        "state": "open",
+        "position": 70
+      },
+      {
+        "id": "sensor.hall_temperature",
+        "kind": "sensor",
+        "name": "Flur Temperatur",
+        "state": "21.5",
+        "unit": "°C",
+        "device_class": "temperature"
+      },
+      {
+        "id": "binary_sensor.haustuer",
+        "kind": "binary_sensor",
+        "name": "Haustür",
+        "state": "on",
+        "device_class": "door"
+      }
+    ],
+    "layout": {
+      "id": "default"
+    }
+  }
+}
