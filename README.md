@@ -62,21 +62,6 @@ What is in this tree:
 | ESP32 operation | OTA, the assets partition, and Improv provisioning are still open. |
 | System API | Frames, state, the assistant, messages and MCP are in. Replies and sound on that API are specified and not built. |
 
-## How it was built
-
-Grok and Cursor cloud agents wrote the pull requests and the code. Till reviewed them and decided what merged.
-
-On `main`, from the first commit on 13 October 2026 through 6 December 2026: 191 commits. 102 are authored by Till, 89 by Cursor agent accounts. GitHub records 95 merged pull requests, numbered from 1 to 99, the first merged on 18 October 2026 and the last on 6 December 2026.
-
-The order of the work:
-
-- 13 October: the repository, then a hub and a frame scaffold.
-- 14–21 October: protocol v1, the panel WebSocket, Home Assistant and mDNS, light and dimmer tiles, weather, calendar and heating, the assistant eyes from one JSON file, a token-gated HTTP API, and the MCP server.
-- 23–25 October: the portable ESP32 core and the LVGL panel on a computer, the first firmware on the 7 inch board, rest and night, the first wall-case model, and Wi-Fi plus the hub session on the ESP32.
-- 26–31 October: the wall-case snap join, `/audio` on the hub, tap-to-talk, then voice steps 1–5 (resampler, Whistle, Home Assistant answers, Piper, Needle, ChatBrain, session).
-- 3–18 November: voice fixes, the v6 eyes, clock digits that fit the tile, and the wake-word written down as a plan.
-- 3 December: the hook-clip case. 6 December: the tree prepared for this snapshot.
-
 ## License
 
 Source-available, for evaluation. Beta access or any use only on request via nachricht@tillmaessen.de.
