@@ -364,9 +364,15 @@ impl AppState {
 #[cfg(feature = "whistle")]
 fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordBag) {
     let (_generation, entities) = catalog.snapshot();
-    let names: Vec<String> = entities.into_iter().map(|e| e.name).collect();
-    // Entity names + derived area labels + fixed DE core lemmas (plan keyword hygiene).
-    let next = fernanzeiger_voice::stt_keywords_from_ha_names(&names);
+    let registries = catalog.registries();
+    // Entity names + HA area registry labels (areas/aliases of this house) +
+    // Assist entity aliases + fixed DE core lemmas (plan keyword hygiene).
+    let labels = fernanzeiger_voice::HaCatalogLabels {
+        entity_names: entities.into_iter().map(|e| e.name).collect(),
+        area_labels: registries.area_labels(),
+        entity_aliases: registries.all_entity_aliases(),
+    };
+    let next = fernanzeiger_voice::stt_keywords_from_ha_catalog(labels);
     // Skip replace/log when unchanged — HA state churn would otherwise spam every delta.
     if keywords.snapshot() == next {
         return;
@@ -384,6 +390,7 @@ fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordB
 
 fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {
     let (_generation, entities) = catalog.snapshot();
+    let registries = catalog.registries();
     let ha: Vec<HaToolEntity> = entities
         .into_iter()
         .map(|e| {
@@ -392,14 +399,16 @@ fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {
                     .map(|(d, _)| d.to_string())
                     .unwrap_or_else(|| "unknown".to_string());
             HaToolEntity {
-                id: e.id,
+                id: e.id.clone(),
                 domain,
                 name: e.name,
                 device_class: e.device_class,
+                area: registries.entity_area_name(&e.id),
+                aliases: registries.entity_aliases(&e.id),
             }
         })
         .collect();
-    tools.replace_from_ha(ha);
+    tools.replace_from_ha_with_areas(ha, registries.area_labels());
 }
 
 /// Rebuild Needle's conversation prefix from the current [`ToolBag`].

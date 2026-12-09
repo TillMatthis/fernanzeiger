@@ -659,6 +659,8 @@ mod tests {
             domain: "light".into(),
             name: "Küche".into(),
             device_class: None,
+            area: None,
+            aliases: Vec::new(),
         }];
         let mut router = FakeRouter {
             suggestion: RouterSuggestion {

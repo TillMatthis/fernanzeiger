@@ -6,7 +6,7 @@
 use std::sync::{Arc, RwLock};
 
 use fernanzeiger_core::{Entity, EntityId, EntityKind, EntityStore};
-use fernanzeiger_ha::{HaEntity, HaNotice};
+use fernanzeiger_ha::{HaEntity, HaNotice, HaRegistries};
 use fernanzeiger_proto::{
     Deci, EntityDelta, EntityKind as WireKind, EntityState, Layout, Snapshot,
 };
@@ -23,12 +23,16 @@ pub(crate) enum CatalogEvent {
         generation: u64,
         entities: Vec<EntityState>,
     },
+    /// Area / entity registries changed. Frames see no new entities; voice
+    /// keyword and tool refreshes re-read the catalog.
+    Registry(u64),
 }
 
 impl CatalogEvent {
     pub(crate) fn generation(&self) -> u64 {
         match self {
-            Self::Reset(generation) | Self::Delta { generation, .. } => *generation,
+            Self::Reset(generation) | Self::Registry(generation) => *generation,
+            Self::Delta { generation, .. } => *generation,
         }
     }
 }
@@ -41,6 +45,7 @@ pub(crate) struct Catalog {
 
 struct State {
     entities: EntityStore,
+    registries: HaRegistries,
     generation: u64,
 }
 
@@ -50,6 +55,7 @@ impl Catalog {
         Self {
             inner: Arc::new(RwLock::new(State {
                 entities: EntityStore::new(),
+                registries: HaRegistries::default(),
                 generation: 0,
             })),
             events,
@@ -64,6 +70,9 @@ impl Catalog {
         if !current.is_empty() {
             catalog.apply(HaNotice::Reset(current));
         }
+        catalog.apply_registries(client.registries());
+        let registry_client = client.clone();
+        let registry_catalog = catalog.clone();
         tokio::spawn(async move {
             loop {
                 match notices.recv().await {
@@ -75,6 +84,36 @@ impl Catalog {
                 }
             }
         });
+        tokio::spawn(async move {
+            let mut registry_notices = registry_client.subscribe_registries();
+            loop {
+                match registry_notices.recv().await {
+                    Ok(registries) => registry_catalog.apply_registries(registries),
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        registry_catalog.apply_registries(registry_client.registries());
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+    }
+
+    /// Store the latest HA area / entity registries and notify voice refresh.
+    pub(crate) fn apply_registries(&self, registries: HaRegistries) {
+        let mut state = self.inner.write().expect("catalog");
+        if state.registries == registries {
+            return;
+        }
+        state.registries = registries;
+        state.generation = state.generation.saturating_add(1);
+        let generation = state.generation;
+        drop(state);
+        let _ = self.events.send(CatalogEvent::Registry(generation));
+    }
+
+    /// Latest HA registries (areas + per-entity area/aliases).
+    pub(crate) fn registries(&self) -> HaRegistries {
+        self.inner.read().expect("catalog").registries.clone()
     }
 
     pub(crate) fn apply(&self, notice: HaNotice) {
@@ -262,7 +301,7 @@ mod tests {
                 assert_eq!(entities.len(), 1);
                 assert_eq!(entities[0].state, "off");
             }
-            CatalogEvent::Reset(_) => panic!("upsert must be a delta"),
+            other => panic!("upsert must be a delta, got {other:?}"),
         }
 
         catalog.apply(HaNotice::Update {
@@ -275,5 +314,39 @@ mod tests {
         ));
         assert_eq!(catalog.len(), 1);
         assert_eq!(catalog.snapshot().1[0].id, "light.b");
+    }
+
+    #[tokio::test]
+    async fn registry_updates_bump_the_generation_without_touching_entities() {
+        let catalog = Catalog::new();
+        let mut events = catalog.subscribe();
+        catalog.apply(HaNotice::Reset(vec![light("light.a", "on")]));
+        assert!(matches!(
+            events.recv().await.unwrap(),
+            CatalogEvent::Reset(_)
+        ));
+        let generation = catalog.generation();
+
+        let registries = HaRegistries {
+            areas: vec![fernanzeiger_ha::HaArea {
+                area_id: "speisekammer".into(),
+                name: "Speisekammer".into(),
+                aliases: vec!["Vorratskammer".into()],
+            }],
+            entities: Vec::new(),
+        };
+        catalog.apply_registries(registries.clone());
+        assert!(matches!(
+            events.recv().await.unwrap(),
+            CatalogEvent::Registry(g) if g > generation
+        ));
+        assert_eq!(catalog.registries(), registries);
+        // Frames see the same entities; only voice refresh cares about this event.
+        assert_eq!(catalog.len(), 1);
+
+        // An unchanged registry is a no-op (no event, no generation bump).
+        catalog.apply_registries(registries);
+        assert_eq!(catalog.generation(), generation + 1);
+        assert!(events.try_recv().is_err());
     }
 }

@@ -18,6 +18,10 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use crate::backoff::Backoff;
 use crate::config::HaConfig;
 use crate::entities::{Book, HaEntity, HaNotice, WeatherNow};
+use crate::registry::{
+    HaRegistries, AREA_REGISTRY_LIST, AREA_REGISTRY_UPDATED, ENTITY_REGISTRY_LIST,
+    ENTITY_REGISTRY_UPDATED,
+};
 use crate::{CALL_TIMEOUT, UNAVAILABLE};
 
 const AUTH_WAIT: Duration = Duration::from_secs(10);
@@ -36,6 +40,43 @@ enum CallKind {
     },
     /// Home Assistant Assist: `conversation/process` with plain text.
     Conversation { text: String, language: String },
+}
+
+/// Registry list commands (`config/area_registry/list`,
+/// `config/entity_registry/list`) are sent by [`send_registry_list`], not via
+/// [`CallKind`]: their results update the shared registries instead of a caller.
+
+/// Which registry a [`CallKind::RegistryList`] refreshes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RegistryTarget {
+    Areas,
+    Entities,
+}
+
+impl RegistryTarget {
+    fn command(self) -> &'static str {
+        match self {
+            Self::Areas => AREA_REGISTRY_LIST,
+            Self::Entities => ENTITY_REGISTRY_LIST,
+        }
+    }
+
+    fn from_event_type(event_type: &str) -> Option<Self> {
+        match event_type {
+            AREA_REGISTRY_UPDATED => Some(Self::Areas),
+            ENTITY_REGISTRY_UPDATED => Some(Self::Entities),
+            _ => None,
+        }
+    }
+}
+
+/// How a pending command's result is consumed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PendingKind {
+    /// Reply reaches the caller of `HaHandle`.
+    Reply,
+    /// Result updates the shared registries and is broadcast to subscribers.
+    Registry(RegistryTarget),
 }
 
 struct Call {
@@ -134,10 +175,13 @@ impl HaHandle {
 }
 
 /// Running client. Dropping it does not stop the background task.
+#[derive(Clone)]
 pub struct HaClient {
     handle: HaHandle,
     notices: tokio::sync::broadcast::Sender<HaNotice>,
+    registry_notices: tokio::sync::broadcast::Sender<HaRegistries>,
     entities: Arc<RwLock<BTreeMap<String, HaEntity>>>,
+    registries: Arc<RwLock<HaRegistries>>,
 }
 
 impl HaClient {
@@ -147,20 +191,26 @@ impl HaClient {
 
     pub(crate) fn start(config: HaConfig, backoff: Backoff) -> Self {
         let (notices, _) = tokio::sync::broadcast::channel(64);
+        let (registry_notices, _) = tokio::sync::broadcast::channel(16);
         let entities = Arc::new(RwLock::new(BTreeMap::new()));
         let weather = Arc::new(RwLock::new(Vec::new()));
+        let registries = Arc::new(RwLock::new(HaRegistries::default()));
         let (commands, watch_rx) = watch::channel(None);
         let task_notices = notices.clone();
+        let task_registry_notices = registry_notices.clone();
         let task_entities = Arc::clone(&entities);
         let task_weather = Arc::clone(&weather);
+        let task_registries = Arc::clone(&registries);
         tokio::spawn(async move {
             run(
                 config,
                 backoff,
                 commands,
                 task_notices,
+                task_registry_notices,
                 task_entities,
                 task_weather,
+                task_registries,
             )
             .await;
         });
@@ -170,7 +220,9 @@ impl HaClient {
                 weather,
             },
             notices,
+            registry_notices,
             entities,
+            registries,
         }
     }
 
@@ -182,6 +234,11 @@ impl HaClient {
         self.notices.subscribe()
     }
 
+    /// Fired whenever the area or entity registry was re-fetched.
+    pub fn subscribe_registries(&self) -> tokio::sync::broadcast::Receiver<HaRegistries> {
+        self.registry_notices.subscribe()
+    }
+
     pub fn entities(&self) -> Vec<HaEntity> {
         self.entities
             .read()
@@ -190,6 +247,11 @@ impl HaClient {
             .cloned()
             .collect()
     }
+
+    /// Last fetched area / entity registries (empty until the socket answers).
+    pub fn registries(&self) -> HaRegistries {
+        self.registries.read().expect("registries").clone()
+    }
 }
 
 async fn run(
@@ -197,8 +259,10 @@ async fn run(
     mut backoff: Backoff,
     commands: watch::Sender<Option<mpsc::Sender<Call>>>,
     notices: tokio::sync::broadcast::Sender<HaNotice>,
+    registry_notices: tokio::sync::broadcast::Sender<HaRegistries>,
     entities: Arc<RwLock<BTreeMap<String, HaEntity>>>,
     weather: Arc<RwLock<Vec<WeatherNow>>>,
+    registries: Arc<RwLock<HaRegistries>>,
 ) {
     loop {
         let end = match connect_async(&config.url).await {
@@ -208,8 +272,10 @@ async fn run(
                     &config,
                     &commands,
                     &notices,
+                    &registry_notices,
                     &entities,
                     &weather,
+                    &registries,
                     &mut backoff,
                 )
                 .await
@@ -230,8 +296,10 @@ async fn session(
     config: &HaConfig,
     commands: &watch::Sender<Option<mpsc::Sender<Call>>>,
     notices: &tokio::sync::broadcast::Sender<HaNotice>,
+    registry_notices: &tokio::sync::broadcast::Sender<HaRegistries>,
     entities: &RwLock<BTreeMap<String, HaEntity>>,
     weather: &RwLock<Vec<WeatherNow>>,
+    registries: &RwLock<HaRegistries>,
     backoff: &mut Backoff,
 ) -> SessionEnd {
     let Some(text) = read_text(&mut socket, AUTH_WAIT).await else {
@@ -266,29 +334,62 @@ async fn session(
 
     let (call_tx, mut call_rx) = mpsc::channel(16);
     let _ = commands.send(Some(call_tx));
-    let mut pending: HashMap<u64, oneshot::Sender<Result<Value, String>>> = HashMap::new();
+    let mut pending: HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)> =
+        HashMap::new();
     let mut next_id = SUBSCRIBE_ID + 1;
+    // Fetch both registries once per (re)connect and re-fetch them whenever HA
+    // fires `area_registry_updated` / `entity_registry_updated`.
+    for target in [RegistryTarget::Areas, RegistryTarget::Entities] {
+        if send_registry_list(&mut socket, &mut pending, &mut next_id, target)
+            .await
+            .is_err()
+        {
+            return SessionEnd::Retry;
+        }
+    }
+    for event_type in [AREA_REGISTRY_UPDATED, ENTITY_REGISTRY_UPDATED] {
+        let id = next_id;
+        next_id = next_id.saturating_add(1);
+        let body = json!({ "id": id, "type": "subscribe_events", "event_type": event_type });
+        if socket.send(Message::Text(body.to_string())).await.is_err() {
+            return SessionEnd::Retry;
+        }
+        let (reply, _rx) = oneshot::channel();
+        pending.insert(id, (PendingKind::Reply, reply));
+    }
     let mut book = Book::default();
     let mut first_event = true;
     let mut ping = tokio::time::interval(PING_INTERVAL);
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     ping.tick().await;
 
-    let end = loop {
+    let end = 'session: loop {
         tokio::select! {
             incoming = socket.next() => {
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
+                        let mut refetch = Vec::new();
                         if handle_text(
                             &text,
                             &mut book,
                             &mut first_event,
                             &mut pending,
                             notices,
+                            registry_notices,
                             entities,
                             weather,
+                            registries,
+                            &mut refetch,
                         ) == Step::Stop {
                             break SessionEnd::Retry;
+                        }
+                        for target in refetch {
+                            if send_registry_list(&mut socket, &mut pending, &mut next_id, target)
+                                .await
+                                .is_err()
+                            {
+                                break 'session SessionEnd::Retry;
+                            }
                         }
                     }
                     Some(Ok(Message::Ping(payload))) => {
@@ -317,10 +418,28 @@ async fn session(
             }
         }
     };
-    for (_, reply) in pending.drain() {
+    for (_, (_, reply)) in pending.drain() {
         let _ = reply.send(Err(UNAVAILABLE.to_string()));
     }
     end
+}
+
+/// Send one registry list command; its result updates the shared registries.
+async fn send_registry_list(
+    socket: &mut Socket,
+    pending: &mut HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>,
+    next_id: &mut u64,
+    target: RegistryTarget,
+) -> Result<(), ()> {
+    let id = *next_id;
+    *next_id = next_id.saturating_add(1);
+    let body = json!({ "id": id, "type": target.command() });
+    if socket.send(Message::Text(body.to_string())).await.is_err() {
+        return Err(());
+    }
+    let (reply, _rx) = oneshot::channel();
+    pending.insert(id, (PendingKind::Registry(target), reply));
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -333,10 +452,13 @@ fn handle_text(
     text: &str,
     book: &mut Book,
     first_event: &mut bool,
-    pending: &mut HashMap<u64, oneshot::Sender<Result<Value, String>>>,
+    pending: &mut HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>,
     notices: &tokio::sync::broadcast::Sender<HaNotice>,
+    registry_notices: &tokio::sync::broadcast::Sender<HaRegistries>,
     entities: &RwLock<BTreeMap<String, HaEntity>>,
     weather: &RwLock<Vec<WeatherNow>>,
+    registries: &RwLock<HaRegistries>,
+    refetch: &mut Vec<RegistryTarget>,
 ) -> Step {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
         return Step::Continue;
@@ -348,22 +470,75 @@ fn handle_text(
                 return Step::Stop;
             }
             if let Some(id) = id {
-                if let Some(reply) = pending.remove(&id) {
-                    let _ = reply.send(interpret_result(&value));
+                if let Some((kind, reply)) = pending.remove(&id) {
+                    match kind {
+                        PendingKind::Reply => {
+                            let _ = reply.send(interpret_result(&value));
+                        }
+                        PendingKind::Registry(target) => {
+                            let outcome = apply_registry_result(
+                                &value,
+                                target,
+                                registries,
+                                registry_notices,
+                            );
+                            let _ = reply.send(outcome.map(|_| Value::Null));
+                        }
+                    }
                 }
             }
         }
         Some("event") => {
+            let id = value.get("id").and_then(Value::as_u64);
             let Some(event) = value.get("event") else {
                 return Step::Continue;
             };
-            let notice = book.apply_event(event, *first_event);
-            *first_event = false;
-            publish(book, entities, weather, notices, notice);
+            if id == Some(SUBSCRIBE_ID) {
+                let notice = book.apply_event(event, *first_event);
+                *first_event = false;
+                publish(book, entities, weather, notices, notice);
+            } else if let Some(event_type) = event.get("event_type").and_then(Value::as_str) {
+                // Registry change events arrive on their own subscription ids.
+                if let Some(target) = RegistryTarget::from_event_type(event_type) {
+                    refetch.push(target);
+                }
+            }
         }
         _ => {}
     }
     Step::Continue
+}
+
+/// Store one registry list result and notify registry subscribers.
+fn apply_registry_result(
+    value: &Value,
+    target: RegistryTarget,
+    registries: &RwLock<HaRegistries>,
+    registry_notices: &tokio::sync::broadcast::Sender<HaRegistries>,
+) -> Result<Value, String> {
+    if result_failed(value) {
+        let message = value
+            .get("error")
+            .and_then(|item| item.get("message"))
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .unwrap_or("registry list failed")
+            .to_string();
+        return Err(message);
+    }
+    let result = value.get("result").cloned().unwrap_or(Value::Null);
+    let snapshot = {
+        let mut guard = registries.write().expect("registries");
+        match target {
+            RegistryTarget::Areas => guard.areas = HaRegistries::parse_areas(&result),
+            RegistryTarget::Entities => {
+                guard.entities = HaRegistries::parse_entity_registry(&result)
+            }
+        }
+        guard.clone()
+    };
+    let _ = registry_notices.send(snapshot);
+    Ok(result)
 }
 
 fn publish(
@@ -389,7 +564,7 @@ fn publish(
 
 async fn send_call(
     socket: &mut Socket,
-    pending: &mut HashMap<u64, oneshot::Sender<Result<Value, String>>>,
+    pending: &mut HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>,
     next_id: &mut u64,
     call: Call,
 ) -> Result<(), ()> {
@@ -432,7 +607,7 @@ async fn send_call(
         let _ = call.reply.send(Err(UNAVAILABLE.to_string()));
         return Err(());
     }
-    pending.insert(id, call.reply);
+    pending.insert(id, (PendingKind::Reply, call.reply));
     Ok(())
 }
 
@@ -528,6 +703,64 @@ mod tests {
         }
     }
 
+    /// Fixture registries with invented rooms (no real-house names).
+    fn fixture_areas() -> Value {
+        json!([
+            { "area_id": "speisekammer", "name": "Speisekammer", "aliases": ["Vorratskammer"] },
+            { "area_id": "wintergarten", "name": "Wintergarten", "aliases": [] }
+        ])
+    }
+
+    fn fixture_entity_registry() -> Value {
+        json!([
+            { "entity_id": "light.kitchen", "area_id": "wintergarten", "aliases": ["Kuechenlampe"] },
+            { "entity_id": "cover.speisekammer", "area_id": "speisekammer", "aliases": [] }
+        ])
+    }
+
+    /// Answer one post-auth setup message (subscribe / registry lists / event
+    /// subscriptions). Returns false when the message is not a setup message.
+    async fn answer_setup<S>(socket: &mut WebSocketStream<S>, msg: &Value) -> bool
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        let id = msg["id"].clone();
+        let reply = match msg["type"].as_str() {
+            Some("subscribe_entities") | Some("subscribe_events") => {
+                json!({"id": id, "type": "result", "success": true, "result": null})
+            }
+            Some("config/area_registry/list") => {
+                json!({"id": id, "type": "result", "success": true, "result": fixture_areas()})
+            }
+            Some("config/entity_registry/list") => {
+                json!({"id": id, "type": "result", "success": true, "result": fixture_entity_registry()})
+            }
+            _ => return false,
+        };
+        socket
+            .send(Message::Text(reply.to_string()))
+            .await
+            .unwrap();
+        true
+    }
+
+    /// Answer setup messages until one is not a setup message; returns it.
+    async fn answer_until<S>(socket: &mut WebSocketStream<S>, not_setup: &str) -> Value
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        loop {
+            let msg = next_text(socket).await;
+            if msg["type"].as_str() == Some(not_setup) {
+                return msg;
+            }
+            assert!(
+                answer_setup(socket, &msg).await,
+                "unexpected message: {msg}"
+            );
+        }
+    }
+
     async fn scripted(listener: TcpListener, fail_call: bool) {
         let (stream, _) = listener.accept().await.unwrap();
         let mut socket = accept_async(stream).await.unwrap();
@@ -546,15 +779,12 @@ mod tests {
             ))
             .await
             .unwrap();
-        let subscribe = next_text(&mut socket).await;
-        assert_eq!(subscribe["type"], "subscribe_entities");
-        assert_eq!(subscribe["id"], 1);
-        socket
-            .send(Message::Text(
-                r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
-            ))
-            .await
-            .unwrap();
+        // Drain the setup batch (subscribe_entities, both registry lists, both
+        // subscribe_events) — the client sends them before reading anything.
+        for _ in 0..5 {
+            let msg = next_text(&mut socket).await;
+            assert!(answer_setup(&mut socket, &msg).await, "setup: {msg}");
+        }
         socket
             .send(Message::Text(
                 r#"{"id":1,"type":"event","event":{"a":{"light.kitchen":{"s":"on","a":{"friendly_name":"Kitchen"}},"person.guest":{"s":"home","a":{"friendly_name":"Guest"}}}}}"#
@@ -562,7 +792,7 @@ mod tests {
             ))
             .await
             .unwrap();
-        let call = next_text(&mut socket).await;
+        let call = answer_until(&mut socket, "call_service").await;
         assert_eq!(call["type"], "call_service");
         assert_eq!(call["domain"], "light");
         assert_eq!(call["service"], "turn_on");
@@ -774,21 +1004,17 @@ mod tests {
             ))
             .await
             .unwrap();
-        let subscribe = next_text(&mut socket).await;
-        assert_eq!(subscribe["type"], "subscribe_entities");
-        socket
-            .send(Message::Text(
-                r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
-            ))
-            .await
-            .unwrap();
+        for _ in 0..5 {
+            let msg = next_text(&mut socket).await;
+            assert!(answer_setup(&mut socket, &msg).await, "setup: {msg}");
+        }
         socket
             .send(Message::Text(
                 r#"{"id":1,"type":"event","event":{"a":{}}}"#.to_string(),
             ))
             .await
             .unwrap();
-        let call = next_text(&mut socket).await;
+        let call = answer_until(&mut socket, "conversation/process").await;
         assert_eq!(call["type"], "conversation/process");
         assert_eq!(call["text"], "Licht Küche aus");
         assert_eq!(call["language"], "de");
@@ -830,21 +1056,17 @@ mod tests {
             ))
             .await
             .unwrap();
-        let subscribe = next_text(&mut socket).await;
-        assert_eq!(subscribe["type"], "subscribe_entities");
-        socket
-            .send(Message::Text(
-                r#"{"id":1,"type":"result","success":true,"result":null}"#.to_string(),
-            ))
-            .await
-            .unwrap();
+        for _ in 0..5 {
+            let msg = next_text(&mut socket).await;
+            assert!(answer_setup(&mut socket, &msg).await, "setup: {msg}");
+        }
         socket
             .send(Message::Text(
                 r#"{"id":1,"type":"event","event":{"a":{}}}"#.to_string(),
             ))
             .await
             .unwrap();
-        let call = next_text(&mut socket).await;
+        let call = answer_until(&mut socket, "conversation/process").await;
         assert_eq!(call["type"], "conversation/process");
         let id = call["id"].clone();
         socket
@@ -913,5 +1135,99 @@ mod tests {
             speech_from_conversation(&response),
             "Entschuldigung, das habe ich nicht verstanden"
         );
+    }
+
+    #[tokio::test]
+    async fn registries_are_fetched_and_refetched_on_update_events() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut socket = accept_async(stream).await.unwrap();
+            socket
+                .send(Message::Text(
+                    r#"{"type":"auth_required","ha_version":"2024.1.0"}"#.to_string(),
+                ))
+                .await
+                .unwrap();
+            let _ = next_text(&mut socket).await;
+            socket
+                .send(Message::Text(
+                    r#"{"type":"auth_ok","ha_version":"2024.1.0"}"#.to_string(),
+                ))
+                .await
+                .unwrap();
+            let mut area_sub_id = None;
+            for _ in 0..5 {
+                let msg = next_text(&mut socket).await;
+                if msg["type"] == "subscribe_events"
+                    && msg["event_type"] == "area_registry_updated"
+                {
+                    area_sub_id = Some(msg["id"].as_u64().unwrap());
+                }
+                assert!(answer_setup(&mut socket, &msg).await, "setup: {msg}");
+            }
+            let id = area_sub_id.expect("area_registry_updated subscription");
+            socket
+                .send(Message::Text(
+                    json!({
+                        "id": id,
+                        "type": "event",
+                        "event": { "event_type": "area_registry_updated", "data": {} }
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+            // The client must re-fetch the area registry after the event.
+            let refetch = answer_until(&mut socket, "config/area_registry/list").await;
+            assert_eq!(refetch["type"], "config/area_registry/list");
+            socket
+                .send(Message::Text(
+                    json!({
+                        "id": refetch["id"],
+                        "type": "result",
+                        "success": true,
+                        "result": [
+                            { "area_id": "speisekammer", "name": "Speisekammer",
+                              "aliases": ["Vorratskammer", "Speise"] }
+                        ]
+                    })
+                    .to_string(),
+                ))
+                .await
+                .unwrap();
+            let _ = timeout(Duration::from_secs(2), socket.next()).await;
+        });
+        let client = HaClient::start(test_config(addr), Backoff::new(20, 2, 100));
+        let mut registry_events = client.subscribe_registries();
+        let mut saw_entity_registry = false;
+        let mut saw_refetched_areas = false;
+        for _ in 0..4 {
+            let registries = timeout(Duration::from_secs(3), registry_events.recv())
+                .await
+                .expect("registry event timed out")
+                .unwrap();
+            if registries
+                .entity_area_name("light.kitchen")
+                .as_deref()
+                == Some("Wintergarten")
+            {
+                saw_entity_registry = true;
+            }
+            let labels = registries.area_labels();
+            if labels.contains(&"Speisekammer".to_string())
+                && labels.contains(&"Speise".to_string())
+            {
+                saw_refetched_areas = true;
+                break;
+            }
+        }
+        assert!(saw_entity_registry, "entity registry was not applied");
+        assert!(saw_refetched_areas, "area registry was not re-fetched");
+        timeout(Duration::from_secs(3), server)
+            .await
+            .expect("server timed out")
+            .unwrap();
     }
 }

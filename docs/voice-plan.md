@@ -62,7 +62,10 @@ Ports im Hub (austauschbar):
    liefert Tool-Aufruf-Vorschlag + Confidence (Tools z. B. `light_set`, `cover_set`,
    `climate_set`, `scene_activate`, `ask_chat`). Geräte/Räume live aus HA als Tool-Schema;
    Schema und Whistle-Keywords **automatisch aktualisieren**, wenn Geräte/Räume in HA
-   dazukommen.
+   dazukommen. Raum-Keywords und Needle-Room-Enums kommen generisch aus dem HA
+   **Area-Registry** (Area-Namen + Aliase) und **Entity-Registry** (Assist-Aliase,
+   `area_id`) — nicht aus einer festen Raumliste; Re-Fetch bei
+   `area_registry_updated` / `entity_registry_updated`.
    **Needle ruft HA nie direkt auf.** Ausführen: Hub `Router` → `HouseBrain` → HA
    (bzw. `ChatBrain` bei `ask_chat`).
 3. **Confidence-Gate:** hoch = ausführen; mittel = nachfragen („Meinst du das Küchenlicht?“);

@@ -156,6 +156,12 @@ impl Session {
         if !self.ready || event.generation() <= self.seen {
             return Step::Continue;
         }
+        if let CatalogEvent::Registry(generation) = event {
+            // Registry changes carry no entity payload for frames; voice
+            // keyword/tool refresh listens to the same catalog events.
+            self.seen = generation;
+            return Step::Continue;
+        }
         if let CatalogEvent::Delta {
             generation,
             entities,

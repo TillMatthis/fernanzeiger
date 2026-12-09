@@ -12,11 +12,16 @@ mod backoff;
 mod client;
 mod config;
 mod entities;
+mod registry;
 mod schedule;
 
 pub use client::{HaClient, HaHandle};
 pub use config::HaConfig;
 pub use entities::{HaEntity, HaNotice, WeatherNow};
+pub use registry::{
+    HaArea, HaRegistries, AREA_REGISTRY_LIST, AREA_REGISTRY_UPDATED, ENTITY_REGISTRY_LIST,
+    ENTITY_REGISTRY_UPDATED, EntityRegistryEntry,
+};
 pub use schedule::{parse_events_response, parse_forecast_response, ForecastPoint, ParsedEvent};
 
 /// `command` ack when `FERNANZEIGER_HA_URL` or `FERNANZEIGER_HA_TOKEN` is unset.
