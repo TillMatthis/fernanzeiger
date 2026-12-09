@@ -48,6 +48,7 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `message_show` | hub → frame | `id`, `text`, `priority` (`info`, `normal`, `important`, `critical`), `surface` (`badge`, `bubble`, `takeover`), `sender`, `unread`. Optional `title`, `show_ms`, `eyes`, `coalesced`. |
 | `message_clear` | hub → frame | `id`, `reason` (`ack`, `expired`, `deleted`, `replaced`). |
 | `message_ack` | frame → hub | `id`. A tap on the badge, bubble, or takeover. |
+| `play_sound` | hub → frame | `sound` (id from the frame's sound catalog, e.g. `tick`, `soft`, `chime`, `alarm`). Optional `priority` (`info`, `normal`, `important`, `critical`; default `normal`); quiet hours on the frame mute everything but `critical`. A frame without a speaker ignores it. |
 | `error` | hub → frame | Protocol failure. Not an `ack`. `code`, `text`, optional `peer_v`. |
 
 `config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.
@@ -155,7 +156,7 @@ The hub speaks version 1 only.
 3. A missing `v`, or any other envelope the hub cannot read, is `malformed`, not a version mismatch.
 4. If the envelope is v1 but `hello.protocol_version` disagrees, the hub replies `inconsistent_version` with `peer_v` set to the body value and does not register the frame.
 5. `seq` 0 is `reserved_seq`. The socket stays open. This is checked after direction, so a hub-to-frame message with `seq` 0 is `wrong_direction`.
-6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `forecast`, `calendar`, `theme`, `assistant`, `message_show`, `message_clear`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello`, `command`, `event`, and `message_ack` the same way.
+6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `forecast`, `calendar`, `theme`, `assistant`, `message_show`, `message_clear`, `play_sound`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello`, `command`, `event`, and `message_ack` the same way.
 7. After a message is accepted, `SeqGate` requires the next `seq` to be exactly one higher than the last accepted value, starting at 1. A gap or a replay is `seq_gap`. The gate does not advance. `0` never reaches the gate.
 8. `malformed`, `unknown_type`, and `unknown_command` are replied to and the socket stays open.
 

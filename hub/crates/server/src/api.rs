@@ -73,6 +73,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
         .route("/api/v1/messages/:id", delete(delete_message_route))
         .route("/api/v1/messages/:id/wait", get(wait_message_route))
         .route("/api/v1/service", post(service_route))
+        .route("/api/v1/play_sound", post(play_sound_route))
         .route("/api/v1/templates", get(templates_route))
         .route(
             "/api/v1/templates/:frame_id",
@@ -141,21 +142,13 @@ pub(crate) fn entity_state(state: &AppState) -> ApiOutcome {
     }))
 }
 
-/// An assistant cue for one frame or all of them.
-pub(crate) fn set_assistant(state: &AppState, value: &Value) -> ApiOutcome {
-    let request = match parse_assistant_request(value) {
-        Ok(request) => request,
-        Err(text) => return ApiOutcome::malformed(text),
-    };
-    match state
-        .directory()
-        .send_assistant(&request.target, to_wire(&request))
-    {
-        // Only a named frame can be missing. `all` with nobody connected is a
-        // `Sent` with empty lists.
+/// Map a cue delivery onto an API outcome. Only a named frame can be missing;
+/// `all` with nobody connected is a `Sent` with empty lists.
+fn delivery_outcome(result: AssistDelivery, target: &FrameTarget) -> ApiOutcome {
+    match result {
         AssistDelivery::Missing => {
-            let frame = match request.target {
-                FrameTarget::One(id) => Some(id),
+            let frame = match target {
+                FrameTarget::One(id) => Some(id.clone()),
                 FrameTarget::All => None,
             };
             ApiOutcome::fail(
@@ -176,6 +169,74 @@ pub(crate) fn set_assistant(state: &AppState, value: &Value) -> ApiOutcome {
             }),
         ),
     }
+}
+
+/// An assistant cue for one frame or all of them.
+pub(crate) fn set_assistant(state: &AppState, value: &Value) -> ApiOutcome {
+    let request = match parse_assistant_request(value) {
+        Ok(request) => request,
+        Err(text) => return ApiOutcome::malformed(text),
+    };
+    let outcome = state
+        .directory()
+        .send_assistant(&request.target, to_wire(&request));
+    delivery_outcome(outcome, &request.target)
+}
+
+/// Play a built-in sound on one frame's speaker or all of them.
+///
+/// Body: `{ "sound": "chime", "frame"?: "panel" | "all", "priority"?: "info|normal|important|critical" }`.
+/// The priority decides quiet-hours muting on the frame (everything but
+/// `critical` is muted at night).
+pub(crate) fn play_sound(state: &AppState, value: &Value) -> ApiOutcome {
+    let obj = match value.as_object() {
+        Some(obj) => obj,
+        None => return ApiOutcome::malformed("body must be an object"),
+    };
+    for key in obj.keys() {
+        if !matches!(key.as_str(), "frame" | "sound" | "priority") {
+            return ApiOutcome::malformed(format!("unknown field {key}"));
+        }
+    }
+    let sound = match obj.get("sound") {
+        Some(Value::String(sound)) if !sound.is_empty() && sound.chars().count() <= 64 => {
+            sound.clone()
+        }
+        Some(Value::String(_)) => return ApiOutcome::malformed("sound is empty or too long"),
+        _ => return ApiOutcome::malformed("sound must be a string"),
+    };
+    let priority = match obj.get("priority") {
+        None => Priority::Normal,
+        Some(Value::String(text)) => match Priority::parse(text) {
+            Some(priority) => priority,
+            None => {
+                return ApiOutcome::malformed(
+                    "priority must be info, normal, important, or critical",
+                )
+            }
+        },
+        Some(_) => return ApiOutcome::malformed("priority must be a string"),
+    };
+    let target = match obj.get("frame") {
+        None => FrameTarget::All,
+        Some(Value::String(frame)) if frame == "all" => FrameTarget::All,
+        Some(Value::String(frame)) if !frame.is_empty() => FrameTarget::One(frame.clone()),
+        _ => return ApiOutcome::malformed("frame must be a frame id or \"all\""),
+    };
+    let wire_priority = match priority {
+        Priority::Info => fernanzeiger_proto::MessagePriority::Info,
+        Priority::Normal => fernanzeiger_proto::MessagePriority::Normal,
+        Priority::Important => fernanzeiger_proto::MessagePriority::Important,
+        Priority::Critical => fernanzeiger_proto::MessagePriority::Critical,
+    };
+    let outcome = state.directory().send_cue(
+        &target,
+        crate::frames::FrameCue::PlaySound(fernanzeiger_proto::PlaySound {
+            sound,
+            priority: Some(wire_priority),
+        }),
+    );
+    delivery_outcome(outcome, &target)
 }
 
 /// Enqueue a message. `default_sender` names the entry point when the body has
@@ -502,6 +563,20 @@ async fn service_route(
     }
     match json_body(body) {
         Ok(value) => call_service(&state, &value).await.into_response(),
+        Err(outcome) => outcome.into_response(),
+    }
+}
+
+async fn play_sound_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    match json_body(body) {
+        Ok(value) => play_sound(&state, &value).into_response(),
         Err(outcome) => outcome.into_response(),
     }
 }

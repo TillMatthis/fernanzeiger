@@ -393,3 +393,50 @@ async fn wait_for_message_returns_the_acked_action_and_times_out() {
     assert_eq!(parsed["message"]["status"], "acked");
     assert_eq!(parsed["message"]["action"], "yes");
 }
+
+#[tokio::test]
+async fn play_sound_reaches_the_connected_frame_and_validates_the_body() {
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    // Bad bodies are 400.
+    for body in [
+        r#"{"sound": ""}}"#,
+        r#"{"sound": 5}"#,
+        r#"{"frame": "kueche-flur"}}"#,
+        r#"{"sound": "chime", "priority": "loud"}"#,
+        r#"{"sound": "chime", "extra": 1}"#,
+    ] {
+        let (status, _) = http(addr, "POST", "/api/v1/play_sound", Some(TOKEN), Some(body)).await;
+        assert_eq!(status, 400, "body: {body}");
+    }
+
+    // Unknown frame is 404.
+    let (status, _) = http(
+        addr,
+        "POST",
+        "/api/v1/play_sound",
+        Some(TOKEN),
+        Some(r#"{"sound": "chime", "frame": "ghost"}"#),
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    // Valid call: the frame receives a play_sound message.
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/play_sound",
+        Some(TOKEN),
+        Some(r#"{"sound": "chime", "frame": "kueche-flur", "priority": "important"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let sound = next_text(&mut socket).await;
+    assert_eq!(sound["t"], "play_sound");
+    assert_eq!(sound["body"]["sound"], "chime");
+    assert_eq!(sound["body"]["priority"], "important");
+}

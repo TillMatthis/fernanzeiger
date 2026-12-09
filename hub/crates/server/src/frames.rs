@@ -8,7 +8,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fernanzeiger_core::FrameTarget;
-use fernanzeiger_proto::{Assistant, Config, Hello, MessageClear, MessageShow, Screen};
+use fernanzeiger_proto::{Assistant, Config, Hello, MessageClear, MessageShow, PlaySound, Screen};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 
@@ -38,6 +38,8 @@ pub(crate) enum FrameCue {
     Clear(MessageClear),
     /// A new `config` (template) pushed by the API.
     Config(Config),
+    /// Play a built-in sound on the frame's speaker.
+    PlaySound(PlaySound),
 }
 
 /// Rebuild the `hello` facts of a connected frame, to compute its `config` again
