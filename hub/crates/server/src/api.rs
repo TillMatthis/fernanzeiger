@@ -72,6 +72,13 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
         )
         .route("/api/v1/messages/:id", delete(delete_message_route))
         .route("/api/v1/service", post(service_route))
+        .route("/api/v1/templates", get(templates_route))
+        .route(
+            "/api/v1/templates/:frame_id",
+            get(template_route)
+                .put(put_template_route)
+                .delete(delete_template_route),
+        )
         .route("/api/v1/events", get(events))
         .merge(crate::mcp::routes(state))
 }
@@ -264,6 +271,80 @@ fn parse_service_request(value: &Value) -> Result<(String, String, String, Value
     Ok((entity_id, domain.to_string(), name.to_string(), data))
 }
 
+/// The fallback template and every per-frame template.
+pub(crate) fn list_templates(state: &AppState) -> ApiOutcome {
+    let (fallback, frames) = state.layouts().list_all();
+    ApiOutcome::ok(json!({
+        "fallback": fallback,
+        "frames": frames
+            .into_iter()
+            .map(|(frame_id, config)| json!({"frame_id": frame_id, "config": config}))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+/// The template stored for one frame.
+pub(crate) fn get_template(state: &AppState, frame_id: &str) -> ApiOutcome {
+    match state.layouts().get_frame(frame_id) {
+        Some(config) => ApiOutcome::ok(json!({"frame_id": frame_id, "config": config})),
+        None => ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "frame_id": frame_id}),
+        ),
+    }
+}
+
+/// Validate and store a template for one frame, then push the new `config` to
+/// the frame when it is connected. The body is the template object itself (the
+/// same JSON as a `<frame_id>.json` file) and must name this frame.
+pub(crate) fn set_template(state: &AppState, frame_id: &str, value: &Value) -> ApiOutcome {
+    if !value.is_object() {
+        return ApiOutcome::malformed("body must be the template object");
+    }
+    let text = serde_json::to_string(value).expect("value serializes");
+    let config = match crate::layout::parse_template(&text) {
+        Ok(config) => config,
+        Err(err) => return ApiOutcome::malformed(err),
+    };
+    let template_frame = config
+        .template
+        .as_ref()
+        .map(|template| template.frame_id.clone())
+        .unwrap_or_default();
+    if template_frame != frame_id {
+        return ApiOutcome::fail(
+            StatusCode::BAD_REQUEST,
+            json!({
+                "ok": false,
+                "error": "frame_id_mismatch",
+                "frame_id": frame_id,
+                "template_frame_id": template_frame,
+            }),
+        );
+    }
+    let delivered = state.set_frame_template(frame_id, config);
+    ApiOutcome::ok(json!({
+        "ok": true,
+        "frame_id": frame_id,
+        "delivered": delivered,
+    }))
+}
+
+/// Remove a per-frame template so the frame gets the fallback again.
+pub(crate) fn delete_template(state: &AppState, frame_id: &str) -> ApiOutcome {
+    match state.remove_frame_template(frame_id) {
+        Some(delivered) => ApiOutcome::ok(json!({
+            "ok": true,
+            "frame_id": frame_id,
+            "delivered": delivered,
+        })),
+        None => ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "frame_id": frame_id}),
+        ),
+    }
+}
+
 /// Remove a message that has not finished yet.
 pub(crate) fn delete_message(state: &AppState, id: &str) -> ApiOutcome {
     if state.inbox().delete(id) {
@@ -373,6 +454,50 @@ async fn service_route(
         Ok(value) => call_service(&state, &value).await.into_response(),
         Err(outcome) => outcome.into_response(),
     }
+}
+
+async fn templates_route(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    list_templates(&state).into_response()
+}
+
+async fn template_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    get_template(&state, &frame_id).into_response()
+}
+
+async fn put_template_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    match json_body(body) {
+        Ok(value) => set_template(&state, &frame_id, &value).into_response(),
+        Err(outcome) => outcome.into_response(),
+    }
+}
+
+async fn delete_template_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    delete_template(&state, &frame_id).into_response()
 }
 
 fn parse_message(value: &Value, default_sender: &str) -> Result<NewMessage, String> {
@@ -538,6 +663,85 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    const PANEL_TEMPLATE: &str = r#"{
+        "version": 1,
+        "frame_id": "panel-1",
+        "pages": [{"id": "home", "title": "Home", "type": "grid", "widgets": [
+            {"id": "licht", "kind": "light", "entity_id": "light.kitchen", "col": 0, "row": 0, "w": 1, "h": 1}
+        ]}],
+        "rail": [{"page": "home", "icon": "house", "label": "Home"}],
+        "idle": {"home_page": "home"},
+        "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+    }"#;
+
+    #[tokio::test]
+    async fn templates_validate_store_and_delete_over_http() {
+        let router = app(Some("secret"));
+        let call = |method: &str, path: &str, body: Option<&str>| {
+            router.clone().oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header(header::AUTHORIZATION, "Bearer secret")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.unwrap_or("").to_string()))
+                    .unwrap(),
+            )
+        };
+
+        // Nothing stored yet.
+        let response = call("GET", "/api/v1/templates/panel-1", None)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        // Invalid JSON shape and a template for another frame are 400.
+        let response = call("PUT", "/api/v1/templates/panel-1", Some(r#"{"version":1}"#))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let other = PANEL_TEMPLATE.replace("panel-1", "panel-2");
+        let response = call("PUT", "/api/v1/templates/panel-1", Some(&other))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_of(response).await["error"], json!("frame_id_mismatch"));
+
+        // Store: no frame connected, so delivered is empty.
+        let response = call("PUT", "/api/v1/templates/panel-1", Some(PANEL_TEMPLATE))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = body_of(response).await;
+        assert_eq!(body["ok"], json!(true));
+        assert_eq!(body["delivered"], json!([]));
+
+        // Read it back, and list it.
+        let response = call("GET", "/api/v1/templates/panel-1", None)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = body_of(response).await;
+        assert_eq!(body["config"]["template"]["frame_id"], json!("panel-1"));
+        let response = call("GET", "/api/v1/templates", None).await.unwrap();
+        let body = body_of(response).await;
+        assert_eq!(body["frames"][0]["frame_id"], json!("panel-1"));
+
+        // Delete, then it is gone.
+        let response = call("DELETE", "/api/v1/templates/panel-1", None)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let response = call("DELETE", "/api/v1/templates/panel-1", None)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let response = call("GET", "/api/v1/templates/panel-1", None)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

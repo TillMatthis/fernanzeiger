@@ -12,7 +12,7 @@ if [[ -z "$token" ]]; then
 fi
 
 usage() {
-  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio info|normal|important|critical] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA]" >&2
+  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio ...] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA] | fz templates | fz template FRAME | fz template-set FRAME FILE.json | fz template-del FRAME" >&2
   exit 2
 }
 
@@ -142,6 +142,36 @@ print(json.dumps(body))
 PY
 )"
     curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/service"
+    echo
+    ;;
+  templates)
+    curl -fsS "${auth[@]}" "${base}/api/v1/templates"
+    echo
+    ;;
+  template)
+    frame="${1:-}"
+    if [[ -z "$frame" ]]; then
+      usage
+    fi
+    curl -fsS "${auth[@]}" "${base}/api/v1/templates/${frame}"
+    echo
+    ;;
+  template-set)
+    frame="${1:-}"
+    file="${2:-}"
+    if [[ -z "$frame" || -z "$file" ]]; then
+      usage
+    fi
+    curl -fsS "${auth[@]}" -H "Content-Type: application/json" \
+      --data-binary "@${file}" "${base}/api/v1/templates/${frame}"
+    echo
+    ;;
+  template-del)
+    frame="${1:-}"
+    if [[ -z "$frame" ]]; then
+      usage
+    fi
+    curl -fsS "${auth[@]}" -X DELETE "${base}/api/v1/templates/${frame}"
     echo
     ;;
   *)

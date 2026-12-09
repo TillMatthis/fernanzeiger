@@ -164,6 +164,22 @@ pub(crate) struct ServiceParams {
     data: Option<Value>,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TemplateParams {
+    /// Frame id the template is stored for.
+    frame_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetTemplateParams {
+    /// Frame id the template is stored for; the template's own `frame_id` must match.
+    frame_id: String,
+    /// The template object, the same JSON as a `<frame_id>.json` file.
+    template: Value,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WaitParams {
@@ -263,6 +279,48 @@ impl HubTools {
         Ok(reply(
             api::call_service(&self.state, &to_value(&params)?).await,
         ))
+    }
+
+    #[tool(
+        description = "List the fallback template and every per-frame template the hub holds.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_templates(&self) -> CallToolResult {
+        reply(api::list_templates(&self.state))
+    }
+
+    #[tool(
+        description = "The template stored for one frame.",
+        annotations(read_only_hint = true)
+    )]
+    async fn get_template(&self, Parameters(params): Parameters<TemplateParams>) -> CallToolResult {
+        reply(api::get_template(&self.state, &params.frame_id))
+    }
+
+    #[tool(
+        description = "Validate and store a template for one frame (the template's frame_id must match), then push the new config to the frame when it is connected. The template is the same JSON object as a <frame_id>.json file.",
+        annotations(destructive_hint = true)
+    )]
+    async fn set_template(
+        &self,
+        Parameters(params): Parameters<SetTemplateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(api::set_template(
+            &self.state,
+            &params.frame_id,
+            &params.template,
+        )))
+    }
+
+    #[tool(
+        description = "Remove a per-frame template so the frame gets the fallback template again.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_template(
+        &self,
+        Parameters(params): Parameters<TemplateParams>,
+    ) -> CallToolResult {
+        reply(api::delete_template(&self.state, &params.frame_id))
     }
 
     #[tool(

@@ -173,7 +173,8 @@ claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \
 ```
 
 Tools: `list_frames`, `get_state`, `set_assistant`, `send_message`,
-`list_messages`, `delete_message`, `call_service`, `wait_for_events`.
+`list_messages`, `delete_message`, `call_service`, `list_templates`,
+`get_template`, `set_template`, `delete_template`, `wait_for_events`.
 See [hub.md](hub.md).
 
 ## 7. Report back

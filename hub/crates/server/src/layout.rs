@@ -90,9 +90,12 @@ pub fn load_templates(dir: &Path) -> Result<LoadedTemplates, String> {
 }
 
 /// The templates of a hub: one per frame, and the one every other frame gets.
+///
+/// Shared behind a lock so the API can validate, store, and distribute a new
+/// template while frames are connected.
 #[derive(Debug, Clone)]
 pub struct Layouts {
-    inner: Arc<Inner>,
+    inner: Arc<std::sync::RwLock<Inner>>,
 }
 
 #[derive(Debug)]
@@ -104,7 +107,7 @@ struct Inner {
 impl Layouts {
     pub fn new(fallback: Config, frames: BTreeMap<String, Config>) -> Self {
         Self {
-            inner: Arc::new(Inner { fallback, frames }),
+            inner: Arc::new(std::sync::RwLock::new(Inner { fallback, frames })),
         }
     }
 
@@ -113,22 +116,66 @@ impl Layouts {
         Self::new(config, BTreeMap::new())
     }
 
-    pub fn frame_ids(&self) -> impl Iterator<Item = &str> {
-        self.inner.frames.keys().map(String::as_str)
+    pub fn frame_ids(&self) -> Vec<String> {
+        self.inner
+            .read()
+            .expect("layouts")
+            .frames
+            .keys()
+            .cloned()
+            .collect()
     }
 
-    fn templates(&self) -> impl Iterator<Item = &FrameTemplate> {
+    /// The fallback and the per-frame templates, for listing over the API.
+    pub fn list_all(&self) -> (Config, BTreeMap<String, Config>) {
+        let inner = self.inner.read().expect("layouts");
+        (inner.fallback.clone(), inner.frames.clone())
+    }
+
+    /// The template stored for one frame, if any.
+    pub fn get_frame(&self, frame_id: &str) -> Option<Config> {
         self.inner
+            .read()
+            .expect("layouts")
+            .frames
+            .get(frame_id)
+            .cloned()
+    }
+
+    /// Store or replace the template of one frame (already validated).
+    pub fn set_frame(&self, frame_id: String, config: Config) {
+        self.inner
+            .write()
+            .expect("layouts")
+            .frames
+            .insert(frame_id, config);
+    }
+
+    /// Remove a per-frame template so the frame falls back. `false` when none was stored.
+    pub fn remove_frame(&self, frame_id: &str) -> bool {
+        self.inner
+            .write()
+            .expect("layouts")
+            .frames
+            .remove(frame_id)
+            .is_some()
+    }
+
+    fn templates(&self) -> Vec<FrameTemplate> {
+        let inner = self.inner.read().expect("layouts");
+        inner
             .frames
             .values()
-            .chain(std::iter::once(&self.inner.fallback))
-            .filter_map(|config| config.template.as_ref())
+            .chain(std::iter::once(&inner.fallback))
+            .filter_map(|config| config.template.clone())
+            .collect()
     }
 
     /// Weather entities to forecast, over every template.
     pub(crate) fn weather_entity_ids(&self) -> Vec<String> {
         let ids: BTreeSet<String> = self
             .templates()
+            .iter()
             .flat_map(FrameTemplate::weather_entity_ids)
             .collect();
         ids.into_iter().collect()
@@ -138,6 +185,7 @@ impl Layouts {
     pub(crate) fn calendar_entity_ids(&self) -> Vec<String> {
         let ids: BTreeSet<String> = self
             .templates()
+            .iter()
             .flat_map(FrameTemplate::calendar_entity_ids)
             .collect();
         ids.into_iter().collect()
@@ -163,12 +211,15 @@ impl Layouts {
                 profile.id
             );
         }
-        let config = self
-            .inner
-            .frames
-            .get(frame_id)
-            .unwrap_or(&self.inner.fallback);
-        let mut config = match &config.template {
+        let stored = {
+            let inner = self.inner.read().expect("layouts");
+            inner
+                .frames
+                .get(frame_id)
+                .unwrap_or(&inner.fallback)
+                .clone()
+        };
+        let mut config = match &stored.template {
             Some(template) if template.profile_id() != profile.id => {
                 eprintln!(
                     "frame {frame_id} is {} ({width}x{height}), but its template is written for {}; sending no template",
@@ -177,7 +228,7 @@ impl Layouts {
                 );
                 empty_layout()
             }
-            _ => config.clone(),
+            _ => stored.clone(),
         };
         if hello.has_feature(FEATURE_LAYOUT_PROFILE) {
             config.profile = Some(profile.id.to_string());
@@ -363,7 +414,39 @@ mod tests {
             sent(&layouts.config_for(&hello("irgendein-panel", 1280, 800, &[]))),
             Some("kueche-flur")
         );
-        assert_eq!(layouts.frame_ids().collect::<Vec<_>>(), ["wohnen"]);
+        assert_eq!(layouts.frame_ids(), ["wohnen".to_string()]);
+    }
+
+    #[test]
+    fn templates_can_be_replaced_and_removed_at_runtime() {
+        let layouts = layouts();
+        let stored = layouts.get_frame("wohnen").expect("wohnen template");
+        assert_eq!(sent(&stored), Some("wohnen"));
+        assert!(layouts.get_frame("unbekannt").is_none());
+
+        // Replace the template of a frame.
+        let replacement = parse_template(&SEVEN_INCH.replace("wohnen", "wohnen-neu")).unwrap();
+        layouts.set_frame("wohnen".to_string(), replacement);
+        let replaced = layouts.get_frame("wohnen").expect("replaced template");
+        assert_eq!(sent(&replaced), Some("wohnen-neu"));
+        // The frame gets the new template on its next hello.
+        assert_eq!(
+            sent(&layouts.config_for(&hello("wohnen", 1024, 600, &[]))),
+            Some("wohnen-neu")
+        );
+
+        // Remove it: a 1280x800 frame falls back to the fallback template again.
+        assert!(layouts.remove_frame("wohnen"));
+        assert!(!layouts.remove_frame("wohnen"));
+        assert!(layouts.get_frame("wohnen").is_none());
+        assert_eq!(
+            sent(&layouts.config_for(&hello("wohnen", 1280, 800, &[]))),
+            Some("kueche-flur")
+        );
+
+        let (fallback, frames) = layouts.list_all();
+        assert_eq!(sent(&fallback), Some("kueche-flur"));
+        assert!(frames.is_empty());
     }
 
     #[test]

@@ -83,6 +83,8 @@ pub struct AppState {
     #[cfg(feature = "whistle")]
     needle: Option<SharedNeedle>,
     layouts: Layouts,
+    /// The weather/calendar entity ids the feed poller was last started with.
+    feed_ids: Arc<std::sync::RwLock<(Vec<String>, Vec<String>)>>,
 }
 
 impl AppState {
@@ -108,6 +110,7 @@ impl AppState {
             #[cfg(feature = "whistle")]
             needle: None,
             layouts: Layouts::single(layout::empty_layout()),
+            feed_ids: Arc::new(std::sync::RwLock::new((Vec::new(), Vec::new()))),
         }
     }
 
@@ -336,16 +339,75 @@ impl AppState {
         self.start_feeds();
     }
 
+    pub(crate) fn layouts(&self) -> &Layouts {
+        &self.layouts
+    }
+
     /// Poll forecasts and calendar events when both Home Assistant and a template exist.
     fn start_feeds(&self) {
         let Some(ha) = self.ha.clone() else {
             return;
         };
-        self.feeds.follow(
-            ha,
-            self.layouts.weather_entity_ids(),
-            self.layouts.calendar_entity_ids(),
-        );
+        let weather = self.layouts.weather_entity_ids();
+        let calendars = self.layouts.calendar_entity_ids();
+        *self.feed_ids.write().expect("feed ids") = (weather.clone(), calendars.clone());
+        self.feeds.follow(ha, weather, calendars);
+    }
+
+    /// Store a validated per-frame template, restart the feed poller when its
+    /// entity ids moved, and push the new `config` to the frame when connected.
+    /// Returns the frames the config was delivered to.
+    pub(crate) fn set_frame_template(
+        &self,
+        frame_id: &str,
+        config: fernanzeiger_proto::Config,
+    ) -> Vec<String> {
+        self.layouts.set_frame(frame_id.to_string(), config);
+        self.restart_feeds_if_ids_changed();
+        self.deliver_config(frame_id)
+    }
+
+    /// Remove a per-frame template (the frame falls back). `None` when none was
+    /// stored; otherwise the frames the new `config` was delivered to.
+    pub(crate) fn remove_frame_template(&self, frame_id: &str) -> Option<Vec<String>> {
+        if !self.layouts.remove_frame(frame_id) {
+            return None;
+        }
+        self.restart_feeds_if_ids_changed();
+        Some(self.deliver_config(frame_id))
+    }
+
+    fn restart_feeds_if_ids_changed(&self) {
+        let Some(ha) = self.ha.clone() else {
+            return;
+        };
+        let weather = self.layouts.weather_entity_ids();
+        let calendars = self.layouts.calendar_entity_ids();
+        let mut known = self.feed_ids.write().expect("feed ids");
+        if *known == (weather.clone(), calendars.clone()) {
+            return;
+        }
+        *known = (weather.clone(), calendars.clone());
+        drop(known);
+        eprintln!("templates changed: restarting the weather/calendar poller");
+        self.feeds.follow(ha, weather, calendars);
+    }
+
+    /// Recompute the frame's `config` from its last `hello` and push it.
+    fn deliver_config(&self, frame_id: &str) -> Vec<String> {
+        let Some(info) = self
+            .directory
+            .list()
+            .into_iter()
+            .find(|frame| frame.id == frame_id)
+        else {
+            return Vec::new();
+        };
+        let config = self.layouts.config_for(&frames::hello_of(&info));
+        match self.directory.send_config(frame_id, config) {
+            frames::AssistDelivery::Sent { delivered, .. } => delivered,
+            _ => Vec::new(),
+        }
     }
 
     /// Spawn the Home Assistant client and feed its entities into the catalog.
