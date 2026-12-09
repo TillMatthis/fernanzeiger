@@ -1,5 +1,6 @@
 # Sanity CI: hub, Android frame unit checks, ESP32 host tests.
-# No remote firmware build (flash locally when needed). No APK upload.
+# No remote firmware build (flash locally when needed). No APK build here —
+# the release APK comes from apk.yml on main.
 #
 # Triggers are on for a public repo. The jobs use no secrets and the token
 # stays contents:read, so a pull_request from a fork cannot read credentials.

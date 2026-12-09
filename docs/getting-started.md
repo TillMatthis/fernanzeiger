@@ -107,6 +107,13 @@ Watch the hub log for `voice STT: keyword refresh ok (keywords=N)` with `N ≤ 1
 
 ### Android (display)
 
+Easiest: download the debug-signed APK from the
+[`apk-latest` pre-release](https://github.com/TillMatthis/fernanzeiger/releases/tag/apk-latest)
+(built by CI on every merge to `main`), enable "install from unknown sources" on the
+tablet, and `adb install fernanzeiger-<version>-<sha>.apk` or sideload it.
+
+Or build locally:
+
 ```bash
 cd clients/android
 ./gradlew assembleDebug
