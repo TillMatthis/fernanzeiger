@@ -581,6 +581,9 @@ async fn speak_streams_speak_start_pcm_and_speak_done_to_the_frame() {
 
     let mut state = AppState::standalone();
     state.enable_api(TOKEN, true);
+    // Never quiet: this test asserts delivery, and the default quiet hours made it fail whenever
+    // CI ran inside 22:00-07:00. Muting is covered by the test below.
+    state.set_quiet_hours(|| false);
     state.enable_voice(fernanzeiger_server::HubVoiceConfig {
         asr_host: "127.0.0.1".into(),
         asr_port: 1,
@@ -591,7 +594,7 @@ async fn speak_streams_speak_start_pcm_and_speak_done_to_the_frame() {
         whistle_weights: None,
         needle_weights: None,
         chat: None,
-        quiet: fernanzeiger_voice::QuietHours::from_hm("22:00", "07:00"),
+        quiet: fernanzeiger_voice::QuietHours::new(0, 0),
         chat_followup: std::time::Duration::from_secs(20),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
