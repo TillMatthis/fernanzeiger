@@ -20,15 +20,20 @@ pub(crate) struct Inbox {
     queue: Arc<Mutex<MessageQueue>>,
     directory: FrameDirectory,
     quiet: QuietCheck,
+    changes: tokio::sync::broadcast::Sender<u64>,
+    changes_count: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Inbox {
     /// An inbox that reads quiet hours (22:00 to 07:00) from the machine's clock.
     pub(crate) fn new(directory: FrameDirectory) -> Self {
+        let (changes, _) = tokio::sync::broadcast::channel(64);
         Self {
             queue: Arc::new(Mutex::new(MessageQueue::new(QueueConfig::default()))),
             directory,
             quiet: Arc::new(quiet_now),
+            changes,
+            changes_count: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 
@@ -60,16 +65,21 @@ impl Inbox {
         true
     }
 
-    pub(crate) fn ack(&self, id: &str, frame_id: &str) -> bool {
+    pub(crate) fn ack(&self, id: &str, frame_id: &str, action: Option<String>) -> bool {
         let now = crate::frames::now_ms();
         let connected = self.directory.frame_ids();
         let mut queue = self.queue.lock().expect("messages");
-        let Some(effects) = queue.ack(id, frame_id, now, &connected, (self.quiet)()) else {
+        let Some(effects) = queue.ack(id, frame_id, action, now, &connected, (self.quiet)()) else {
             return false;
         };
         drop(queue);
         self.apply(effects);
         true
+    }
+
+    /// Fired on every queue change, so waiters can re-check a message's status.
+    pub(crate) fn subscribe_changes(&self) -> tokio::sync::broadcast::Receiver<u64> {
+        self.changes.subscribe()
     }
 
     pub(crate) fn tick(&self) {
@@ -86,6 +96,14 @@ impl Inbox {
     }
 
     fn apply(&self, effects: Vec<Effect>) {
+        if effects.is_empty() {
+            return;
+        }
+        let generation = self
+            .changes_count
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        let _ = self.changes.send(generation);
         for effect in effects {
             match effect {
                 Effect::Show(show) => {
@@ -148,13 +166,18 @@ impl Inbox {
                         "at_ms": crate::frames::now_ms(),
                     }),
                 }),
-                Effect::Acked { id, frame_id } => self.directory.publish(HubEvent {
+                Effect::Acked {
+                    id,
+                    frame_id,
+                    action,
+                } => self.directory.publish(HubEvent {
                     name: "message".to_string(),
                     data: serde_json::json!({
                         "type": "message",
                         "action": "acked",
                         "id": id,
                         "frame_id": frame_id,
+                        "tapped_action": action,
                         "at_ms": crate::frames::now_ms(),
                     }),
                 }),

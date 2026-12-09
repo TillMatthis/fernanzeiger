@@ -6,7 +6,7 @@
 
 use std::convert::Infallible;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -71,6 +71,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
             get(list_messages_route).post(post_message),
         )
         .route("/api/v1/messages/:id", delete(delete_message_route))
+        .route("/api/v1/messages/:id/wait", get(wait_message_route))
         .route("/api/v1/service", post(service_route))
         .route("/api/v1/templates", get(templates_route))
         .route(
@@ -345,6 +346,55 @@ pub(crate) fn delete_template(state: &AppState, frame_id: &str) -> ApiOutcome {
     }
 }
 
+/// Long-poll one message until it finishes (acked / expired / deleted) or the
+/// timeout. `finished` is false on timeout; the message is still returned.
+/// `404` when no message with that id exists (active or history).
+pub(crate) async fn wait_for_message(state: &AppState, id: &str, timeout_s: u64) -> ApiOutcome {
+    const MAX_WAIT_S: u64 = 30;
+    let wait = std::time::Duration::from_secs(timeout_s.clamp(1, MAX_WAIT_S));
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut changes = state.inbox().subscribe_changes();
+    loop {
+        let (active, history) = state.inbox().list();
+        let found = active.iter().chain(history.iter()).find(|m| m.id == id);
+        let Some(message) = found else {
+            return ApiOutcome::fail(
+                StatusCode::NOT_FOUND,
+                json!({"ok": false, "error": "not_found", "id": id}),
+            );
+        };
+        if is_finished_status(&message.status) {
+            return ApiOutcome::ok(json!({
+                "ok": true,
+                "finished": true,
+                "message": listed_json(message.clone()),
+            }));
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return ApiOutcome::ok(json!({
+                "ok": true,
+                "finished": false,
+                "message": listed_json(message.clone()),
+            }));
+        }
+        match tokio::time::timeout(remaining, changes.recv()).await {
+            Ok(Ok(_)) | Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) | Err(_) => {
+                return ApiOutcome::ok(json!({
+                    "ok": true,
+                    "finished": false,
+                    "message": listed_json(message.clone()),
+                }));
+            }
+        }
+    }
+}
+
+fn is_finished_status(status: &str) -> bool {
+    matches!(status, "acked" | "expired" | "deleted")
+}
+
 /// Remove a message that has not finished yet.
 pub(crate) fn delete_message(state: &AppState, id: &str) -> ApiOutcome {
     if state.inbox().delete(id) {
@@ -500,6 +550,25 @@ async fn delete_template_route(
     delete_template(&state, &frame_id).into_response()
 }
 
+#[derive(Debug, serde::Deserialize)]
+struct WaitQuery {
+    timeout_s: Option<u64>,
+}
+
+async fn wait_message_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<WaitQuery>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    wait_for_message(&state, &id, query.timeout_s.unwrap_or(10))
+        .await
+        .into_response()
+}
+
 fn parse_message(value: &Value, default_sender: &str) -> Result<NewMessage, String> {
     let obj = value
         .as_object()
@@ -566,6 +635,7 @@ fn listed_json(message: fernanzeiger_core::ListedMessage) -> Value {
         "frame": message.frame,
         "dedupe_key": message.dedupe_key,
         "status": message.status,
+        "action": message.action,
         "created_ms": message.created_ms,
         "expires_ms": message.expires_ms,
     })

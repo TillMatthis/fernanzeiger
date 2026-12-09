@@ -12,7 +12,7 @@ if [[ -z "$token" ]]; then
 fi
 
 usage() {
-  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio ...] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA] | fz templates | fz template FRAME | fz template-set FRAME FILE.json | fz template-del FRAME" >&2
+  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio ...] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA] | fz templates | fz template FRAME | fz template-set FRAME FILE.json | fz template-del FRAME | fz wait ID [--timeout N]" >&2
   exit 2
 }
 
@@ -172,6 +172,18 @@ PY
       usage
     fi
     curl -fsS "${auth[@]}" -X DELETE "${base}/api/v1/templates/${frame}"
+    echo
+    ;;
+  wait)
+    id="${1:-}"
+    timeout_s="10"
+    if [[ $# -ge 3 && "$2" == "--timeout" ]]; then
+      timeout_s="$3"
+    fi
+    if [[ -z "$id" ]]; then
+      usage
+    fi
+    curl -fsS "${auth[@]}" "${base}/api/v1/messages/${id}/wait?timeout_s=${timeout_s}"
     echo
     ;;
   *)

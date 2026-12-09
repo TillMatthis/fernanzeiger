@@ -185,6 +185,7 @@ pub enum Effect {
     Acked {
         id: String,
         frame_id: String,
+        action: Option<String>,
     },
     Expired {
         id: String,
@@ -201,6 +202,7 @@ pub struct ListedMessage {
     pub frame: Option<String>,
     pub dedupe_key: Option<String>,
     pub status: String,
+    pub action: Option<String>,
     pub created_ms: i64,
     pub expires_ms: Option<i64>,
 }
@@ -223,6 +225,8 @@ struct Item {
     expires_ms: Option<i64>,
     faces: BTreeMap<String, Face>,
     finish: Option<Finish>,
+    /// The action the user tapped, when the message was acked with one.
+    action: Option<String>,
 }
 
 pub struct MessageQueue {
@@ -323,6 +327,7 @@ impl MessageQueue {
             expires_ms: expiry(now_ms, message.ttl_s, message.priority),
             faces: BTreeMap::new(),
             finish: None,
+            action: None,
         });
         let effects = self.present(now_ms, connected, quiet);
         Ok((
@@ -353,6 +358,7 @@ impl MessageQueue {
         &mut self,
         id: &str,
         frame_id: &str,
+        action: Option<String>,
         now_ms: i64,
         connected: &[String],
         quiet: bool,
@@ -364,10 +370,12 @@ impl MessageQueue {
         if !self.items[index].targets(frame_id) && self.items[index].faces.contains_key(frame_id) {
             // A frame that was showing it may still ack.
         }
+        self.items[index].action = action.clone();
         let mut effects = self.finish(index, Finish::Acked, ClearReason::Ack);
         effects.push(Effect::Acked {
             id: id.to_string(),
             frame_id: frame_id.to_string(),
+            action,
         });
         effects.extend(self.present(now_ms, connected, quiet));
         Some(effects)
@@ -650,6 +658,7 @@ impl Item {
             frame: self.frame.clone(),
             dedupe_key: self.dedupe_key.clone(),
             status: status.to_string(),
+            action: self.action.clone(),
             created_ms: self.created_ms,
             expires_ms: self.expires_ms,
         }

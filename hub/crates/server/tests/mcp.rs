@@ -234,6 +234,7 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
             "set_assistant",
             "set_template",
             "wait_for_events",
+            "wait_for_message",
         ]
     );
     let assistant = listed.body["result"]["tools"]
