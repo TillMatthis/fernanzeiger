@@ -9,7 +9,8 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use fernanzeiger_ha::{HaHandle, INVALID_SERVICE, NOT_CONFIGURED};
+use fernanzeiger_core::Backend;
+use fernanzeiger_ha::{INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
     accept_inbound, Accept, Ack, Command, Decoded, EntityState, Envelope, ErrorBody, ErrorCode,
     Hello, Message as Proto, SeqGate, FEATURE_ENTITY_UNITS, PROTOCOL_VERSION, SEQ_GAP_TEXT,
@@ -54,7 +55,7 @@ struct Session {
     inbound: SeqGate,
     outbound: SeqGate,
     catalog: Catalog,
-    ha: Option<HaHandle>,
+    backend: Option<std::sync::Arc<dyn Backend>>,
     layouts: Layouts,
     feeds: Feeds,
     directory: FrameDirectory,
@@ -221,10 +222,11 @@ impl Session {
                 error: Some(error),
             },
             Ok((domain, service, data)) => {
-                let result = match &self.ha {
+                let result = match &self.backend {
                     None => Err(NOT_CONFIGURED.to_string()),
-                    Some(ha) => {
-                        ha.call_service(domain, service, &command.entity_id, data)
+                    Some(backend) => {
+                        backend
+                            .call_service(domain, service, &command.entity_id, data)
                             .await
                     }
                 };
@@ -371,7 +373,7 @@ pub(crate) async fn run(
     directory: FrameDirectory,
     inbox: Inbox,
     catalog: Catalog,
-    ha: Option<HaHandle>,
+    backend: Option<std::sync::Arc<dyn Backend>>,
     layouts: Layouts,
     feeds: Feeds,
 ) {
@@ -406,7 +408,7 @@ pub(crate) async fn run(
         inbound: SeqGate::new(),
         outbound: SeqGate::new(),
         catalog,
-        ha,
+        backend,
         layouts,
         feeds,
         directory,

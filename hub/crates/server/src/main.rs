@@ -1,7 +1,8 @@
 //! Bind the hub HTTP server.
 //!
 //! `FERNANZEIGER_BIND` overrides the listen address (default `0.0.0.0:8787`).
-//! `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` connect Home Assistant.
+//! `FERNANZEIGER_BACKEND` selects the upstream (default `ha`; unknown names warn and run
+//! without one). `FERNANZEIGER_HA_URL` and `FERNANZEIGER_HA_TOKEN` connect Home Assistant.
 //! Either one missing leaves the snapshot empty. `FERNANZEIGER_TEMPLATES` is a
 //! directory with one `<frame_id>.json` per frame. `FERNANZEIGER_TEMPLATE` is
 //! the template file for every other frame (`FERNANZEIGER_LAYOUT` is the same
@@ -103,14 +104,27 @@ async fn main() {
     let local = listener
         .local_addr()
         .unwrap_or_else(|err| panic!("failed to read the bound address: {err}"));
-    let mut state = match HaConfig::from_env() {
-        Some(config) => {
-            eprintln!("home assistant client started for {}", config.url());
-            AppState::with_home_assistant(config)
-        }
-        None => {
+    // W5: the backend is selectable, HA first. Unknown names warn and run without a backend.
+    let backend_name = env::var("FERNANZEIGER_BACKEND").unwrap_or_else(|_| "ha".to_string());
+    let mut state = match backend_name.as_str() {
+        "ha" => match HaConfig::from_env() {
+            Some(config) => {
+                eprintln!(
+                    "backend=ha: home assistant client started for {}",
+                    config.url()
+                );
+                AppState::with_home_assistant(config)
+            }
+            None => {
+                eprintln!(
+                    "FERNANZEIGER_HA_URL or FERNANZEIGER_HA_TOKEN is unset; snapshot stays empty"
+                );
+                AppState::standalone()
+            }
+        },
+        other => {
             eprintln!(
-                "FERNANZEIGER_HA_URL or FERNANZEIGER_HA_TOKEN is unset; snapshot stays empty"
+                "FERNANZEIGER_BACKEND={other} is not a known backend (ha); snapshot stays empty"
             );
             AppState::standalone()
         }

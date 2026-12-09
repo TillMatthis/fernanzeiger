@@ -340,13 +340,16 @@ pub(crate) async fn call_service(state: &AppState, value: &Value) -> ApiOutcome 
         Ok(parts) => parts,
         Err(text) => return ApiOutcome::malformed(text),
     };
-    let Some(ha) = state.ha() else {
+    let Some(backend) = state.backend() else {
         return ApiOutcome::fail(
             StatusCode::SERVICE_UNAVAILABLE,
             json!({"ok": false, "error": fernanzeiger_ha::NOT_CONFIGURED}),
         );
     };
-    match ha.call_service(&domain, &service, &entity_id, data).await {
+    match backend
+        .call_service(&domain, &service, &entity_id, data)
+        .await
+    {
         Ok(()) => ApiOutcome::ok(json!({
             "ok": true,
             "entity_id": entity_id,

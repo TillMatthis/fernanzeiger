@@ -7,49 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-/// One Home Assistant entity the frame is allowed to see.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HaEntity {
-    pub id: String,
-    pub domain: String,
-    pub name: String,
-    pub state: String,
-    /// `brightness` attribute, 0–255, when Home Assistant sent one.
-    pub brightness: Option<u8>,
-    /// Cover `current_position`, 0 (closed) to 100 (open), when Home Assistant sent one.
-    pub position: Option<u8>,
-    /// `current_temperature` in tenths of a degree. 206 is 20.6°.
-    pub current_temperature: Option<i32>,
-    /// Climate setpoint `temperature`, same tenths.
-    pub target_temperature: Option<i32>,
-    /// `hvac_action`, for example `heating` or `idle`.
-    pub hvac_action: Option<String>,
-    /// `unit_of_measurement` of a sensor, for example `°C`.
-    pub unit: Option<String>,
-    /// `device_class` of a sensor or binary sensor, for example `temperature` or `door`.
-    pub device_class: Option<String>,
-}
-
-/// Current weather reading kept beside the panel domains.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeatherNow {
-    pub id: String,
-    pub condition: String,
-    pub temperature_x10: Option<i32>,
-    pub unit: String,
-}
-
-/// What changed in one Home Assistant event.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HaNotice {
-    /// Full catalog, including after reconnect. An empty list clears the frame.
-    Reset(Vec<HaEntity>),
-    /// Upserts and ids that disappeared. The protocol has no removal list.
-    Update {
-        upserts: Vec<HaEntity>,
-        removes: Vec<String>,
-    },
-}
+// Backend-owned types (plan W5): the HA adapter maps onto the core model so the server
+// never sees HA-specific shapes.
+pub use fernanzeiger_core::{BackendEntity as HaEntity, BackendNotice as HaNotice, WeatherNow};
 
 #[derive(Debug, Clone)]
 struct Compressed {

@@ -35,7 +35,7 @@ claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \
   --header "Authorization: Bearer $FERNANZEIGER_API_TOKEN"
 ```
 
-`FERNANZEIGER_HA_URL` is the Home Assistant base URL (`http://192.0.2.10:8123` or an already-websocket `ws://` URL). `FERNANZEIGER_HA_TOKEN` is a long-lived access token. If either is unset, the hub still runs and `hello` gets an empty snapshot.
+`FERNANZEIGER_BACKEND` selects the home-automation upstream (default `ha`; the hub speaks the `Backend` trait in `fernanzeiger-core`, and `fernanzeiger-ha` is the HA adapter — ioBroker/KNX plug in here later). `FERNANZEIGER_HA_URL` is the Home Assistant base URL (`http://192.0.2.10:8123` or an already-websocket `ws://` URL). `FERNANZEIGER_HA_TOKEN` is a long-lived access token. If either is unset, the hub still runs and `hello` gets an empty snapshot.
 
 `FERNANZEIGER_TEMPLATES` is a directory with one `<frame_id>.json` per frame, so each room can have its own content. `FERNANZEIGER_TEMPLATE` is the template for every frame that has no file there (`pages`, `widgets`, `rail`, `idle`, `night`, optional `calendars`). `FERNANZEIGER_LAYOUT` is the same path when `TEMPLATE` is unset. A template is written for one screen profile (`profile`, default `wall-1280x800`; `protocol/profiles/` has the others) and is sent only to a frame whose screen has that profile. See `protocol/README.md` and `protocol/templates/kueche-flur.json`. If no template applies, or the file is invalid, the frame keeps whatever template it cached.
 

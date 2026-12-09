@@ -19,8 +19,8 @@ use crate::backoff::Backoff;
 use crate::config::HaConfig;
 use crate::entities::{Book, HaEntity, HaNotice, WeatherNow};
 use crate::registry::{
-    HaRegistries, AREA_REGISTRY_LIST, AREA_REGISTRY_UPDATED, ENTITY_REGISTRY_LIST,
-    ENTITY_REGISTRY_UPDATED,
+    parse_areas, parse_entity_registry, HaRegistries, AREA_REGISTRY_LIST, AREA_REGISTRY_UPDATED,
+    ENTITY_REGISTRY_LIST, ENTITY_REGISTRY_UPDATED,
 };
 use crate::{CALL_TIMEOUT, UNAVAILABLE};
 
@@ -495,10 +495,8 @@ fn apply_registry_result(
     let snapshot = {
         let mut guard = shared.registries.write().expect("registries");
         match target {
-            RegistryTarget::Areas => guard.areas = HaRegistries::parse_areas(&result),
-            RegistryTarget::Entities => {
-                guard.entities = HaRegistries::parse_entity_registry(&result)
-            }
+            RegistryTarget::Areas => guard.areas = parse_areas(&result),
+            RegistryTarget::Entities => guard.entities = parse_entity_registry(&result),
         }
         guard.clone()
     };

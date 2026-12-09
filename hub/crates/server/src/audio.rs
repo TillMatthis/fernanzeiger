@@ -13,8 +13,8 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::Router;
+use fernanzeiger_core::Backend;
 use fernanzeiger_core::FrameTarget;
-use fernanzeiger_ha::HaHandle;
 use fernanzeiger_proto::Assistant;
 use fernanzeiger_voice::{
     classify_conversation_response, finish_routed_turn, is_near_silence, peak_mean_abs, HaToolExec,
@@ -363,17 +363,17 @@ impl HouseBrain for HaHouseBrain {
 }
 
 async fn house_brain_process(
-    ha: Option<&HaHandle>,
+    backend: Option<&std::sync::Arc<dyn Backend>>,
     transcript: &str,
     language: &str,
 ) -> Result<HouseOutcome, String> {
-    let Some(ha) = ha else {
+    let Some(backend) = backend else {
         return Ok(HouseOutcome::Failed {
             code: "ha_not_configured".into(),
             speech: NO_MATCH_DE.to_string(),
         });
     };
-    let response = match ha.conversation_response(transcript, language).await {
+    let response = match backend.conversation_response(transcript, language).await {
         Ok(response) => response,
         Err(err) => {
             eprintln!("house brain transport error: {err}");
@@ -445,7 +445,7 @@ async fn process_turn(
     frame_id: &str,
     pcm: Vec<u8>,
 ) -> Result<fernanzeiger_voice::RoutedTurnResult, String> {
-    let ha = state.ha().cloned();
+    let backend = state.backend().cloned();
     let language = voice.language.clone();
     let (tts_host, tts_port) = voice.tts_addr();
     let tts = PiperTts::new(tts_host, tts_port);
@@ -461,17 +461,18 @@ async fn process_turn(
     let now_minutes = now_minutes_utc();
 
     let house = |text: String| {
-        let ha = ha.clone();
+        let backend = backend.clone();
         let language = language.clone();
-        async move { house_brain_process(ha.as_ref(), &text, &language).await }
+        async move { house_brain_process(backend.as_ref(), &text, &language).await }
     };
     let exec_tool = |tool: HaToolExec| {
-        let ha = ha.clone();
+        let backend = backend.clone();
         async move {
-            let Some(ha) = ha.as_ref() else {
+            let Some(backend) = backend.as_ref() else {
                 return Err("ha_not_configured".into());
             };
-            ha.call_service(&tool.domain, &tool.service, &tool.entity_id, tool.data)
+            backend
+                .call_service(&tool.domain, &tool.service, &tool.entity_id, tool.data)
                 .await
                 .map(|_| "Okay".to_string())
         }
