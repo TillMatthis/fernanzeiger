@@ -138,7 +138,7 @@ impl Session {
             }
             Proto::MessageAck(ack) => {
                 if let Some(frame_id) = &self.frame_id {
-                    self.inbox.ack(&ack.id, frame_id);
+                    self.inbox.ack(&ack.id, frame_id, ack.action.clone());
                 }
                 Action::Continue
             }

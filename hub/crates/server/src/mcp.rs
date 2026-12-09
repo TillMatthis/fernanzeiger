@@ -180,6 +180,16 @@ pub(crate) struct SetTemplateParams {
     template: Value,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WaitMessageParams {
+    /// Message id from send_message or list_messages.
+    id: String,
+    /// Seconds to wait for the message to finish, 1 to 30. Defaults to 10.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    timeout_s: Option<u64>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WaitParams {
@@ -321,6 +331,19 @@ impl HubTools {
         Parameters(params): Parameters<TemplateParams>,
     ) -> CallToolResult {
         reply(api::delete_template(&self.state, &params.frame_id))
+    }
+
+    #[tool(
+        description = "Wait until a queued message is acked, expires, or is deleted (a bot's reply channel: the acked message carries the tapped action id). Returns finished=false on timeout.",
+        annotations(read_only_hint = true)
+    )]
+    async fn wait_for_message(
+        &self,
+        Parameters(params): Parameters<WaitMessageParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(
+            api::wait_for_message(&self.state, &params.id, params.timeout_s.unwrap_or(10)).await,
+        ))
     }
 
     #[tool(

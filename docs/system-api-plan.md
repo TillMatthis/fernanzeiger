@@ -98,6 +98,7 @@ Each tool runs the function behind its `/api/v1` route and returns that route's 
 | `list_messages` | `GET /api/v1/messages` |
 | `delete_message` | `DELETE /api/v1/messages/:id` |
 | `call_service` | `POST /api/v1/service` |
+| `wait_for_message` | `GET /api/v1/messages/:id/wait?timeout_s=1..30` (default 10), long-poll: `finished` + the message with `status` and the tapped `action` |
 | `list_templates` | `GET /api/v1/templates` |
 | `get_template` | `GET /api/v1/templates/:frame_id` |
 | `set_template` | `PUT /api/v1/templates/:frame_id` |
@@ -110,7 +111,7 @@ Each tool runs the function behind its `/api/v1` route and returns that route's 
 
 ## Phase 4 — replies
 
-A bot that enqueued a message receives the action id, the dismiss, or the timeout. Delivery is the event stream plus a per-client reply the sender can wait on. Phase 1 only streams taps and acks; it does not route an action id back to a bot, because there is no queue yet.
+Built. A bot that enqueued a message receives the tapped action id, the dismiss, or the timeout. `message_ack` from a frame carries an optional `action`; the SSE stream emits it as a `message`/`acked` event with `tapped_action`, and `GET /api/v1/messages/:id/wait?timeout_s=1..30` long-polls until the message is `acked` / `expired` / `deleted` and returns it with `status` and `action` (`finished: false` on timeout, `404` for an unknown id). MCP exposes the same as `wait_for_message`.
 
 ## Sound (not built)
 

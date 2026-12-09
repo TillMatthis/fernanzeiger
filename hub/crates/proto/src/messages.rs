@@ -411,6 +411,9 @@ pub struct MessageClear {
 #[serde(deny_unknown_fields)]
 pub struct MessageAck {
     pub id: String,
+    /// Which action was tapped, when the message had actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

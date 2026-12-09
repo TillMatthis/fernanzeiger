@@ -325,3 +325,71 @@ async fn a_template_put_reaches_the_connected_frame_and_delete_falls_back() {
     assert_eq!(pushed["t"], "config");
     assert!(pushed["body"].get("template").is_none());
 }
+
+#[tokio::test]
+async fn wait_for_message_returns_the_acked_action_and_times_out() {
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    // Unknown id is 404.
+    let (status, _) = http(
+        addr,
+        "GET",
+        "/api/v1/messages/nope/wait?timeout_s=1",
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/messages",
+        Some(TOKEN),
+        Some(r#"{"text":"Shall I open the blinds?","priority":"normal","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let parsed: serde_json::Value = serde_json::from_str(&body[body.find('{').unwrap()..]).unwrap();
+    let id = parsed["id"].as_str().expect("id in body").to_string();
+
+    // While it is still showing, the wait times out with finished=false.
+    let (status, body) = http(
+        addr,
+        "GET",
+        &format!("/api/v1/messages/{id}/wait?timeout_s=1"),
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let parsed: serde_json::Value = serde_json::from_str(&body[body.find('{').unwrap()..]).unwrap();
+    assert_eq!(parsed["finished"], false, "{body}");
+
+    // The frame acks with an action; the wait now returns finished with it.
+    let ack = json!({
+        "t": "message_ack",
+        "v": 1,
+        "seq": 2,
+        "body": {"id": id, "action": "yes"}
+    });
+    socket.send(Message::Text(ack.to_string())).await.unwrap();
+
+    let (status, body) = http(
+        addr,
+        "GET",
+        &format!("/api/v1/messages/{id}/wait?timeout_s=5"),
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let parsed: serde_json::Value = serde_json::from_str(&body[body.find('{').unwrap()..]).unwrap();
+    assert_eq!(parsed["finished"], true, "{body}");
+    assert_eq!(parsed["message"]["status"], "acked");
+    assert_eq!(parsed["message"]["action"], "yes");
+}
