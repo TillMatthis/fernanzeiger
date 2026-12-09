@@ -455,6 +455,43 @@ TEST_CASE("session: assistant cues, messages and acks reach the UI, and taps go 
   CHECK(std::get<proto::MessageAck>(proto::parse(sent[1].text).envelope->message).id == "m1");
 }
 
+TEST_CASE("session: binary frames reach the speak sink only between speak_start and speak_done") {
+  Session s(panel());
+  ScriptedHub hub;
+  greet(s, hub);
+  s.take_actions();
+  s.take_events();
+
+  std::vector<std::uint8_t> heard;
+  s.set_speak_sink([&](const std::uint8_t* d, std::size_t n) { heard.insert(heard.end(), d, d + n); });
+
+  const std::uint8_t pcm[] = {1, 2, 3, 4};
+  s.on_binary(pcm, sizeof(pcm));  // no speak_start yet: dropped
+  CHECK_FALSE(s.speaking());
+  CHECK(heard.empty());
+
+  proto::SpeakStart speak;
+  speak.text = "Hallo";
+  s.on_text(hub.text(speak));
+  CHECK(s.speaking());
+  s.on_binary(pcm, sizeof(pcm));
+  s.on_binary(pcm, sizeof(pcm));
+  CHECK(heard == std::vector<std::uint8_t>({1, 2, 3, 4, 1, 2, 3, 4}));
+
+  s.on_text(hub.text(proto::SpeakDone{}));
+  CHECK_FALSE(s.speaking());
+  s.on_binary(pcm, sizeof(pcm));  // after speak_done: dropped
+  CHECK(heard.size() == 8);
+
+  // a lost link mid-stream stops the sink as well
+  s.on_text(hub.text(speak));
+  CHECK(s.speaking());
+  s.connection_closed();
+  CHECK_FALSE(s.speaking());
+  s.on_binary(pcm, sizeof(pcm));
+  CHECK(heard.size() == 8);
+}
+
 TEST_CASE("session: it runs the whole recorded greeting from the fixtures") {
   // The fixtures are one message each, numbered as examples; play the hub-to-frame ones in
   // order with proper numbers and check nothing is refused.

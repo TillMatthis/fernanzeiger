@@ -25,6 +25,7 @@ struct HubLink::Impl {
   std::deque<Heard> heard;
   PsramAssemble assemble;
   std::uint32_t assemble_expected = 0;
+  std::uint8_t assemble_op = 0x1;  // op code of the frame being assembled (text vs binary)
   bool open = false;
 
   void push(Heard h) {
@@ -78,10 +79,11 @@ esp_err_t HubLink::dial(const std::string& ws_url) {
         ESP_LOGI(TAG, "connected to %s", self->url_.c_str());
         break;
       case WEBSOCKET_EVENT_DATA:
-        if (data->op_code != 0x1) break;  // text only
+        if (data->op_code != 0x1 && data->op_code != 0x2) break;  // text or binary
         if (data->payload_offset == 0) {
           self->impl_->assemble.clear();
           self->impl_->assemble_expected = static_cast<std::uint32_t>(data->payload_len);
+          self->impl_->assemble_op = data->op_code;
           if (!self->impl_->assemble.reserve(self->impl_->assemble_expected)) {
             ESP_LOGE(TAG, "PSRAM assemble reserve failed (%u B)", self->impl_->assemble_expected);
             self->impl_->assemble_expected = 0;
@@ -97,7 +99,11 @@ esp_err_t HubLink::dial(const std::string& ws_url) {
           break;
         }
         if (data->payload_offset + data->data_len >= data->payload_len) {
-          self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string()});
+          if (self->impl_->assemble_op == 0x2) {
+            self->impl_->push({Heard::Kind::Binary, {}, self->impl_->assemble.take_bytes()});
+          } else {
+            self->impl_->push({Heard::Kind::Text, self->impl_->assemble.take_string(), {}});
+          }
           self->impl_->assemble_expected = 0;
         }
         break;

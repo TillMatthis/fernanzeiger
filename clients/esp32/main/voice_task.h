@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace fz::voice {
@@ -22,6 +23,18 @@ bool live_set_ready();
 // UI thread: request one house-command turn (tap on the assistant).
 // No-op until live_set_ready() and DRAM floors allow /audio.
 void request_listen();
+
+// Hub speak announcements: the session feeds speak_start … binary PCM (s16le 16 kHz mono) …
+// speak_done from /frame through here; the voice task plays the chunks on the speaker.
+// Chunks that arrive while the queue is full are dropped (audible glitch, no crash).
+void speak_begin();
+void speak_pcm(const std::uint8_t* data, std::size_t len);
+void speak_end();
+bool speaking();
+
+// Called on the voice task when a speak stream starts/ends (main uses it to duck the
+// one-shot sound mixer while an announcement plays).
+void set_speak_state_listener(std::function<void(bool speaking)> listener);
 
 bool enabled();
 

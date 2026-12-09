@@ -201,6 +201,9 @@ void pump_hub(std::int64_t now) {
         ESP_LOGI(TAG, "hub: snapshot %d entities (live set)", panel.session->entity_count());
         fz::net::mem_log("after-snapshot");
       }
+    } else if (ev.kind == fz::net::NetEvent::Kind::HubBinary) {
+      // speak PCM between speak_start / speak_done (dropped by the session otherwise).
+      panel.session->on_binary(ev.bytes.data(), ev.bytes.size());
     } else if (ev.kind == fz::net::NetEvent::Kind::HubClosed) {
       if (panel.hub_session_started) panel.session->connection_closed();
       fz::voice::set_live_set_ready(false);
@@ -389,6 +392,9 @@ extern "C" void app_main(void) {
   lv_obj_t* screen = lv_screen_active();
   app->set_on_settings(cycle_night_mode);
   app->set_on_backlight(set_backlight);
+  // speak_start … binary PCM … speak_done on /frame: the session hands the PCM chunks to this
+  // sink; the voice task plays them on the speaker.
+  session->set_speak_sink([](const std::uint8_t* data, std::size_t len) { fz::voice::speak_pcm(data, len); });
   if (!net_cfg.audio_token.empty() && fz::board::audio_ready()) {
     fz::voice::Config voice_cfg;
     voice_cfg.audio_token = net_cfg.audio_token;
@@ -403,6 +409,20 @@ extern "C" void app_main(void) {
       g_sound_mixer.set_quiet_hours(app->rest().night_face());
       g_sound_mixer.play(fz::audio::parse_sound_name(cue.sound.c_str()));
     });
+    // Speak announcements: begin/end drive the voice-task playback; while one plays, duck the
+    // one-shot mixer so doorbell chimes do not fight the TTS.
+    constexpr int kSpeakDuckVolume = 30;
+    int sound_volume = g_sound_mixer.volume();
+    fz::voice::set_speak_state_listener([&g_sound_mixer, &sound_volume](bool speaking) {
+      if (speaking) {
+        sound_volume = g_sound_mixer.volume();
+        g_sound_mixer.set_volume(kSpeakDuckVolume);
+      } else {
+        g_sound_mixer.set_volume(sound_volume);
+      }
+    });
+    app->set_on_speak_started([](const fz::proto::SpeakStart&) { fz::voice::speak_begin(); });
+    app->set_on_speak_ended([] { fz::voice::speak_end(); });
   } else if (!net_cfg.audio_token.empty()) {
     ESP_LOGW(TAG, "voice token set but codec not ready; tap-to-talk off");
   }

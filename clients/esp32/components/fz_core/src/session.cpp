@@ -25,6 +25,7 @@ void Session::begin_connect() {
   saw_snapshot_ = false;
   saw_config_ = false;
   live_set_ready_ = false;
+  speaking_ = false;
   publish(Link::Connecting);
 }
 
@@ -44,6 +45,7 @@ void Session::connection_closed() {
   saw_snapshot_ = false;
   saw_config_ = false;
   live_set_ready_ = false;
+  speaking_ = false;
   settle(!hold_);
 }
 
@@ -122,6 +124,15 @@ void Session::on_text(std::string_view text) {
   handle(*parsed.envelope);
 }
 
+void Session::on_binary(const std::uint8_t* data, std::size_t len) {
+  if (!open_ || !speaking_ || speak_sink_ == nullptr) return;
+  speak_sink_(data, len);
+}
+
+void Session::set_speak_sink(std::function<void(const std::uint8_t*, std::size_t)> sink) {
+  speak_sink_ = std::move(sink);
+}
+
 void Session::handle(const proto::Envelope& envelope) {
   struct Handler {
     Session& s;
@@ -174,8 +185,14 @@ void Session::handle(const proto::Envelope& envelope) {
     void operator()(const proto::MessageShow& m) { s.events_.push_back(MessageShown{m}); }
     void operator()(const proto::MessageClear& m) { s.events_.push_back(MessageCleared{m}); }
     void operator()(const proto::PlaySound& m) { s.events_.push_back(SoundCue{m}); }
-    void operator()(const proto::SpeakStart& m) { s.events_.push_back(SpeakStarted{m}); }
-    void operator()(const proto::SpeakDone&) { s.events_.push_back(SpeakEnded{}); }
+    void operator()(const proto::SpeakStart& m) {
+      s.speaking_ = true;
+      s.events_.push_back(SpeakStarted{m});
+    }
+    void operator()(const proto::SpeakDone&) {
+      s.speaking_ = false;
+      s.events_.push_back(SpeakEnded{});
+    }
     void operator()(const proto::Alert& m) { s.events_.push_back(AlertReceived{m}); }
     void operator()(const proto::Theme& m) { s.events_.push_back(ThemeReceived{m}); }
     void operator()(const proto::Error& m) {
