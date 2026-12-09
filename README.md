@@ -1,5 +1,7 @@
 # Fernanzeiger
 
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/F5R52C3SFM)
+
 Fernanzeiger is a wall panel for a Home Assistant house. A small hub on the local network feeds one or more panels: a 7 inch ESP32-P4 board, or an Android tablet down to Android 6. The panel has a face, speaks and listens for house commands on the LAN, and an agent can put a message on the wall.
 
 It is for someone who already runs Home Assistant and wants that panel in the house: lights, covers, climate and a calendar on the glass, with speech that stays local unless a chat phrase is used on purpose.
