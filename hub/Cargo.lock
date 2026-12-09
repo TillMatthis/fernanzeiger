@@ -363,12 +363,14 @@ name = "fernanzeiger-core"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
 name = "fernanzeiger-ha"
 version = "0.1.0"
 dependencies = [
+ "fernanzeiger-core",
  "futures-util",
  "serde_json",
  "tokio",
