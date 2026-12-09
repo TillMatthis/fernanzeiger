@@ -221,10 +221,7 @@ pub(crate) async fn call_service(state: &AppState, value: &Value) -> ApiOutcome 
             json!({"ok": false, "error": fernanzeiger_ha::NOT_CONFIGURED}),
         );
     };
-    match ha
-        .call_service(&domain, &service, &entity_id, data)
-        .await
-    {
+    match ha.call_service(&domain, &service, &entity_id, data).await {
         Ok(()) => ApiOutcome::ok(json!({
             "ok": true,
             "entity_id": entity_id,
@@ -264,12 +261,7 @@ fn parse_service_request(value: &Value) -> Result<(String, String, String, Value
         .ok_or_else(|| "service must be a non-empty string".to_string())?;
     let data = obj.get("data").cloned().unwrap_or(Value::Null);
     let (domain, name, data) = parse_service_parts(service, &data)?;
-    Ok((
-        entity_id,
-        domain.to_string(),
-        name.to_string(),
-        data,
-    ))
+    Ok((entity_id, domain.to_string(), name.to_string(), data))
 }
 
 /// Remove a message that has not finished yet.
@@ -538,7 +530,9 @@ mod tests {
                     .method("POST")
                     .uri("/api/v1/service")
                     .header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(r#"{"entity_id": "light.kitchen", "service": "light.turn_on"}"#))
+                    .body(Body::from(
+                        r#"{"entity_id": "light.kitchen", "service": "light.turn_on"}"#,
+                    ))
                     .unwrap(),
             )
             .await

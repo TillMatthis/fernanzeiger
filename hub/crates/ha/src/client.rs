@@ -45,8 +45,8 @@ enum CallKind {
 /// Registry list commands (`config/area_registry/list`,
 /// `config/entity_registry/list`) are sent by [`send_registry_list`], not via
 /// [`CallKind`]: their results update the shared registries instead of a caller.
-
-/// Which registry a [`CallKind::RegistryList`] refreshes.
+///
+/// Which registry a list command refreshes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum RegistryTarget {
     Areas,
@@ -82,6 +82,20 @@ enum PendingKind {
 struct Call {
     kind: CallKind,
     reply: oneshot::Sender<Result<Value, String>>,
+}
+
+/// Pending command id → how its result is consumed, plus the caller's reply.
+type PendingMap = HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>;
+
+/// State shared between the socket task and the handles: entity notices, the
+/// area/entity registries, and the projected entity/weather maps.
+#[derive(Clone)]
+struct SharedState {
+    notices: tokio::sync::broadcast::Sender<HaNotice>,
+    registry_notices: tokio::sync::broadcast::Sender<HaRegistries>,
+    entities: Arc<RwLock<BTreeMap<String, HaEntity>>>,
+    weather: Arc<RwLock<Vec<WeatherNow>>>,
+    registries: Arc<RwLock<HaRegistries>>,
 }
 
 enum SessionEnd {
@@ -196,23 +210,15 @@ impl HaClient {
         let weather = Arc::new(RwLock::new(Vec::new()));
         let registries = Arc::new(RwLock::new(HaRegistries::default()));
         let (commands, watch_rx) = watch::channel(None);
-        let task_notices = notices.clone();
-        let task_registry_notices = registry_notices.clone();
-        let task_entities = Arc::clone(&entities);
-        let task_weather = Arc::clone(&weather);
-        let task_registries = Arc::clone(&registries);
+        let shared = SharedState {
+            notices: notices.clone(),
+            registry_notices: registry_notices.clone(),
+            entities: Arc::clone(&entities),
+            weather: Arc::clone(&weather),
+            registries: Arc::clone(&registries),
+        };
         tokio::spawn(async move {
-            run(
-                config,
-                backoff,
-                commands,
-                task_notices,
-                task_registry_notices,
-                task_entities,
-                task_weather,
-                task_registries,
-            )
-            .await;
+            run(config, backoff, commands, shared).await;
         });
         Self {
             handle: HaHandle {
@@ -258,28 +264,11 @@ async fn run(
     config: HaConfig,
     mut backoff: Backoff,
     commands: watch::Sender<Option<mpsc::Sender<Call>>>,
-    notices: tokio::sync::broadcast::Sender<HaNotice>,
-    registry_notices: tokio::sync::broadcast::Sender<HaRegistries>,
-    entities: Arc<RwLock<BTreeMap<String, HaEntity>>>,
-    weather: Arc<RwLock<Vec<WeatherNow>>>,
-    registries: Arc<RwLock<HaRegistries>>,
+    shared: SharedState,
 ) {
     loop {
         let end = match connect_async(&config.url).await {
-            Ok((socket, _)) => {
-                session(
-                    socket,
-                    &config,
-                    &commands,
-                    &notices,
-                    &registry_notices,
-                    &entities,
-                    &weather,
-                    &registries,
-                    &mut backoff,
-                )
-                .await
-            }
+            Ok((socket, _)) => session(socket, &config, &commands, &shared, &mut backoff).await,
             Err(_) => SessionEnd::Retry,
         };
         let _ = commands.send(None);
@@ -295,11 +284,7 @@ async fn session(
     mut socket: Socket,
     config: &HaConfig,
     commands: &watch::Sender<Option<mpsc::Sender<Call>>>,
-    notices: &tokio::sync::broadcast::Sender<HaNotice>,
-    registry_notices: &tokio::sync::broadcast::Sender<HaRegistries>,
-    entities: &RwLock<BTreeMap<String, HaEntity>>,
-    weather: &RwLock<Vec<WeatherNow>>,
-    registries: &RwLock<HaRegistries>,
+    shared: &SharedState,
     backoff: &mut Backoff,
 ) -> SessionEnd {
     let Some(text) = read_text(&mut socket, AUTH_WAIT).await else {
@@ -334,8 +319,7 @@ async fn session(
 
     let (call_tx, mut call_rx) = mpsc::channel(16);
     let _ = commands.send(Some(call_tx));
-    let mut pending: HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)> =
-        HashMap::new();
+    let mut pending: PendingMap = HashMap::new();
     let mut next_id = SUBSCRIBE_ID + 1;
     // Fetch both registries once per (re)connect and re-fetch them whenever HA
     // fires `area_registry_updated` / `entity_registry_updated`.
@@ -369,18 +353,9 @@ async fn session(
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
                         let mut refetch = Vec::new();
-                        if handle_text(
-                            &text,
-                            &mut book,
-                            &mut first_event,
-                            &mut pending,
-                            notices,
-                            registry_notices,
-                            entities,
-                            weather,
-                            registries,
-                            &mut refetch,
-                        ) == Step::Stop {
+                        if handle_text(&text, &mut book, &mut first_event, &mut pending, shared, &mut refetch)
+                            == Step::Stop
+                        {
                             break SessionEnd::Retry;
                         }
                         for target in refetch {
@@ -427,7 +402,7 @@ async fn session(
 /// Send one registry list command; its result updates the shared registries.
 async fn send_registry_list(
     socket: &mut Socket,
-    pending: &mut HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>,
+    pending: &mut PendingMap,
     next_id: &mut u64,
     target: RegistryTarget,
 ) -> Result<(), ()> {
@@ -452,12 +427,8 @@ fn handle_text(
     text: &str,
     book: &mut Book,
     first_event: &mut bool,
-    pending: &mut HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>,
-    notices: &tokio::sync::broadcast::Sender<HaNotice>,
-    registry_notices: &tokio::sync::broadcast::Sender<HaRegistries>,
-    entities: &RwLock<BTreeMap<String, HaEntity>>,
-    weather: &RwLock<Vec<WeatherNow>>,
-    registries: &RwLock<HaRegistries>,
+    pending: &mut PendingMap,
+    shared: &SharedState,
     refetch: &mut Vec<RegistryTarget>,
 ) -> Step {
     let Ok(value) = serde_json::from_str::<Value>(text) else {
@@ -476,12 +447,7 @@ fn handle_text(
                             let _ = reply.send(interpret_result(&value));
                         }
                         PendingKind::Registry(target) => {
-                            let outcome = apply_registry_result(
-                                &value,
-                                target,
-                                registries,
-                                registry_notices,
-                            );
+                            let outcome = apply_registry_result(&value, target, shared);
                             let _ = reply.send(outcome.map(|_| Value::Null));
                         }
                     }
@@ -496,7 +462,7 @@ fn handle_text(
             if id == Some(SUBSCRIBE_ID) {
                 let notice = book.apply_event(event, *first_event);
                 *first_event = false;
-                publish(book, entities, weather, notices, notice);
+                publish(book, shared, notice);
             } else if let Some(event_type) = event.get("event_type").and_then(Value::as_str) {
                 // Registry change events arrive on their own subscription ids.
                 if let Some(target) = RegistryTarget::from_event_type(event_type) {
@@ -513,8 +479,7 @@ fn handle_text(
 fn apply_registry_result(
     value: &Value,
     target: RegistryTarget,
-    registries: &RwLock<HaRegistries>,
-    registry_notices: &tokio::sync::broadcast::Sender<HaRegistries>,
+    shared: &SharedState,
 ) -> Result<Value, String> {
     if result_failed(value) {
         let message = value
@@ -528,7 +493,7 @@ fn apply_registry_result(
     }
     let result = value.get("result").cloned().unwrap_or(Value::Null);
     let snapshot = {
-        let mut guard = registries.write().expect("registries");
+        let mut guard = shared.registries.write().expect("registries");
         match target {
             RegistryTarget::Areas => guard.areas = HaRegistries::parse_areas(&result),
             RegistryTarget::Entities => {
@@ -537,17 +502,11 @@ fn apply_registry_result(
         }
         guard.clone()
     };
-    let _ = registry_notices.send(snapshot);
+    let _ = shared.registry_notices.send(snapshot);
     Ok(result)
 }
 
-fn publish(
-    book: &Book,
-    entities: &RwLock<BTreeMap<String, HaEntity>>,
-    weather: &RwLock<Vec<WeatherNow>>,
-    notices: &tokio::sync::broadcast::Sender<HaNotice>,
-    notice: HaNotice,
-) {
+fn publish(book: &Book, shared: &SharedState, notice: HaNotice) {
     if let HaNotice::Update { upserts, removes } = &notice {
         if upserts.is_empty() && removes.is_empty() {
             return;
@@ -557,14 +516,14 @@ fn publish(
     for entity in book.project() {
         map.insert(entity.id.clone(), entity);
     }
-    *entities.write().expect("entity map") = map;
-    *weather.write().expect("weather") = book.weather_now();
-    let _ = notices.send(notice);
+    *shared.entities.write().expect("entity map") = map;
+    *shared.weather.write().expect("weather") = book.weather_now();
+    let _ = shared.notices.send(notice);
 }
 
 async fn send_call(
     socket: &mut Socket,
-    pending: &mut HashMap<u64, (PendingKind, oneshot::Sender<Result<Value, String>>)>,
+    pending: &mut PendingMap,
     next_id: &mut u64,
     call: Call,
 ) -> Result<(), ()> {
@@ -737,10 +696,7 @@ mod tests {
             }
             _ => return false,
         };
-        socket
-            .send(Message::Text(reply.to_string()))
-            .await
-            .unwrap();
+        socket.send(Message::Text(reply.to_string())).await.unwrap();
         true
     }
 
@@ -1160,8 +1116,7 @@ mod tests {
             let mut area_sub_id = None;
             for _ in 0..5 {
                 let msg = next_text(&mut socket).await;
-                if msg["type"] == "subscribe_events"
-                    && msg["event_type"] == "area_registry_updated"
+                if msg["type"] == "subscribe_events" && msg["event_type"] == "area_registry_updated"
                 {
                     area_sub_id = Some(msg["id"].as_u64().unwrap());
                 }
@@ -1208,11 +1163,7 @@ mod tests {
                 .await
                 .expect("registry event timed out")
                 .unwrap();
-            if registries
-                .entity_area_name("light.kitchen")
-                .as_deref()
-                == Some("Wintergarten")
-            {
+            if registries.entity_area_name("light.kitchen").as_deref() == Some("Wintergarten") {
                 saw_entity_registry = true;
             }
             let labels = registries.area_labels();

@@ -42,10 +42,7 @@ async fn answer_setup(socket: &mut HaSocket, msg: &Value) -> bool {
         }
         _ => return false,
     };
-    socket
-        .send(Message::Text(reply.to_string()))
-        .await
-        .unwrap();
+    socket.send(Message::Text(reply.to_string())).await.unwrap();
     true
 }
 
@@ -94,10 +91,7 @@ async fn mock_home_assistant_with(
                     "error": {"code": "unknown_entity", "message": "Entity not found"}
                 })
             };
-            socket
-                .send(Message::Text(reply.to_string()))
-                .await
-                .unwrap();
+            socket.send(Message::Text(reply.to_string())).await.unwrap();
         } else {
             assert!(answer_setup(&mut socket, &msg).await, "unexpected: {msg}");
         }
@@ -145,9 +139,7 @@ async fn wait_for_ha(addr: std::net::SocketAddr) {
     .expect("HA never connected");
 }
 
-async fn spawn_with_ha(
-    ha_addr: std::net::SocketAddr,
-) -> std::net::SocketAddr {
+async fn spawn_with_ha(ha_addr: std::net::SocketAddr) -> std::net::SocketAddr {
     let config = HaConfig::from_parts(&format!("ws://{ha_addr}/api/websocket"), "test-token")
         .expect("config");
     let mut state = AppState::with_home_assistant(config);

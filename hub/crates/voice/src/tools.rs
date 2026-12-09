@@ -138,7 +138,11 @@ impl ToolBag {
 
     /// Replace tools, the entity catalog, and the registry area labels used for
     /// the room enums (any house's areas + aliases, not a fixed room list).
-    pub fn replace_from_ha_with_areas(&self, entities: Vec<HaToolEntity>, area_labels: Vec<String>) {
+    pub fn replace_from_ha_with_areas(
+        &self,
+        entities: Vec<HaToolEntity>,
+        area_labels: Vec<String>,
+    ) {
         let tools = tools_from_ha_catalog(&entities, &area_labels);
         let mut state = self.inner.write().expect("tools");
         state.tools = tools;
@@ -742,7 +746,13 @@ mod tests {
         }
     }
 
-    fn entity_with_area(id: &str, domain: &str, name: &str, area: &str, aliases: &[&str]) -> HaToolEntity {
+    fn entity_with_area(
+        id: &str,
+        domain: &str,
+        name: &str,
+        area: &str,
+        aliases: &[&str],
+    ) -> HaToolEntity {
         HaToolEntity {
             id: id.into(),
             domain: domain.into(),
@@ -957,7 +967,13 @@ mod tests {
     #[test]
     fn room_match_resolves_via_area_and_assist_alias() {
         let entities = [
-            entity_with_area("light.speisekammer_decke", "light", "Deckenlampe", "Speisekammer", &["Speisenlicht"]),
+            entity_with_area(
+                "light.speisekammer_decke",
+                "light",
+                "Deckenlampe",
+                "Speisekammer",
+                &["Speisenlicht"],
+            ),
             entity_with_area("light.eg", "light", "Licht EG", "Erdgeschoss", &[]),
         ];
         // Spoken area name resolves even though no friendly name contains it.

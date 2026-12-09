@@ -46,10 +46,7 @@ async fn answer_setup(socket: &mut HaSocket, msg: &Value) -> bool {
         }
         _ => return false,
     };
-    socket
-        .send(Message::Text(reply.to_string()))
-        .await
-        .unwrap();
+    socket.send(Message::Text(reply.to_string())).await.unwrap();
     true
 }
 
