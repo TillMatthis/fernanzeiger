@@ -78,6 +78,23 @@ menu "Fernanzeiger"
             help
                 NVS key fz/wifi_pass overrides this.
 
+        config FZ_WIFI_PROV_ENABLE
+            bool "BLE provisioning (Improv) when no Wi-Fi is configured"
+            default y
+            depends on FZ_NET_ENABLE
+            help
+                With an empty SSID the board advertises a BLE service and a provisioning app
+                sends the credentials; they are saved to NVS and used from the next boot.
+                Needs the dual-OTA partition table's flash budget for BLE. Off: empty SSID
+                means demo template only.
+
+        config FZ_WIFI_PROV_PREFIX
+            string "BLE provisioning service name prefix"
+            default "fernanzeiger"
+            depends on FZ_NET_ENABLE
+            help
+                The advertised service is <prefix>-<last 6 hex of the MAC>.
+
         config FZ_HUB_URL
             string "Hub WebSocket URL (empty = mDNS)"
             default ""

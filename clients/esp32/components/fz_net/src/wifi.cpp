@@ -50,6 +50,8 @@ void on_wifi(void*, esp_event_base_t base, std::int32_t id, void* data) {
   }
 }
 
+}  // namespace
+
 bool s_netif_ready = false;
 
 esp_err_t ensure_netif() {
@@ -65,7 +67,7 @@ esp_err_t ensure_netif() {
   return ESP_OK;
 }
 
-}  // namespace
+namespace {
 
 esp_err_t wifi_start_sta(const std::string& ssid, const std::string& password, std::int32_t timeout_ms) {
   if (ssid.empty()) return ESP_ERR_INVALID_ARG;

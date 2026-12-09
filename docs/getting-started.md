@@ -140,7 +140,10 @@ idf.py -p /dev/ttyUSB0 build flash monitor
 ```
 
 Board-specific notes: [esp32-client.md](esp32-client.md) and
-`clients/esp32/README.md`. Improv is not required for a first install; OTA is:
+`clients/esp32/README.md`. If no Wi-Fi is configured, the board offers
+**BLE provisioning (Improv)**: connect with a provisioning app to the
+`fernanzeiger-<mac>` BLE service, send SSID + password, and they are stored
+in NVS. OTA:
 
 - Set `FERNANZEIGER_FIRMWARE_DIR` on the hub to a directory with
   `esp32-p4.bin` + `esp32-p4.json` (`{"version": "0.2.0", "sha256": "…"}`), and
