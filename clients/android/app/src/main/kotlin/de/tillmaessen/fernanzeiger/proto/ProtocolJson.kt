@@ -79,6 +79,7 @@ object ProtocolJson {
             "message_show" -> parseMessageShow(body)
             "message_clear" -> parseMessageClear(body)
             "message_ack" -> parseMessageAck(body)
+            "play_sound" -> parsePlaySound(body)
             "error" -> parseError(body)
             else -> throw ProtocolException("unknown message type $type")
         }
@@ -253,6 +254,18 @@ object ProtocolJson {
         return Message.MessageAck(id = body.requireText("id"))
     }
 
+    private fun parsePlaySound(body: JSONObject): Message.PlaySound {
+        body.requireFields(setOf("sound", "priority"), setOf("sound"))
+        body.denyNull("priority")
+        val sound = body.requireText("sound")
+        if (sound.isEmpty()) throw ProtocolException("sound must not be empty")
+        if (sound.length > 64) throw ProtocolException("sound id is too long")
+        return Message.PlaySound(
+            sound = sound,
+            priority = if (body.has("priority")) MessagePriority.fromWire(body.requireText("priority")) else null,
+        )
+    }
+
     private fun parseEvent(body: JSONObject): Message.Event {
         body.requireFields(setOf("name", "widget_id"), setOf("name", "widget_id"))
         val name = body.requireText("name")
@@ -356,6 +369,9 @@ object ProtocolJson {
                 .put("reason", message.reason.wire)
             is Message.MessageAck -> JSONObject()
                 .put("id", message.id)
+            is Message.PlaySound -> JSONObject()
+                .put("sound", message.sound)
+                .also { obj -> message.priority?.let { obj.put("priority", it.wire) } }
             is Message.Error -> JSONObject()
                 .put("code", message.code.wire)
                 .put("text", message.text)

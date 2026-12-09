@@ -14,8 +14,8 @@ const char* const kFixtures[] = {
     "ack.json",     "ack_ok.json",       "alert.json",         "assistant.json",
     "calendar.json", "command.json",     "config.json",        "entity_delta.json",
     "error.json",   "event.json",        "forecast.json",      "hello.json",
-    "message_ack.json", "message_clear.json", "message_show.json", "snapshot.json",
-    "theme.json",
+    "message_ack.json", "message_clear.json", "message_show.json", "play_sound.json",
+    "snapshot.json",   "theme.json",
 };
 
 bool from_frame(const std::string& type) {
@@ -214,6 +214,27 @@ TEST_CASE("proto: assistant, theme, message_show") {
   rejects(wrap("theme", R"({"id":"d","background":"#12151","foreground":"#e8f0e6","accent":"#c4d4bc"})"), "#rrggbb");
   rejects(wrap("message_show", R"({"id":"m","text":"t","priority":"urgent","surface":"bubble","sender":"s","unread":1})"), "unknown priority");
   rejects(wrap("event", R"({"name":"swipe","widget_id":"w"})"), "unknown event name");
+}
+
+TEST_CASE("proto: play_sound") {
+  auto ok = proto::parse(wrap("play_sound", R"({"sound":"chime","priority":"important"})"));
+  REQUIRE_MESSAGE(ok.ok(), ok.error);
+  const auto& ps = std::get<proto::PlaySound>(ok.envelope->message);
+  CHECK(ps.sound == "chime");
+  REQUIRE(ps.priority.has_value());
+  CHECK(*ps.priority == proto::MessagePriority::Important);
+  // Round trip.
+  auto again = proto::parse(proto::serialize(*ok.envelope));
+  REQUIRE(again.ok());
+  CHECK(proto::to_json(*again.envelope) == proto::to_json(*ok.envelope));
+  // Priority is optional.
+  auto bare = proto::parse(wrap("play_sound", R"({"sound":"tick"})"));
+  REQUIRE(bare.ok());
+  CHECK(!std::get<proto::PlaySound>(bare.envelope->message).priority.has_value());
+  rejects(wrap("play_sound", "{}"), "sound");
+  rejects(wrap("play_sound", R"({"sound":""})"), "empty");
+  rejects(wrap("play_sound", R"({"sound":"x","priority":"loud"})"), "unknown priority");
+  rejects(wrap("play_sound", R"({"sound":"x","priority":null})"), "omitted, not null");
 }
 
 TEST_CASE("proto: SeqGate starts at 1 and refuses gaps and replays") {

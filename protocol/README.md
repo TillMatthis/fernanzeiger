@@ -48,7 +48,7 @@ The frame opens the socket. There is no auth token. The network is the trust bou
 | `message_show` | hub → frame | `id`, `text`, `priority` (`info`, `normal`, `important`, `critical`), `surface` (`badge`, `bubble`, `takeover`), `sender`, `unread`. Optional `title`, `show_ms`, `eyes`, `coalesced`. |
 | `message_clear` | hub → frame | `id`, `reason` (`ack`, `expired`, `deleted`, `replaced`). |
 | `message_ack` | frame → hub | `id`. A tap on the badge, bubble, or takeover. |
-| `play_sound` | hub → frame | `sound` (id from the frame's sound catalog, e.g. `tick`, `soft`, `chime`, `alarm`). Optional `priority` (`info`, `normal`, `important`, `critical`; default `normal`); quiet hours on the frame mute everything but `critical`. A frame without a speaker ignores it. |
+| `play_sound` | hub → frame, only to frames that listed `audio_out` in `hello.features` | `sound` (id from the frame's sound catalog, e.g. `tick`, `soft`, `chime`, `alarm`). Optional `priority` (`info`, `normal`, `important`, `critical`; default `normal`); quiet hours on the frame mute everything but `critical`. A frame without a speaker ignores it. |
 | `error` | hub → frame | Protocol failure. Not an `ack`. `code`, `text`, optional `peer_v`. |
 
 `config` and `theme` are separate so a theme can change without a config change. `theme` is still a placeholder: the frame does not apply it yet. `night_mode` is accepted and not applied yet.

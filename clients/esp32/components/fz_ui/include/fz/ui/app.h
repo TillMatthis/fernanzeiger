@@ -63,6 +63,8 @@ class App {
   void set_on_settings(std::function<void()> callback) { on_settings_ = std::move(callback); }
   // Called when the assistant is tapped and there is no message to ack (tap-to-talk).
   void set_on_voice_tap(std::function<void()> callback) { on_voice_tap_ = std::move(callback); }
+  // Called when the hub sends play_sound: play it on the speaker (quiet hours may mute it).
+  void set_on_sound(std::function<void(const proto::PlaySound&)> callback) { on_sound_ = std::move(callback); }
   // Called with the backlight percent (1 to 100) when it changes: the panel sleeps dim, a touch in
   // quiet hours half bright, a takeover at full brightness.
   void set_on_backlight(std::function<void(int)> callback) { on_backlight_ = std::move(callback); }
@@ -92,6 +94,7 @@ class App {
   client::Rest rest_;
   std::function<void()> on_settings_;
   std::function<void()> on_voice_tap_;
+  std::function<void(const proto::PlaySound&)> on_sound_;
   std::function<void(int)> on_backlight_;
   int backlight_ = -1;
   bool swallow_ = false;  // the touch in progress only woke the panel

@@ -609,6 +609,19 @@ MessageClear parse_message_clear(const json::Value& body, Err& err) {
   return out;
 }
 
+PlaySound parse_play_sound(const json::Value& body, Err& err) {
+  PlaySound out;
+  Obj obj(body, err, "body");
+  obj.fields({"sound", "priority"}, {"sound"});
+  obj.deny_null("priority");
+  if (!obj.ok()) return out;
+  out.sound = obj.text("sound");
+  if (!err.failed() && out.sound.empty()) err.fail("sound must not be empty");
+  if (!err.failed() && out.sound.size() > 64) err.fail("sound id is too long");
+  if (obj.has("priority")) out.priority = obj.choice("priority", kPriorities, "priority");
+  return out;
+}
+
 MessageAck parse_message_ack(const json::Value& body, Err& err) {
   MessageAck out;
   Obj obj(body, err, "body");
@@ -702,6 +715,8 @@ ParseResult parse_document(const json::Value& root, bool from_hub) {
     out.message = parse_message_clear(*body, err);
   } else if (type == "message_ack") {
     out.message = parse_message_ack(*body, err);
+  } else if (type == "play_sound") {
+    out.message = parse_play_sound(*body, err);
   } else if (type == "error") {
     out.message = parse_error(*body, err);
   } else {
@@ -890,6 +905,12 @@ struct BodyWriter {
     obj.set("reason", text_value(wire(m.reason)));
     return obj;
   }
+  json::Value operator()(const PlaySound& m) const {
+    json::Value obj = json::Value::object();
+    obj.set("sound", text_value(m.sound));
+    if (m.priority) obj.set("priority", text_value(wire(*m.priority)));
+    return obj;
+  }
   json::Value operator()(const MessageAck& m) const {
     json::Value obj = json::Value::object();
     obj.set("id", text_value(m.id));
@@ -937,6 +958,7 @@ const char* type_name(const Message& message) {
     const char* operator()(const MessageShow&) const { return "message_show"; }
     const char* operator()(const MessageClear&) const { return "message_clear"; }
     const char* operator()(const MessageAck&) const { return "message_ack"; }
+    const char* operator()(const PlaySound&) const { return "play_sound"; }
     const char* operator()(const Event&) const { return "event"; }
     const char* operator()(const Error&) const { return "error"; }
   };

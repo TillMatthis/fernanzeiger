@@ -394,6 +394,8 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
         view_.set_takeover(*takeover);
       }
       changed = true;
+    } else if (auto* sound = std::get_if<client::SoundCue>(&event)) {
+      if (on_sound_) on_sound_(sound->sound);
     } else if (auto* cleared = std::get_if<client::MessageCleared>(&event)) {
       assistant_.clear_message(cleared->clear.id, now);
       if (view_.takeover() && view_.takeover()->id == cleared->clear.id) view_.set_takeover(std::nullopt);

@@ -23,6 +23,7 @@ constexpr const char* kCallService = "call_service";
 constexpr const char* kFeatureLayoutProfile = "layout_profile";
 constexpr const char* kFeatureRest = "rest";
 constexpr const char* kFeatureEntityUnits = "entity_units";
+constexpr const char* kFeatureAudioOut = "audio_out";
 
 enum class EntityKind { Light, Switch, Sensor, BinarySensor, Climate, Scene, Cover, Fan, Todo };
 enum class AlertLevel { Info, Nudge, Urgent };
@@ -195,6 +196,12 @@ struct MessageAck {
   std::string id;
 };
 
+// Hub → frame: play a built-in sound (design/sounds) on the speaker.
+struct PlaySound {
+  std::string sound;
+  std::optional<MessagePriority> priority;
+};
+
 struct Event {
   std::string name;  // "tap"
   std::string widget_id;
@@ -208,7 +215,7 @@ struct Error {
 
 using Message = std::variant<Hello, Command, Snapshot, EntityDelta, Ack, Alert, Config, Forecast,
                              Calendar, Theme, Assistant, MessageShow, MessageClear, MessageAck,
-                             Event, Error>;
+                             PlaySound, Event, Error>;
 
 // "hello", "snapshot", ...
 const char* type_name(const Message& message);

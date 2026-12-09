@@ -27,6 +27,12 @@
 
 #include "bench.h"
 #include "board_audio.h"
+#include "fz/audio/mixer.h"
+#include "fz/audio/sound.h"
+
+// One-shot UI/alert sounds (play_sound from the hub); PCM pump into the speaker
+// path is docs/esp32-bringup.md section 5.
+static fz::audio::Mixer g_sound_mixer;
 #include "demo.h"
 #include "eye_worker.h"
 #include "fz/lv/native.h"
@@ -390,6 +396,13 @@ extern "C" void app_main(void) {
     voice_cfg.listen_ms = net_cfg.audio_listen_ms;
     fz::voice::start(voice_cfg);
     app->set_on_voice_tap([] { fz::voice::request_listen(); });
+    // play_sound from the hub goes to the one-shot mixer; the PCM pump into the
+    // speaker path is docs/esp32-bringup.md section 5 (codec out on the board).
+    app->set_on_sound([app](const fz::proto::PlaySound& cue) {
+      if (!fz::board::audio_ready()) return;
+      g_sound_mixer.set_quiet_hours(app->rest().night_face());
+      g_sound_mixer.play(fz::audio::parse_sound_name(cue.sound.c_str()));
+    });
   } else if (!net_cfg.audio_token.empty()) {
     ESP_LOGW(TAG, "voice token set but codec not ready; tap-to-talk off");
   }

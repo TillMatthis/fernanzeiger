@@ -398,7 +398,22 @@ async fn wait_for_message_returns_the_acked_action_and_times_out() {
 async fn play_sound_reaches_the_connected_frame_and_validates_the_body() {
     let addr = spawn().await;
     let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
-    socket.send(Message::Text(hello())).await.unwrap();
+    let hello_audio = json!({
+        "t": "hello",
+        "v": 1,
+        "seq": 1,
+        "body": {
+            "frame_id": "kueche-flur",
+            "app_version": "0.1.0",
+            "protocol_version": 1,
+            "screen": {"width": 1280, "height": 800},
+            "features": ["audio_out"]
+        }
+    });
+    socket
+        .send(Message::Text(hello_audio.to_string()))
+        .await
+        .unwrap();
     let _ = next_text(&mut socket).await;
     let _ = next_text(&mut socket).await;
 
@@ -424,6 +439,59 @@ async fn play_sound_reaches_the_connected_frame_and_validates_the_body() {
     )
     .await;
     assert_eq!(status, 404);
+
+    // A connected frame without the audio_out feature is refused.
+    let (status, _) = http(
+        addr,
+        "POST",
+        "/api/v1/play_sound",
+        Some(TOKEN),
+        Some(r#"{"sound": "chime", "frame": "plain-panel"}"#),
+    )
+    .await;
+    assert_eq!(status, 404); // not connected at all
+    let (mut plain, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    let hello_plain = json!({
+        "t": "hello", "v": 1, "seq": 1,
+        "body": {
+            "frame_id": "plain-panel",
+            "app_version": "0.1.0",
+            "protocol_version": 1,
+            "screen": {"width": 1280, "height": 800}
+        }
+    });
+    plain
+        .send(Message::Text(hello_plain.to_string()))
+        .await
+        .unwrap();
+    let _ = next_text(&mut plain).await;
+    let _ = next_text(&mut plain).await;
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/play_sound",
+        Some(TOKEN),
+        Some(r#"{"sound": "chime", "frame": "plain-panel"}"#),
+    )
+    .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("frame_has_no_audio_out"), "{body}");
+    // ...and "all" skips it instead of failing.
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/play_sound",
+        Some(TOKEN),
+        Some(r#"{"sound": "tick"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains(r#""delivered":["kueche-flur"]"#), "{body}");
+    assert!(body.contains(r#""skipped":["plain-panel"]"#), "{body}");
+    // The "all" call already sent "tick" to the audio frame; drain it.
+    let tick = next_text(&mut socket).await;
+    assert_eq!(tick["t"], "play_sound");
+    assert_eq!(tick["body"]["sound"], "tick");
 
     // Valid call: the frame receives a play_sound message.
     let (status, body) = http(

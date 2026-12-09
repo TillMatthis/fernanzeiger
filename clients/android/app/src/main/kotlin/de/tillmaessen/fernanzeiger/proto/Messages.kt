@@ -287,6 +287,14 @@ sealed class Message {
         override val t: String = "message_ack"
     }
 
+    // Hub → frame, only to frames that listed "audio_out". This client is display-only and ignores it.
+    data class PlaySound(
+        val sound: String,
+        val priority: MessagePriority? = null,
+    ) : Message() {
+        override val t: String = "play_sound"
+    }
+
     data class Event(
         val name: String,
         val widgetId: String,

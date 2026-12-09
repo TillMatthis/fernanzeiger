@@ -213,6 +213,11 @@ class ProtocolFixtureTest {
                 val ack = envelope.message as Message.MessageAck
                 assertEquals("m1", ack.id)
             }
+            "play_sound.json" -> {
+                val sound = envelope.message as Message.PlaySound
+                assertEquals("chime", sound.sound)
+                assertEquals(MessagePriority.Important, sound.priority)
+            }
             "event.json" -> {
                 val event = envelope.message as Message.Event
                 assertEquals("tap", event.name)
@@ -245,6 +250,7 @@ class ProtocolFixtureTest {
             "message_ack.json",
             "message_clear.json",
             "message_show.json",
+            "play_sound.json",
             "snapshot.json",
             "theme.json",
         )

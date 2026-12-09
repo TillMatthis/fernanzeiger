@@ -229,14 +229,68 @@ pub(crate) fn play_sound(state: &AppState, value: &Value) -> ApiOutcome {
         Priority::Important => fernanzeiger_proto::MessagePriority::Important,
         Priority::Critical => fernanzeiger_proto::MessagePriority::Critical,
     };
-    let outcome = state.directory().send_cue(
-        &target,
-        crate::frames::FrameCue::PlaySound(fernanzeiger_proto::PlaySound {
-            sound,
-            priority: Some(wire_priority),
-        }),
-    );
-    delivery_outcome(outcome, &target)
+    let cue = crate::frames::FrameCue::PlaySound(fernanzeiger_proto::PlaySound {
+        sound,
+        priority: Some(wire_priority),
+    });
+    // Only frames that listed `audio_out` in hello get the message; v1 parsers
+    // reject message types they do not know.
+    let frames = state.directory().list();
+    match &target {
+        FrameTarget::All => {
+            let mut delivered = Vec::new();
+            let mut failed = Vec::new();
+            let mut skipped = Vec::new();
+            for frame in frames {
+                if !frame.has_feature(fernanzeiger_proto::FEATURE_AUDIO_OUT) {
+                    skipped.push(frame.id);
+                    continue;
+                }
+                match state
+                    .directory()
+                    .send_cue(&FrameTarget::One(frame.id.clone()), cue.clone())
+                {
+                    AssistDelivery::Sent {
+                        delivered: d,
+                        failed: f,
+                    } => {
+                        delivered.extend(d);
+                        failed.extend(f);
+                    }
+                    AssistDelivery::Missing => {}
+                }
+            }
+            if !failed.is_empty() {
+                return ApiOutcome::fail(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    json!({"ok": false, "error": "frame_busy", "delivered": delivered, "failed": failed, "skipped": skipped}),
+                );
+            }
+            ApiOutcome::ok(
+                json!({"ok": true, "delivered": delivered, "failed": failed, "skipped": skipped}),
+            )
+        }
+        FrameTarget::One(id) => {
+            let Some(frame) = frames.iter().find(|f| f.id == *id) else {
+                return ApiOutcome::fail(
+                    StatusCode::NOT_FOUND,
+                    json!({"ok": false, "error": "frame_not_connected", "frame": id}),
+                );
+            };
+            if !frame.has_feature(fernanzeiger_proto::FEATURE_AUDIO_OUT) {
+                return ApiOutcome::fail(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": "frame_has_no_audio_out", "frame": id}),
+                );
+            }
+            delivery_outcome(
+                state
+                    .directory()
+                    .send_cue(&FrameTarget::One(id.clone()), cue),
+                &target,
+            )
+        }
+    }
 }
 
 /// Enqueue a message. `default_sender` names the entry point when the body has

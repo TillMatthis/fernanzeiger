@@ -29,7 +29,7 @@ struct SessionConfig {
   std::string app_version;
   proto::Screen screen;
   std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest,
-                                       proto::kFeatureEntityUnits};
+                                       proto::kFeatureEntityUnits, proto::kFeatureAudioOut};
 };
 
 // What the transport has to do.
@@ -69,6 +69,9 @@ struct MessageShown {
 struct MessageCleared {
   proto::MessageClear clear;
 };
+struct SoundCue {
+  proto::PlaySound sound;
+};
 struct AlertReceived {
   proto::Alert alert;
 };
@@ -80,7 +83,7 @@ struct AckReceived {
 };
 using Event = std::variant<LinkChanged, EntitiesChanged, ConfigApplied, TemplateRejected,
                            ForecastReceived, CalendarReceived, AssistantCue, MessageShown,
-                           MessageCleared, AlertReceived, ThemeReceived, AckReceived>;
+                           MessageCleared, SoundCue, AlertReceived, ThemeReceived, AckReceived>;
 
 // What survives a restart: the last config the hub sent, so the panel can draw before it connects.
 struct Cache {
