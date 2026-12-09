@@ -31,6 +31,8 @@ const PROTOCOL_CLOSE: u16 = 1008;
 
 enum Outbound {
     Text(String),
+    /// Raw PCM of a speak announcement (between speak_start and speak_done).
+    Binary(Vec<u8>),
     Pong(Vec<u8>),
     Close,
 }
@@ -306,6 +308,14 @@ impl Session {
         self.tx.try_send(Outbound::Text(text)).is_ok()
     }
 
+    fn send_binary(&self, bytes: Vec<u8>) -> Step {
+        if self.tx.try_send(Outbound::Binary(bytes)).is_ok() {
+            Step::Continue
+        } else {
+            Step::Stop
+        }
+    }
+
     fn pong(&self, payload: Vec<u8>) -> Step {
         if self.tx.try_send(Outbound::Pong(payload)).is_ok() {
             Step::Continue
@@ -373,6 +383,7 @@ pub(crate) async fn run(
             let close = matches!(item, Outbound::Close);
             let message = match item {
                 Outbound::Text(text) => Message::Text(text),
+                Outbound::Binary(bytes) => Message::Binary(bytes),
                 Outbound::Pong(payload) => Message::Pong(payload),
                 Outbound::Close => Message::Close(Some(CloseFrame {
                     code: PROTOCOL_CLOSE,
@@ -454,6 +465,11 @@ pub(crate) async fn run(
                     Some(FrameCue::PlaySound(sound)) => {
                         session.send_message(Proto::PlaySound(sound))
                     }
+                    Some(FrameCue::SpeakStart(start)) => {
+                        session.send_message(Proto::SpeakStart(start))
+                    }
+                    Some(FrameCue::SpeakPcm(pcm)) => session.send_binary(pcm),
+                    Some(FrameCue::SpeakDone(done)) => session.send_message(Proto::SpeakDone(done)),
                     None => Step::Continue,
                 };
                 if step == Step::Stop {

@@ -74,6 +74,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
         .route("/api/v1/messages/:id/wait", get(wait_message_route))
         .route("/api/v1/service", post(service_route))
         .route("/api/v1/play_sound", post(play_sound_route))
+        .route("/api/v1/speak", post(speak_route))
         .route("/api/v1/templates", get(templates_route))
         .route(
             "/api/v1/templates/:frame_id",
@@ -461,6 +462,170 @@ pub(crate) fn delete_template(state: &AppState, frame_id: &str) -> ApiOutcome {
     }
 }
 
+/// Speak a text on one frame's (or all frames') speaker: synthesize with the
+/// configured Wyoming TTS, resample to 16 kHz, and stream `speak_start` +
+/// binary PCM chunks + `speak_done` to each `audio_out` frame.
+///
+/// Body: `{ "text", "frame"?: id|"all", "priority"?: info|normal|important|critical }`.
+/// Quiet hours mute everything but `critical` (`muted: true`, nothing sent).
+/// `503` when no TTS is configured, `502` when synthesis fails.
+pub(crate) async fn speak(state: &AppState, value: &Value) -> ApiOutcome {
+    let obj = match value.as_object() {
+        Some(obj) => obj,
+        None => return ApiOutcome::malformed("body must be an object"),
+    };
+    for key in obj.keys() {
+        if !matches!(key.as_str(), "frame" | "text" | "priority") {
+            return ApiOutcome::malformed(format!("unknown field {key}"));
+        }
+    }
+    let text = match obj.get("text") {
+        Some(Value::String(text)) if !text.is_empty() && text.chars().count() <= 4096 => {
+            text.clone()
+        }
+        Some(Value::String(_)) => return ApiOutcome::malformed("text is empty or too long"),
+        _ => return ApiOutcome::malformed("text must be a non-empty string"),
+    };
+    let priority = match obj.get("priority") {
+        None => Priority::Normal,
+        Some(Value::String(p)) => match Priority::parse(p) {
+            Some(priority) => priority,
+            None => {
+                return ApiOutcome::malformed(
+                    "priority must be info, normal, important, or critical",
+                )
+            }
+        },
+        Some(_) => return ApiOutcome::malformed("priority must be a string"),
+    };
+    let target = match obj.get("frame") {
+        None => FrameTarget::All,
+        Some(Value::String(frame)) if frame == "all" => FrameTarget::All,
+        Some(Value::String(frame)) if !frame.is_empty() => FrameTarget::One(frame.clone()),
+        _ => return ApiOutcome::malformed("frame must be a frame id or \"all\""),
+    };
+
+    // Quiet hours mute announcements unless they are critical.
+    let muted = state.inbox().is_quiet() && priority != Priority::Critical;
+    let frames = state.directory().list();
+    let targets: Vec<&crate::frames::FrameInfo> = match &target {
+        FrameTarget::All => frames
+            .iter()
+            .filter(|f| f.has_feature(fernanzeiger_proto::FEATURE_AUDIO_OUT))
+            .collect(),
+        FrameTarget::One(id) => match frames.iter().find(|f| &f.id == id) {
+            None => {
+                return ApiOutcome::fail(
+                    StatusCode::NOT_FOUND,
+                    json!({"ok": false, "error": "frame_not_connected", "frame": id}),
+                )
+            }
+            Some(frame) => {
+                if !frame.has_feature(fernanzeiger_proto::FEATURE_AUDIO_OUT) {
+                    return ApiOutcome::fail(
+                        StatusCode::BAD_REQUEST,
+                        json!({"ok": false, "error": "frame_has_no_audio_out", "frame": id}),
+                    );
+                }
+                vec![frame]
+            }
+        },
+    };
+    let skipped: Vec<String> = match &target {
+        FrameTarget::All => frames
+            .iter()
+            .filter(|f| !f.has_feature(fernanzeiger_proto::FEATURE_AUDIO_OUT))
+            .map(|f| f.id.clone())
+            .collect(),
+        FrameTarget::One(_) => Vec::new(),
+    };
+    if muted || targets.is_empty() {
+        return ApiOutcome::ok(json!({
+            "ok": true,
+            "muted": muted,
+            "delivered": [],
+            "failed": [],
+            "skipped": skipped,
+        }));
+    }
+
+    let Some(voice) = state.voice() else {
+        return ApiOutcome::fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"ok": false, "error": "tts_not_configured"}),
+        );
+    };
+    let (pcm, rate) =
+        match fernanzeiger_voice::synthesize(&voice.tts_host, voice.tts_port, &text).await {
+            Ok(out) => out,
+            Err(err) => {
+                return ApiOutcome::fail(
+                    StatusCode::BAD_GATEWAY,
+                    json!({"ok": false, "error": format!("tts_failed: {err}")}),
+                )
+            }
+        };
+    let pcm = fernanzeiger_voice::resample_s16le_mono(&pcm, rate, fernanzeiger_voice::SAMPLE_RATE);
+    let samples = pcm.len() / 2;
+
+    let mut delivered = Vec::new();
+    let mut failed = Vec::new();
+    for frame in targets {
+        let mut ok = true;
+        let send = |cue: crate::frames::FrameCue| {
+            matches!(
+                state
+                    .directory()
+                    .send_cue(&FrameTarget::One(frame.id.clone()), cue),
+                AssistDelivery::Sent { failed, .. } if failed.is_empty()
+            )
+        };
+        ok &= send(crate::frames::FrameCue::SpeakStart(
+            fernanzeiger_proto::SpeakStart {
+                text: Some(text.clone()),
+            },
+        ));
+        // ~64 ms chunks: 2048 samples * 2 bytes at 16 kHz.
+        for chunk in pcm.chunks(2048 * 2) {
+            if !ok {
+                break;
+            }
+            ok &= send(crate::frames::FrameCue::SpeakPcm(chunk.to_vec()));
+        }
+        if ok {
+            ok &= send(crate::frames::FrameCue::SpeakDone(
+                fernanzeiger_proto::SpeakDone {},
+            ));
+        }
+        if ok {
+            delivered.push(frame.id.clone());
+        } else {
+            failed.push(frame.id.clone());
+        }
+    }
+    if !failed.is_empty() {
+        return ApiOutcome::fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({
+                "ok": false,
+                "error": "frame_busy",
+                "delivered": delivered,
+                "failed": failed,
+                "skipped": skipped,
+            }),
+        );
+    }
+    ApiOutcome::ok(json!({
+        "ok": true,
+        "muted": false,
+        "delivered": delivered,
+        "failed": failed,
+        "skipped": skipped,
+        "samples": samples,
+        "rate": fernanzeiger_voice::SAMPLE_RATE,
+    }))
+}
+
 /// Long-poll one message until it finishes (acked / expired / deleted) or the
 /// timeout. `finished` is false on timeout; the message is still returned.
 /// `404` when no message with that id exists (active or history).
@@ -631,6 +796,20 @@ async fn play_sound_route(
     }
     match json_body(body) {
         Ok(value) => play_sound(&state, &value).into_response(),
+        Err(outcome) => outcome.into_response(),
+    }
+}
+
+async fn speak_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    match json_body(body) {
+        Ok(value) => speak(&state, &value).await.into_response(),
         Err(outcome) => outcome.into_response(),
     }
 }

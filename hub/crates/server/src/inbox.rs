@@ -91,6 +91,11 @@ impl Inbox {
         self.apply(effects);
     }
 
+    /// Whether quiet hours are on right now (drives the speak mute).
+    pub(crate) fn is_quiet(&self) -> bool {
+        (self.quiet)()
+    }
+
     pub(crate) fn list(&self) -> (Vec<ListedMessage>, Vec<ListedMessage>) {
         self.queue.lock().expect("messages").list()
     }
