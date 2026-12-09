@@ -8,7 +8,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fernanzeiger_core::FrameTarget;
-use fernanzeiger_proto::{Assistant, Hello, MessageClear, MessageShow};
+use fernanzeiger_proto::{Assistant, Config, Hello, MessageClear, MessageShow, Screen};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, mpsc};
 
@@ -36,6 +36,23 @@ pub(crate) enum FrameCue {
     Assistant(Assistant),
     Show(MessageShow),
     Clear(MessageClear),
+    /// A new `config` (template) pushed by the API.
+    Config(Config),
+}
+
+/// Rebuild the `hello` facts of a connected frame, to compute its `config` again
+/// when its template changes.
+pub(crate) fn hello_of(info: &FrameInfo) -> Hello {
+    Hello {
+        frame_id: info.id.clone(),
+        app_version: info.app_version.clone(),
+        protocol_version: info.protocol_version,
+        screen: Screen {
+            width: info.width,
+            height: info.height,
+        },
+        features: info.features.clone(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +180,14 @@ impl FrameDirectory {
 
     pub(crate) fn send_assistant(&self, target: &FrameTarget, cue: Assistant) -> AssistDelivery {
         self.send_cue(target, FrameCue::Assistant(cue))
+    }
+
+    /// Push a new `config` to one connected frame.
+    pub(crate) fn send_config(&self, frame_id: &str, config: Config) -> AssistDelivery {
+        self.send_cue(
+            &FrameTarget::One(frame_id.to_string()),
+            FrameCue::Config(config),
+        )
     }
 
     pub(crate) fn send_cue(&self, target: &FrameTarget, cue: FrameCue) -> AssistDelivery {

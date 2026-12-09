@@ -262,3 +262,66 @@ async fn a_normal_message_is_only_a_badge_in_quiet_hours() {
     assert_eq!(shown["t"], "message_show");
     assert_eq!(shown["body"]["surface"], "badge");
 }
+
+#[tokio::test]
+async fn a_template_put_reaches_the_connected_frame_and_delete_falls_back() {
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    socket.send(Message::Text(hello())).await.unwrap();
+    let snapshot = next_text(&mut socket).await;
+    assert_eq!(snapshot["t"], "snapshot");
+    let config = next_text(&mut socket).await;
+    assert_eq!(config["t"], "config");
+    // The standalone hub has no template file: no template in config.
+    assert!(config["body"].get("template").is_none());
+
+    let template = r#"{
+        "version": 1,
+        "frame_id": "kueche-flur",
+        "pages": [{"id": "home", "title": "Home", "type": "grid", "widgets": [
+            {"id": "licht", "kind": "light", "entity_id": "light.kitchen", "col": 0, "row": 0, "w": 1, "h": 1}
+        ]}],
+        "rail": [{"page": "home", "icon": "house", "label": "Home"}],
+        "idle": {"home_page": "home"},
+        "night": {"lux_on": 3, "lux_off": 12, "delay_s": 30}
+    }"#;
+    let (status, body) = http(
+        addr,
+        "PUT",
+        "/api/v1/templates/kueche-flur",
+        Some(TOKEN),
+        Some(template),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"delivered\":[\"kueche-flur\"]"), "{body}");
+
+    // The frame gets the new template as a fresh config message.
+    let pushed = next_text(&mut socket).await;
+    assert_eq!(pushed["t"], "config");
+    assert_eq!(pushed["body"]["template"]["frame_id"], json!("kueche-flur"));
+
+    let (status, _) = http(
+        addr,
+        "GET",
+        "/api/v1/templates/kueche-flur",
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+
+    let (status, _) = http(
+        addr,
+        "DELETE",
+        "/api/v1/templates/kueche-flur",
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    // Fallback again: config without a template.
+    let pushed = next_text(&mut socket).await;
+    assert_eq!(pushed["t"], "config");
+    assert!(pushed["body"].get("template").is_none());
+}

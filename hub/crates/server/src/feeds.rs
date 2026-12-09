@@ -27,6 +27,8 @@ struct State {
     generation: u64,
     forecast: Forecast,
     calendar: CalendarFeed,
+    /// Aborts the previous poll task when the entity set changes.
+    poller: Option<tokio::task::AbortHandle>,
 }
 
 impl Feeds {
@@ -39,6 +41,7 @@ impl Feeds {
                     reports: Vec::new(),
                 },
                 calendar: CalendarFeed { events: Vec::new() },
+                poller: None,
             })),
             notes,
         }
@@ -57,19 +60,24 @@ impl Feeds {
         )
     }
 
-    /// Poll Home Assistant until the task is dropped with the process.
+    /// Poll Home Assistant until the task is dropped with the process. A second
+    /// call replaces the previous poll task (template changes can move the ids).
     pub(crate) fn follow(&self, ha: HaHandle, weather: Vec<String>, calendars: Vec<String>) {
         if weather.is_empty() && calendars.is_empty() {
             return;
         }
+        if let Some(handle) = self.inner.write().expect("feeds").poller.take() {
+            handle.abort();
+        }
         let feeds = self.clone();
-        tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             loop {
                 let ok = refresh(&feeds, &ha, &weather, &calendars).await;
                 let wait = if ok { SUCCESS_WAIT } else { RETRY_WAIT };
                 tokio::time::sleep(wait).await;
             }
         });
+        self.inner.write().expect("feeds").poller = Some(task.abort_handle());
     }
 }
 

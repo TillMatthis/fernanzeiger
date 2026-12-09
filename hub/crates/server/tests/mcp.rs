@@ -224,11 +224,15 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
         [
             "call_service",
             "delete_message",
+            "delete_template",
             "get_state",
+            "get_template",
             "list_frames",
             "list_messages",
+            "list_templates",
             "send_message",
             "set_assistant",
+            "set_template",
             "wait_for_events",
         ]
     );
@@ -370,6 +374,26 @@ async fn a_tool_answers_like_its_route() {
         addr,
         "call_service",
         json!({"entity_id": "light.kitchen", "service": "turn_on"}),
+    )
+    .await;
+    assert!(is_error);
+    assert_eq!(body, http.body);
+
+    // Templates: a missing frame is 404 over HTTP and isError over MCP, same body.
+    let http = api(addr, "GET", "/api/v1/templates/panel-1", None).await;
+    assert_eq!(http.status, 404);
+    let (is_error, body) = tool(addr, "get_template", json!({"frame_id": "panel-1"})).await;
+    assert!(is_error);
+    assert_eq!(body, http.body);
+
+    // An invalid template is 400 on both, and a valid one stores on both paths.
+    let bad = json!({"version": 1, "frame_id": "panel-1"});
+    let http = api(addr, "PUT", "/api/v1/templates/panel-1", Some(&bad)).await;
+    assert_eq!(http.status, 400);
+    let (is_error, body) = tool(
+        addr,
+        "set_template",
+        json!({"frame_id": "panel-1", "template": bad}),
     )
     .await;
     assert!(is_error);

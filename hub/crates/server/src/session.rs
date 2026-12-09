@@ -450,6 +450,7 @@ pub(crate) async fn run(
                     Some(FrameCue::Assistant(cue)) => session.send_message(Proto::Assistant(cue)),
                     Some(FrameCue::Show(show)) => session.send_message(Proto::MessageShow(show)),
                     Some(FrameCue::Clear(clear)) => session.send_message(Proto::MessageClear(clear)),
+                    Some(FrameCue::Config(config)) => session.send_message(Proto::Config(config)),
                     None => Step::Continue,
                 };
                 if step == Step::Stop {
