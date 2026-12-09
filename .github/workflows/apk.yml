@@ -1,0 +1,62 @@
+# Release APK for the Android frame, built on main. Debug-signed (no secrets), published as a
+# run artifact and as the `apk-latest` pre-release so outsiders can install without a local
+# Gradle build. Fork PRs never run this: only push to main and manual dispatch.
+name: apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # gh release on main; the debug keystore needs no secret
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-35" "build-tools;34.0.0"
+      - name: build release APK
+        working-directory: clients/android
+        run: ./gradlew assembleRelease
+      - name: name the APK
+        id: apk
+        working-directory: clients/android
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          sha=$(git rev-parse --short HEAD)
+          name="fernanzeiger-${version}-${sha}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "/tmp/${name}"
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          echo "path=/tmp/${name}" >> "$GITHUB_OUTPUT"
+      - name: upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 30
+      - name: publish pre-release (main only)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Debug-signed beta build of the Fernanzeiger Android frame (display + taps, no mic).
+
+          Install on an Android 6+ landscape tablet: enable install from unknown sources, then
+          \`adb install ${{ steps.apk.outputs.name }}\` or sideload the APK. See docs/getting-started.md."
+          gh release create apk-latest --pre-release --target main \
+            --title "Android frame APK (latest main)" --notes "$notes" \
+            "/tmp/${{ steps.apk.outputs.name }}" \
+          || gh release upload apk-latest --clobber "/tmp/${{ steps.apk.outputs.name }}"

@@ -33,6 +33,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Beta builds sign with the auto-generated debug keystore: installable on a
+            // tablet without any secret in CI. Not for Play; replace before any wider release.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
