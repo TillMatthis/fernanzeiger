@@ -140,7 +140,13 @@ idf.py -p /dev/ttyUSB0 build flash monitor
 ```
 
 Board-specific notes: [esp32-client.md](esp32-client.md) and
-`clients/esp32/README.md`. OTA / Improv are not required for a first install.
+`clients/esp32/README.md`. Improv is not required for a first install; OTA is:
+
+- Set `FERNANZEIGER_FIRMWARE_DIR` on the hub to a directory with
+  `esp32-p4.bin` + `esp32-p4.json` (`{"version": "0.2.0", "sha256": "…"}`), and
+  `FERNANZEIGER_API_TOKEN` (the frame sends it as `FZ_API_TOKEN`).
+- The frame polls `GET /api/v1/firmware/esp32-p4` every 30 min (and 1 min after
+  boot); when the version is newer it flashes the other OTA slot and reboots.
 
 The partition table has dual OTA slots (`ota_0`/`ota_1`) plus an `assets`
 partition (`clients/esp32/partitions.csv`). Boards flashed with an older

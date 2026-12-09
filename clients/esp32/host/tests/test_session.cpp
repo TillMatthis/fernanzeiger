@@ -112,7 +112,8 @@ TEST_CASE("session: dialing says connecting, opening sends hello with the featur
   const auto& body = std::get<proto::Hello>(hello.envelope->message);
   CHECK(body.frame_id == "wand-7zoll");
   CHECK(body.screen == proto::Screen{1024, 600});
-  CHECK(body.features == std::vector<std::string>{"layout_profile", "rest", "entity_units", "audio_out"});
+  CHECK(body.features ==
+        std::vector<std::string>{"layout_profile", "rest", "entity_units", "audio_out", "ota"});
 }
 
 TEST_CASE("session: the snapshot makes it connected, the config brings the template") {

@@ -102,6 +102,30 @@ menu "Fernanzeiger"
                 Must match FERNANZEIGER_AUDIO_TOKEN on the hub. NVS key fz/audio_tok overrides this.
                 Empty keeps voice off so a tap only does the bounce animation.
 
+        config FZ_OTA_ENABLE
+            bool "OTA updates from the hub"
+            default y
+            depends on FZ_NET_ENABLE
+            help
+                Polls GET /api/v1/firmware/<FZ_OTA_BOARD> on the hub and flashes the other OTA
+                slot when the hub's version is newer, then reboots. Needs the dual-slot
+                partition table (clients/esp32/partitions.csv).
+
+        config FZ_OTA_BOARD
+            string "Board name for the firmware endpoint"
+            default "esp32-p4"
+            depends on FZ_NET_ENABLE
+            help
+                The hub serves FERNANZEIGER_FIRMWARE_DIR/<board>.bin. Must match a file there.
+
+        config FZ_API_TOKEN
+            string "Hub /api/v1 bearer token (empty = OTA unauthenticated)"
+            default ""
+            depends on FZ_NET_ENABLE
+            help
+                Must match FERNANZEIGER_API_TOKEN on the hub; the OTA firmware endpoints use it.
+                NVS key fz/api_tok overrides this.
+
         config FZ_AUDIO_LISTEN_MS
             int "Tap-to-talk max listen window (ms)"
             default 8000

@@ -30,7 +30,8 @@ struct SessionConfig {
   std::string app_version;
   proto::Screen screen;
   std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest,
-                                       proto::kFeatureEntityUnits, proto::kFeatureAudioOut};
+                                       proto::kFeatureEntityUnits, proto::kFeatureAudioOut,
+                                       proto::kFeatureOta};
 };
 
 // What the transport has to do.

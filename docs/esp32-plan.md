@@ -203,7 +203,9 @@ Done: everything `kueche-flur` uses works on a 5×3 template.
 
 ### E6. Operation
 
-- OTA from the hub (`ota` feature) and asset updates (`assets` feature), with the hub side for both.
+- OTA from the hub (`ota` feature): done — hub serves `GET /api/v1/firmware/<board>`(+`/bin`) from
+  `FERNANZEIGER_FIRMWARE_DIR`, the frame polls it (fz_ota) and flashes the other slot
+  (`partitions.csv` has `ota_0`/`ota_1`). Asset updates (`assets` feature) still open.
 - Crash dump and the last log lines sent to the hub after a crash; visible in `/api/v1/frames`.
 - On-device settings: entry on **Alles**, not as a page/view card. A separate control below the overview screen cards opens **Einstellungen** (hub URL, `frame_id`, brightness, Wi-Fi reset). It must not look like a view miniature. Long-press may stay as recovery only.
 - Night mode from the clock or a Home Assistant sensor if the board has no light sensor.

@@ -40,6 +40,7 @@ static fz::audio::Mixer g_sound_mixer;
 #include "fz/motion_doc.h"
 #include "fz/net/config.h"
 #include "fz/net/mem_budget.h"
+#include "fz/ota.h"
 #include "fz/net/net.h"
 #include "fz/net/wifi.h"
 #include "fz/session.h"
@@ -461,4 +462,15 @@ extern "C" void app_main(void) {
   fz::net::start(net_cfg);
   ESP_LOGI(TAG, "net %s", net_cfg.net_enabled && !net_cfg.wifi_ssid.empty() ? "starting" : "demo-only");
   fz::net::mem_log("net-start");
+
+#if CONFIG_FZ_OTA_ENABLE
+  if (net_cfg.net_enabled && !net_cfg.wifi_ssid.empty()) {
+    fz::ota::Config ota_cfg;
+    ota_cfg.hub_url = net_cfg.hub_url;  // empty: the OTA task uses the discovered hub url
+    ota_cfg.board = CONFIG_FZ_OTA_BOARD;
+    ota_cfg.api_token = net_cfg.api_token;  // FERNANZEIGER_API_TOKEN on the hub
+    ota_cfg.current_version = PROJECT_VER;
+    fz::ota::start(ota_cfg);
+  }
+#endif
 }
