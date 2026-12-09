@@ -108,6 +108,8 @@ struct ToolBagState {
     tools: Vec<ToolSpec>,
     /// HA entities last used to build `tools` (room → entity_id resolution).
     entities: Vec<HaToolEntity>,
+    /// Spoken area labels from the HA area registry (names + aliases).
+    area_labels: Vec<String>,
 }
 
 /// Shared, refreshable tool list for the Router / Needle prefix.
@@ -126,14 +128,22 @@ impl ToolBag {
         state.tools = tools;
         // Keep entities only when replaced via [`Self::replace_from_ha`].
         state.entities.clear();
+        state.area_labels.clear();
     }
 
     /// Replace tools **and** the entity catalog used for room → `entity_id` resolution.
     pub fn replace_from_ha(&self, entities: Vec<HaToolEntity>) {
-        let tools = tools_from_ha_entities(&entities);
+        self.replace_from_ha_with_areas(entities, Vec::new());
+    }
+
+    /// Replace tools, the entity catalog, and the registry area labels used for
+    /// the room enums (any house's areas + aliases, not a fixed room list).
+    pub fn replace_from_ha_with_areas(&self, entities: Vec<HaToolEntity>, area_labels: Vec<String>) {
+        let tools = tools_from_ha_catalog(&entities, &area_labels);
         let mut state = self.inner.write().expect("tools");
         state.tools = tools;
         state.entities = entities;
+        state.area_labels = area_labels;
     }
 
     pub fn snapshot(&self) -> Vec<ToolSpec> {
@@ -142,6 +152,11 @@ impl ToolBag {
 
     pub fn entities(&self) -> Vec<HaToolEntity> {
         self.inner.read().expect("tools").entities.clone()
+    }
+
+    /// Registry area labels (names + aliases) last used to build the room enums.
+    pub fn area_labels(&self) -> Vec<String> {
+        self.inner.read().expect("tools").area_labels.clone()
     }
 
     pub fn len(&self) -> usize {
@@ -176,6 +191,10 @@ pub struct HaToolEntity {
     pub domain: String,
     pub name: String,
     pub device_class: Option<String>,
+    /// Display name of the HA area this entity belongs to, when the registry knows it.
+    pub area: Option<String>,
+    /// Assist aliases registered for this entity.
+    pub aliases: Vec<String>,
 }
 
 /// Build the plan tool set from the current HA catalog.
@@ -183,6 +202,12 @@ pub struct HaToolEntity {
 /// Always includes `ask_chat`. Domain tools appear only when matching entities exist.
 /// Call again whenever devices/rooms change (auto-refresh).
 pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
+    tools_from_ha_catalog(entities, &[])
+}
+
+/// Build the plan tool set from the HA catalog plus the area registry labels
+/// (area names + aliases) of this house. Room enums prefer real registry areas.
+pub fn tools_from_ha_catalog(entities: &[HaToolEntity], area_labels: &[String]) -> Vec<ToolSpec> {
     let lights: Vec<&HaToolEntity> = entities.iter().filter(|e| e.domain == "light").collect();
     let switches: Vec<&HaToolEntity> = entities.iter().filter(|e| e.domain == "switch").collect();
     let covers: Vec<&HaToolEntity> = entities.iter().filter(|e| e.domain == "cover").collect();
@@ -203,7 +228,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
                 object_schema(
                     &[
                         ("entity_id", entity_id_string_param()),
-                        ("room", room_enum_param(&lights)),
+                        ("room", room_enum_param(&lights, area_labels)),
                         ("on", json!({"type": "boolean"})),
                         (
                             "brightness",
@@ -227,7 +252,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
                 object_schema(
                     &[
                         ("entity_id", entity_id_string_param()),
-                        ("room", room_enum_param(&switches)),
+                        ("room", room_enum_param(&switches, area_labels)),
                         ("on", json!({"type": "boolean"})),
                     ],
                     &["on"],
@@ -243,7 +268,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
             object_schema(
                 &[
                     ("entity_id", entity_id_string_param()),
-                    ("room", room_enum_param(&covers)),
+                    ("room", room_enum_param(&covers, area_labels)),
                     (
                         "action",
                         json!({"type": "string", "enum": ["open", "close", "stop", "set_position"]}),
@@ -264,7 +289,7 @@ pub fn tools_from_ha_entities(entities: &[HaToolEntity]) -> Vec<ToolSpec> {
             object_schema(
                 &[
                     ("entity_id", entity_id_string_param()),
-                    ("room", room_enum_param(&climates)),
+                    ("room", room_enum_param(&climates, area_labels)),
                     ("temperature", json!({"type": "number"})),
                 ],
                 &["temperature"],
@@ -394,8 +419,40 @@ fn room_match_rank(entity: &HaToolEntity, room: &str) -> Option<RoomMatch> {
     if name_l == room_l || name_f == room_f || id_l == room_l || id_object_f == room_f {
         return Some(RoomMatch::Exact);
     }
+    // The HA area registry label (or an Assist alias) matches the spoken room.
+    let area_f = entity
+        .area
+        .as_deref()
+        .map(|area| fold_de(&area.trim().to_lowercase()))
+        .unwrap_or_default();
+    if !area_f.is_empty() && area_f == room_f {
+        return Some(RoomMatch::Exact);
+    }
+    for alias in &entity.aliases {
+        let alias_f = fold_de(&alias.trim().to_lowercase());
+        if alias_f == room_f {
+            return Some(RoomMatch::Exact);
+        }
+    }
     // „Küche“ inside „Küchenlicht“ / light.kueche_decke
     if name_f.contains(&room_f) || id_object_f.contains(&room_f) {
+        return Some(RoomMatch::Strong);
+    }
+    // Registry area / Assist alias contains the spoken room or vice versa.
+    let mut registry_labels = Vec::new();
+    if !area_f.is_empty() {
+        registry_labels.push(area_f.clone());
+    }
+    registry_labels.extend(
+        entity
+            .aliases
+            .iter()
+            .map(|alias| fold_de(&alias.trim().to_lowercase())),
+    );
+    if registry_labels
+        .iter()
+        .any(|label| label.contains(&room_f) || room_f.contains(label.as_str()))
+    {
         return Some(RoomMatch::Strong);
     }
     // Spoken phrase contains the friendly name („Licht Küche“ vs name „Küche“).
@@ -565,14 +622,22 @@ fn entity_id_string_param() -> Value {
     })
 }
 
-/// Spoken room labels only (known aliases), not every friendly-name token.
-fn room_enum_param(entities: &[&HaToolEntity]) -> Value {
-    capped_string_enum(spoken_room_labels(entities), MAX_ROOM_ENUM)
+/// Spoken room labels: HA area registry labels first, then known aliases derived
+/// from entity names. Slim for Needle — never every friendly-name token.
+fn room_enum_param(entities: &[&HaToolEntity], area_labels: &[String]) -> Value {
+    capped_string_enum(spoken_room_labels(entities, area_labels), MAX_ROOM_ENUM)
 }
 
-/// Known room tokens derived from entity names (Küche, Büro, …) — slim for Needle.
-fn spoken_room_labels(entities: &[&HaToolEntity]) -> Vec<String> {
+/// Room labels for the schema enum: registry area names/aliases of this house plus
+/// the curated tokens derived from entity names (fallback when registries are empty).
+fn spoken_room_labels(entities: &[&HaToolEntity], area_labels: &[String]) -> Vec<String> {
     let mut set = BTreeSet::new();
+    for label in area_labels {
+        let trimmed = label.trim();
+        if !trimmed.is_empty() {
+            set.insert(trimmed.to_string());
+        }
+    }
     for entity in entities {
         for alias in known_room_aliases(entity.name.trim()) {
             set.insert(alias);
@@ -672,6 +737,19 @@ mod tests {
             domain: domain.into(),
             name: name.into(),
             device_class: None,
+            area: None,
+            aliases: Vec::new(),
+        }
+    }
+
+    fn entity_with_area(id: &str, domain: &str, name: &str, area: &str, aliases: &[&str]) -> HaToolEntity {
+        HaToolEntity {
+            id: id.into(),
+            domain: domain.into(),
+            name: name.into(),
+            device_class: None,
+            area: Some(area.into()),
+            aliases: aliases.iter().map(|a| a.to_string()).collect(),
         }
     }
 
@@ -856,5 +934,53 @@ mod tests {
             tool_schema_fingerprint(&tools),
             tool_schema_fingerprint(&tools)
         );
+    }
+
+    /// Invented house: uncommon area names come from the HA registries, not a
+    /// hard-coded room list.
+    #[test]
+    fn room_enum_uses_registry_area_labels() {
+        let entities = [entity("light.speisekammer_decke", "light", "Deckenlampe")];
+        let area_labels = vec!["Speisekammer".to_string(), "Vorratskammer".to_string()];
+        let tools = tools_from_ha_catalog(&entities, &area_labels);
+        let light = tools.iter().find(|t| t.name == "light_set").unwrap();
+        let rooms: Vec<&str> = light.parameters["properties"]["room"]["enum"]
+            .as_array()
+            .expect("room enum")
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(rooms.contains(&"Speisekammer"), "{rooms:?}");
+        assert!(rooms.contains(&"Vorratskammer"), "{rooms:?}");
+    }
+
+    #[test]
+    fn room_match_resolves_via_area_and_assist_alias() {
+        let entities = [
+            entity_with_area("light.speisekammer_decke", "light", "Deckenlampe", "Speisekammer", &["Speisenlicht"]),
+            entity_with_area("light.eg", "light", "Licht EG", "Erdgeschoss", &[]),
+        ];
+        // Spoken area name resolves even though no friendly name contains it.
+        let call = ToolCall::new("light_set", json!({"room": "Speisekammer", "on": true}));
+        let (_, _, id, _) = map_tool_to_ha_service(&call, &entities).unwrap();
+        assert_eq!(id, "light.speisekammer_decke");
+        // Assist alias resolves too.
+        let call = ToolCall::new("light_set", json!({"room": "Speisenlicht", "on": false}));
+        let (_, _, id, _) = map_tool_to_ha_service(&call, &entities).unwrap();
+        assert_eq!(id, "light.speisekammer_decke");
+        // Another registry area still resolves.
+        let call = ToolCall::new("light_set", json!({"room": "Erdgeschoss", "on": true}));
+        let (_, _, id, _) = map_tool_to_ha_service(&call, &entities).unwrap();
+        assert_eq!(id, "light.eg");
+    }
+
+    #[test]
+    fn bag_stores_area_labels() {
+        let bag = ToolBag::new();
+        bag.replace_from_ha_with_areas(
+            vec![entity("light.x", "light", "Lampe")],
+            vec!["Wintergarten".to_string()],
+        );
+        assert_eq!(bag.area_labels(), vec!["Wintergarten".to_string()]);
     }
 }

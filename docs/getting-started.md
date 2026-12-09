@@ -96,9 +96,12 @@ Fernanzeiger:
 - Add entity / area aliases for words your STT mangles.
 - Prefer friendly names that include the room when useful.
 
-After HA catalog changes, the hub refreshes the Whistle keyword bag from entity
-names (and derived room labels). Watch the hub log for
-`voice STT: keyword refresh ok (keywords=N)` with `N ≤ 100`.
+After HA catalog or registry changes, the hub refreshes the Whistle keyword bag
+from the HA area registry (area names + area aliases), Assist entity aliases, and
+entity names — whatever areas/aliases your HA instance has, no fixed room list.
+Renaming an area or adding an alias in HA is picked up automatically (the hub
+re-fetches the registries on `area_registry_updated` / `entity_registry_updated`).
+Watch the hub log for `voice STT: keyword refresh ok (keywords=N)` with `N ≤ 100`.
 
 ## 5. Connect a panel
 

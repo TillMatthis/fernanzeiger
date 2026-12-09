@@ -155,11 +155,37 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let entities: Vec<String> = entity_names
-        .into_iter()
-        .map(|s| s.as_ref().to_string())
-        .collect();
-    let areas = area_labels_from_names(&entities);
+    stt_keywords_from_ha_catalog(HaCatalogLabels {
+        entity_names: entity_names
+            .into_iter()
+            .map(|s| s.as_ref().to_string())
+            .collect(),
+        area_labels: Vec::new(),
+        entity_aliases: Vec::new(),
+    })
+}
+
+/// Everything the STT keyword bag is built from: HA entity friendly names plus
+/// the labels of the HA area / entity registries (area names, area aliases,
+/// Assist entity aliases) of *this* house.
+#[derive(Debug, Clone, Default)]
+pub struct HaCatalogLabels {
+    pub entity_names: Vec<String>,
+    /// Registry area names + area aliases. Preferred over name heuristics.
+    pub area_labels: Vec<String>,
+    /// Assist aliases of individual entities.
+    pub entity_aliases: Vec<String>,
+}
+
+/// Full STT keyword bag from the HA catalog and registries.
+///
+/// Priority when capping: core lemmas → registry area labels → entity aliases →
+/// area labels derived from entity names (fallback when registries are empty) →
+/// remaining entity names. Real registry areas win over substring heuristics;
+/// final order is sorted (stable snapshots / equality).
+pub fn stt_keywords_from_ha_catalog(catalog: HaCatalogLabels) -> Vec<String> {
+    let entities = catalog.entity_names;
+    let derived_areas = area_labels_from_names(&entities);
     let core: Vec<String> = CORE_DE_KEYWORDS.iter().map(|s| (*s).to_string()).collect();
 
     let mut seen = BTreeSet::new();
@@ -182,7 +208,9 @@ where
     };
 
     push_list(&core);
-    push_list(&areas);
+    push_list(&catalog.area_labels);
+    push_list(&catalog.entity_aliases);
+    push_list(&derived_areas);
     // Entity friendly names last so a huge catalog does not crowd out bias lemmas.
     push_list(&entities);
 
@@ -313,6 +341,60 @@ mod tests {
         let words = vec!["a".into(), "b".into(), "c".into()];
         assert_eq!(format_keyword_sample(&words, 2), "a, b");
         assert_eq!(format_keyword_sample(&[], 5), "");
+    }
+
+    #[test]
+    fn catalog_bag_prefers_registry_areas_over_name_heuristics() {
+        // Invented house: an uncommon room name that no name heuristic knows.
+        let catalog = HaCatalogLabels {
+            entity_names: vec!["Licht Speisekammer".to_string()],
+            area_labels: vec!["Speisekammer".to_string(), "Vorratskammer".to_string()],
+            entity_aliases: vec!["Speisenlicht".to_string()],
+        };
+        let words = stt_keywords_from_ha_catalog(catalog);
+        assert!(words.contains(&"Speisekammer".to_string()));
+        assert!(words.contains(&"Vorratskammer".to_string()));
+        assert!(words.contains(&"Speisenlicht".to_string()));
+        assert!(words.contains(&"Licht Speisekammer".to_string()));
+        assert!(words.contains(&"Licht".to_string()));
+    }
+
+    #[test]
+    fn catalog_bag_keeps_derived_areas_as_fallback_when_registry_is_empty() {
+        let catalog = HaCatalogLabels {
+            entity_names: vec!["Küchenlicht".to_string()],
+            ..Default::default()
+        };
+        let words = stt_keywords_from_ha_catalog(catalog);
+        assert!(words.contains(&"Küche".to_string()));
+        assert!(words.contains(&"Küchenlicht".to_string()));
+    }
+
+    #[test]
+    fn catalog_bag_priority_order_survives_the_cap() {
+        // 300 entity names: core lemmas, registry areas and aliases must survive.
+        let names: Vec<String> = (0..300)
+            .map(|i| format!("Gerät Nummer {i} Langname"))
+            .collect();
+        let catalog = HaCatalogLabels {
+            entity_names: names,
+            area_labels: vec!["Wintergarten".to_string()],
+            entity_aliases: vec!["Orangerie".to_string()],
+        };
+        let words = stt_keywords_from_ha_catalog(catalog);
+        assert!(words.len() <= KEYWORD_BAG_CAP, "len={}", words.len());
+        assert!(words.contains(&"Licht".to_string()));
+        assert!(words.contains(&"Wintergarten".to_string()));
+        assert!(words.contains(&"Orangerie".to_string()));
+        // A derived-from-names area label ranks below registry labels but still
+        // beats entity names when the registry is thin.
+        let with_derived = stt_keywords_from_ha_catalog(HaCatalogLabels {
+            entity_names: vec!["Küchenlicht".to_string()],
+            area_labels: vec!["Wintergarten".to_string()],
+            entity_aliases: Vec::new(),
+        });
+        assert!(with_derived.contains(&"Küche".to_string()));
+        assert!(with_derived.contains(&"Wintergarten".to_string()));
     }
 
     #[test]

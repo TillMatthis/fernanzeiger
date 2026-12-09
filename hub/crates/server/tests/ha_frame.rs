@@ -33,6 +33,26 @@ where
     }
 }
 
+/// Answer one post-auth setup message (registry lists / event subscriptions).
+/// Returns false when the message is not a setup message.
+async fn answer_setup(socket: &mut HaSocket, msg: &Value) -> bool {
+    let id = msg["id"].clone();
+    let reply = match msg["type"].as_str() {
+        Some("subscribe_entities") | Some("subscribe_events") => {
+            json!({"id": id, "type": "result", "success": true, "result": null})
+        }
+        Some("config/area_registry/list") | Some("config/entity_registry/list") => {
+            json!({"id": id, "type": "result", "success": true, "result": []})
+        }
+        _ => return false,
+    };
+    socket
+        .send(Message::Text(reply.to_string()))
+        .await
+        .unwrap();
+    true
+}
+
 async fn mock_home_assistant(listener: TcpListener, calls: tokio::sync::mpsc::Sender<Value>) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut socket: HaSocket = accept_async(stream).await.unwrap();
@@ -58,6 +78,11 @@ async fn mock_home_assistant(listener: TcpListener, calls: tokio::sync::mpsc::Se
         ))
         .await
         .unwrap();
+    // The client also fetches both registries and subscribes to their updates.
+    for _ in 0..4 {
+        let msg = next_text(&mut socket).await;
+        assert!(answer_setup(&mut socket, &msg).await, "setup: {msg}");
+    }
     socket
         .send(Message::Text(
             r#"{"id":1,"type":"event","event":{"a":{"light.kitchen":{"s":"on","a":{"friendly_name":"Kitchen"}},"cover.kuche":{"s":"open","a":{"friendly_name":"Rollo Küche","current_position":70}},"scene.film":{"s":"unknown","a":{"friendly_name":"Film"}},"sensor.hall":{"s":"21.5","a":{"friendly_name":"Hall"}},"person.guest":{"s":"home","a":{"friendly_name":"Guest"}}}}}"#
@@ -66,7 +91,13 @@ async fn mock_home_assistant(listener: TcpListener, calls: tokio::sync::mpsc::Se
         .await
         .unwrap();
 
-    let call = next_text(&mut socket).await;
+    let call = loop {
+        let msg = next_text(&mut socket).await;
+        if msg["type"] == "call_service" {
+            break msg;
+        }
+        assert!(answer_setup(&mut socket, &msg).await, "unexpected: {msg}");
+    };
     calls.send(call.clone()).await.unwrap();
     let id = call["id"].clone();
     socket
