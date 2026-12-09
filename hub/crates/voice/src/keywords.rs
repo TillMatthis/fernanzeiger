@@ -27,7 +27,6 @@ pub const CORE_DE_KEYWORDS: &[&str] = &[
     "ausschalten",
     "einschalten",
     "schalte",
-    "mach",
     // Covers — Step-6 panel logs mangled Rollo→Holo/Hallo/Dile without these lemmas.
     "Rollo",
     "Jalousie",
@@ -43,10 +42,15 @@ pub const CORE_DE_KEYWORDS: &[&str] = &[
     "Wohnzimmer",
     "Büro",
     "Flur",
+    // Uncommon DE rooms Whistle near-homophones (Dile / Geste Bad) — Step-6 after #94.
+    "Diele",
+    "Gästebad",
+    "Gaestebad",
     "Bad",
     "Badezimmer",
     "Esszimmer",
     "Schlafzimmer",
+    "Kinderzimmer",
 ];
 
 /// Shared, refreshable keyword list for STT bias.
@@ -204,6 +208,9 @@ pub fn format_keyword_sample(keywords: &[String], limit: usize) -> String {
 }
 
 /// Known room tokens embedded in friendly names („Küchenlicht“ → „Küche“).
+///
+/// Longer / more specific needles run first. Bare `bad` must not fire inside
+/// `Gästebad` / `Gaestebad` or Whistle + Needle both collapse to „Bad“.
 fn room_area_aliases(name: &str) -> Vec<String> {
     let mut out = Vec::new();
     let trimmed = name.trim();
@@ -218,7 +225,12 @@ fn room_area_aliases(name: &str) -> Vec<String> {
         ("buero", "Büro"),
         ("wohnzimmer", "Wohnzimmer"),
         ("schlafzimmer", "Schlafzimmer"),
-        ("bad", "Bad"),
+        ("kinderzimmer", "Kinderzimmer"),
+        ("gästebad", "Gästebad"),
+        ("gaestebad", "Gästebad"),
+        ("badezimmer", "Badezimmer"),
+        ("esszimmer", "Esszimmer"),
+        ("diele", "Diele"),
         ("flur", "Flur"),
         ("garage", "Garage"),
         ("keller", "Keller"),
@@ -228,6 +240,14 @@ fn room_area_aliases(name: &str) -> Vec<String> {
         if lower.contains(needle) {
             out.push(alias.into());
         }
+    }
+    // Bare Bad only when not already a Gäste-/Badezimmer compound.
+    if lower.contains("bad")
+        && !lower.contains("gästebad")
+        && !lower.contains("gaestebad")
+        && !lower.contains("badezimmer")
+    {
+        out.push("Bad".into());
     }
     out
 }
@@ -292,9 +312,14 @@ mod tests {
         assert!(words.contains(&"runter".to_string()));
         assert!(words.contains(&"Büro".to_string()));
         assert!(words.contains(&"Flur".to_string()));
+        assert!(words.contains(&"Diele".to_string()));
+        assert!(words.contains(&"Gästebad".to_string()));
+        assert!(words.contains(&"Gaestebad".to_string()));
+        assert!(words.contains(&"Kinderzimmer".to_string()));
         assert!(words.contains(&"Badezimmer".to_string()));
         assert!(words.contains(&"Bad".to_string()));
         assert!(words.contains(&"Esszimmer".to_string()));
+        assert!(!words.contains(&"mach".to_string()));
         assert!(!words.is_empty());
     }
 
@@ -306,6 +331,14 @@ mod tests {
         assert!(words.contains(&"Küche".to_string()));
         assert!(words.contains(&"Flur".to_string()));
         assert!(words.contains(&"Licht".to_string()));
+    }
+
+    #[test]
+    fn area_labels_prefer_gaestebad_over_bare_bad() {
+        let areas = area_labels_from_names(["Licht Gästebad", "Rollo Diele"]);
+        assert!(areas.contains(&"Gästebad".to_string()));
+        assert!(areas.contains(&"Diele".to_string()));
+        assert!(!areas.iter().any(|a| a == "Bad"));
     }
 
     #[test]

@@ -429,6 +429,9 @@ fn fold_de(s: &str) -> String {
 }
 
 /// Extra room tokens derived from friendly names („Küchenlicht“ → „Küche“-ish labels).
+///
+/// Keep in sync with [`known_room_aliases`] / voice `room_area_aliases`: bare `bad`
+/// must not fire inside `Gästebad`.
 fn room_aliases(name: &str) -> Vec<String> {
     let mut out = Vec::new();
     let trimmed = name.trim();
@@ -443,7 +446,12 @@ fn room_aliases(name: &str) -> Vec<String> {
         ("buero", "Büro"),
         ("wohnzimmer", "Wohnzimmer"),
         ("schlafzimmer", "Schlafzimmer"),
-        ("bad", "Bad"),
+        ("kinderzimmer", "Kinderzimmer"),
+        ("gästebad", "Gästebad"),
+        ("gaestebad", "Gästebad"),
+        ("badezimmer", "Badezimmer"),
+        ("esszimmer", "Esszimmer"),
+        ("diele", "Diele"),
         ("flur", "Flur"),
         ("garage", "Garage"),
         ("keller", "Keller"),
@@ -453,6 +461,13 @@ fn room_aliases(name: &str) -> Vec<String> {
         if lower.contains(needle) {
             out.push(alias.into());
         }
+    }
+    if lower.contains("bad")
+        && !lower.contains("gästebad")
+        && !lower.contains("gaestebad")
+        && !lower.contains("badezimmer")
+    {
+        out.push("Bad".into());
     }
     // Strip common device words and keep leftover tokens.
     let stripped = lower
@@ -590,6 +605,9 @@ fn spoken_room_labels(entities: &[&HaToolEntity]) -> Vec<String> {
 }
 
 /// Only the curated room map (no leftover token spam from name stripping).
+///
+/// Longer compounds before bare `bad` so Gästebad does not enter the Needle room
+/// enum as Bad (Step-6 Diele/Gästebad mis-routes).
 fn known_room_aliases(name: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lower = name.trim().to_lowercase();
@@ -603,8 +621,11 @@ fn known_room_aliases(name: &str) -> Vec<String> {
         ("buero", "Büro"),
         ("wohnzimmer", "Wohnzimmer"),
         ("schlafzimmer", "Schlafzimmer"),
+        ("kinderzimmer", "Kinderzimmer"),
+        ("gästebad", "Gästebad"),
+        ("gaestebad", "Gästebad"),
         ("badezimmer", "Badezimmer"),
-        ("bad", "Bad"),
+        ("diele", "Diele"),
         ("flur", "Flur"),
         ("esszimmer", "Esszimmer"),
         ("essen", "Esszimmer"),
@@ -617,6 +638,13 @@ fn known_room_aliases(name: &str) -> Vec<String> {
         if lower.contains(needle) {
             out.push(alias.into());
         }
+    }
+    if lower.contains("bad")
+        && !lower.contains("gästebad")
+        && !lower.contains("gaestebad")
+        && !lower.contains("badezimmer")
+    {
+        out.push("Bad".into());
     }
     out
 }
@@ -790,6 +818,37 @@ mod tests {
             !rooms.iter().any(|r| r.contains("Junk")),
             "junk friendly names must not flood room enum: {rooms:?}"
         );
+    }
+
+    #[test]
+    fn gaestebad_and_diele_rooms_do_not_collapse_to_bad() {
+        let entities = [
+            entity("light.gaestebad", "light", "Licht Gästebad"),
+            entity("cover.diele", "cover", "Rollo Diele"),
+            entity("light.bad", "light", "Bad Spiegel"),
+        ];
+        let tools = tools_from_ha_entities(&entities);
+        let light = tools.iter().find(|t| t.name == "light_set").unwrap();
+        let rooms: Vec<&str> = light.parameters["properties"]["room"]["enum"]
+            .as_array()
+            .expect("room enum")
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(rooms.iter().any(|r| *r == "Gästebad"), "{rooms:?}");
+        assert!(rooms.iter().any(|r| *r == "Bad"), "{rooms:?}");
+        let cover = tools.iter().find(|t| t.name == "cover_set").unwrap();
+        let cover_rooms: Vec<&str> = cover.parameters["properties"]["room"]["enum"]
+            .as_array()
+            .expect("cover room enum")
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(cover_rooms.iter().any(|r| *r == "Diele"), "{cover_rooms:?}");
+
+        let call = ToolCall::new("light_set", json!({"room": "Gästebad", "on": true}));
+        let (_, _, id, _) = map_tool_to_ha_service(&call, &entities).unwrap();
+        assert_eq!(id, "light.gaestebad");
     }
 
     #[test]
