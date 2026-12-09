@@ -99,6 +99,7 @@ Each tool runs the function behind its `/api/v1` route and returns that route's 
 | `delete_message` | `DELETE /api/v1/messages/:id` |
 | `call_service` | `POST /api/v1/service` |
 | `wait_for_message` | `GET /api/v1/messages/:id/wait?timeout_s=1..30` (default 10), long-poll: `finished` + the message with `status` and the tapped `action` |
+| `play_sound` | `POST /api/v1/play_sound` |
 | `list_templates` | `GET /api/v1/templates` |
 | `get_template` | `GET /api/v1/templates/:frame_id` |
 | `set_template` | `PUT /api/v1/templates/:frame_id` |
@@ -121,9 +122,9 @@ A house-wide sound path, separate from the message queue but used by it.
 - Each frame has its own volume. Quiet hours mute everything except `critical` / alarm.
 - Message sounds are `none`, `soft`, `chime`, and `alarm`, one sound per message, never on rotation or dedupe.
 - Assistant sequences can name a sound on a keyframe (`sound` in `assistant-motion.json`). A looping sequence does not retrigger that sound every cycle unless the key says so.
-- HTTP and MCP gain `play_sound` with a frame target, a sound id, and a priority that obeys quiet hours.
+- HTTP and MCP gain `play_sound`: `POST /api/v1/play_sound` with `{ "sound", "frame"?, "priority"? }` sends a `play_sound` protocol message to the targeted frame(s); `404` for an unknown frame, `400` on a bad sound id. The MCP tool is `play_sound`. Frames that cannot play a sound ignore the message.
 
-Samples and the one-shot mixer are started: `design/sounds/` (`tick`, `listen`, `soft`, `chime`, `alarm` at PCM 16 kHz mono) and `clients/esp32/components/fz_audio` (host-tested mixer with quiet-hours mute except `alarm`). Codec playback on the board, `play_sound` on the hub, and TTS announcements are still open. The TTS engine and the `speak` route are proposed in `docs/voice-concept.md`.
+Samples and the one-shot mixer are started: `design/sounds/` (`tick`, `listen`, `soft`, `chime`, `alarm` at PCM 16 kHz mono) and `clients/esp32/components/fz_audio` (host-tested mixer with quiet-hours mute except `alarm`). Codec playback on the board and TTS announcements are still open. The TTS engine and the `speak` route are proposed in `docs/voice-concept.md`.
 
 ## Open questions
 

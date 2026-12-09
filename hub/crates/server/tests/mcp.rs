@@ -230,6 +230,7 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
             "list_frames",
             "list_messages",
             "list_templates",
+            "play_sound",
             "send_message",
             "set_assistant",
             "set_template",
@@ -384,6 +385,20 @@ async fn a_tool_answers_like_its_route() {
     let http = api(addr, "GET", "/api/v1/templates/panel-1", None).await;
     assert_eq!(http.status, 404);
     let (is_error, body) = tool(addr, "get_template", json!({"frame_id": "panel-1"})).await;
+    assert!(is_error);
+    assert_eq!(body, http.body);
+
+    // Sound: a missing frame is 404 on both, and a bad body is 400 on both.
+    let args = json!({"sound": "chime", "frame": "ghost"});
+    let http = api(addr, "POST", "/api/v1/play_sound", Some(&args)).await;
+    assert_eq!(http.status, 404);
+    let (is_error, body) = tool(addr, "play_sound", args).await;
+    assert!(is_error);
+    assert_eq!(body, http.body);
+    let bad = json!({"sound": ""});
+    let http = api(addr, "POST", "/api/v1/play_sound", Some(&bad)).await;
+    assert_eq!(http.status, 400);
+    let (is_error, body) = tool(addr, "play_sound", bad).await;
     assert!(is_error);
     assert_eq!(body, http.body);
 

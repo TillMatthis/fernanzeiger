@@ -28,7 +28,7 @@ hub/scripts/fz msg "The doorbell rang" --prio normal
 
 `GET /api/v1/events` is a server-sent stream of connect, disconnect, tap, and ack.
 
-`/mcp` is an MCP server on the same address and with the same bearer token as `/api/v1`, so it is off until `FERNANZEIGER_API_TOKEN` is set. It speaks Streamable HTTP, without sessions. The tools are `list_frames`, `get_state`, `set_assistant`, `send_message`, `list_messages`, `delete_message`, `call_service`, `list_templates`, `get_template`, `set_template`, `delete_template`, `wait_for_message`, and `wait_for_events`. Each runs the function behind its `/api/v1` route. `FERNANZEIGER_MCP_ALLOWED_HOSTS` is an optional comma-separated list of `Host` values (`hub.local:8787,192.0.2.10:8787`); unset, any host passes and the token is the gate. A request with an `Origin` header (a browser page) is refused. The plan for the rest is `docs/system-api-plan.md`.
+`/mcp` is an MCP server on the same address and with the same bearer token as `/api/v1`, so it is off until `FERNANZEIGER_API_TOKEN` is set. It speaks Streamable HTTP, without sessions. The tools are `list_frames`, `get_state`, `set_assistant`, `send_message`, `list_messages`, `delete_message`, `call_service`, `list_templates`, `get_template`, `set_template`, `delete_template`, `wait_for_message`, `play_sound`, and `wait_for_events`. Each runs the function behind its `/api/v1` route. `FERNANZEIGER_MCP_ALLOWED_HOSTS` is an optional comma-separated list of `Host` values (`hub.local:8787,192.0.2.10:8787`); unset, any host passes and the token is the gate. A request with an `Origin` header (a browser page) is refused. The plan for the rest is `docs/system-api-plan.md`.
 
 ```bash
 claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \

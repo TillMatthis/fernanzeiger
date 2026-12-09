@@ -416,6 +416,17 @@ pub struct MessageAck {
     pub action: Option<String>,
 }
 
+/// Hub → frame. Play a built-in sound on the frame's speaker (`design/sounds/`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlaySound {
+    /// Sound id from the catalog, for example `tick`, `soft`, `chime`, `alarm`.
+    pub sound: String,
+    /// Message priority. Quiet hours mute everything except `critical` (`alarm`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<MessagePriority>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     Hello(Hello),
@@ -433,6 +444,7 @@ pub enum Message {
     MessageShow(MessageShow),
     MessageClear(MessageClear),
     MessageAck(MessageAck),
+    PlaySound(PlaySound),
     Error(ErrorBody),
 }
 
@@ -454,6 +466,7 @@ impl Message {
             Self::MessageShow(_) => "message_show",
             Self::MessageClear(_) => "message_clear",
             Self::MessageAck(_) => "message_ack",
+            Self::PlaySound(_) => "play_sound",
             Self::Error(_) => "error",
         }
     }
@@ -475,6 +488,7 @@ impl Message {
             Self::MessageShow(body) => as_json(body),
             Self::MessageClear(body) => as_json(body),
             Self::MessageAck(body) => as_json(body),
+            Self::PlaySound(body) => as_json(body),
             Self::Error(body) => as_json(body),
         }
     }

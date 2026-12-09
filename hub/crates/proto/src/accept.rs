@@ -116,6 +116,7 @@ fn is_hub_to_frame(message_type: &str) -> bool {
             | "assistant"
             | "message_show"
             | "message_clear"
+            | "play_sound"
             | "error"
     )
 }
@@ -185,6 +186,7 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         "message_show" => Message::MessageShow(parse(body)?),
         "message_clear" => Message::MessageClear(parse(body)?),
         "message_ack" => Message::MessageAck(parse(body)?),
+        "play_sound" => Message::PlaySound(parse(body)?),
         "error" => Message::Error(parse(body)?),
         other => {
             return Err(Reason {
@@ -209,6 +211,7 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
         "assistant" => &["preset", "sequence", "look", "clock"],
         "message_show" => &["title", "show_ms", "eyes"],
         "config" => &["template", "profile"],
+        "play_sound" => &["priority"],
         "hello" => &["features"],
         "error" => &["peer_v"],
         _ => &[],
@@ -264,6 +267,13 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
         Message::MessageShow(show) => validate_message_show(show),
         Message::MessageClear(clear) => nonempty("id", &clear.id),
         Message::MessageAck(ack) => nonempty("id", &ack.id),
+        Message::PlaySound(sound) => {
+            nonempty("sound", &sound.sound)?;
+            if sound.sound.chars().count() > 64 {
+                return Err(Reason::malformed("sound id is too long"));
+            }
+            Ok(())
+        }
         Message::Error(error) => nonempty("text", &error.text),
     }
 }

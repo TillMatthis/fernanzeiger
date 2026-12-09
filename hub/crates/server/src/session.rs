@@ -451,6 +451,9 @@ pub(crate) async fn run(
                     Some(FrameCue::Show(show)) => session.send_message(Proto::MessageShow(show)),
                     Some(FrameCue::Clear(clear)) => session.send_message(Proto::MessageClear(clear)),
                     Some(FrameCue::Config(config)) => session.send_message(Proto::Config(config)),
+                    Some(FrameCue::PlaySound(sound)) => {
+                        session.send_message(Proto::PlaySound(sound))
+                    }
                     None => Step::Continue,
                 };
                 if step == Step::Stop {
