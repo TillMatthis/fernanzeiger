@@ -22,7 +22,13 @@ namespace {
 
 const char* const TAG = "fz_voice";
 
-enum class Cmd : std::uint8_t { Listen };
+struct Cmd {
+  enum class Kind : std::uint8_t { Listen, SpeakBegin, SpeakPcm, SpeakEnd } kind = Kind::Listen;
+  std::vector<std::uint8_t> pcm;  // SpeakPcm only
+};
+
+// Hub speak announcements stream s16le 16 kHz mono PCM between speak_start and speak_done.
+constexpr std::uint32_t kSpeakRate = 16000;
 
 Config g_cfg{};
 QueueHandle_t g_cmd = nullptr;
@@ -30,6 +36,8 @@ bool g_started = false;
 volatile bool g_live_set_ready = false;
 // Blocks stacking Listen cmds while capture/playback runs (ghost EmptyTranscript turns).
 volatile bool g_turn_busy = false;
+volatile bool g_speaking = false;
+std::function<void(bool)> g_speak_listener;
 
 constexpr int kStereoBytesPerMs = 16000 * 2 * 2 / 1000;  // 16 kHz, 2 ch, s16
 constexpr int kChunkMs = 100;
@@ -278,9 +286,25 @@ void run_listen_turn() {
 void voice_task(void*) {
   ESP_LOGI(TAG, "voice task up (listen_ms=%d)", g_cfg.listen_ms);
   for (;;) {
-    Cmd cmd = Cmd::Listen;
+    Cmd cmd;
     if (xQueueReceive(g_cmd, &cmd, portMAX_DELAY) != pdTRUE) continue;
-    if (cmd == Cmd::Listen) run_listen_turn();
+    if (cmd.kind == Cmd::Kind::Listen) {
+      run_listen_turn();
+    } else if (cmd.kind == Cmd::Kind::SpeakBegin) {
+      g_speaking = true;
+      if (g_speak_listener) g_speak_listener(true);
+      ESP_LOGI(TAG, "speak begin");
+    } else if (cmd.kind == Cmd::Kind::SpeakPcm) {
+      if (!g_speaking) continue;
+      play_mono_buffer(cmd.pcm.data(), cmd.pcm.size(), kSpeakRate);
+    } else if (cmd.kind == Cmd::Kind::SpeakEnd) {
+      if (!g_speaking) continue;
+      // Blocking writes filled the codec; short DMA tail before releasing the speaker.
+      vTaskDelay(pdMS_TO_TICKS(120));
+      g_speaking = false;
+      if (g_speak_listener) g_speak_listener(false);
+      ESP_LOGI(TAG, "speak done");
+    }
   }
 }
 
@@ -295,7 +319,8 @@ void start(const Config& config) {
   g_cfg = config;
   if (g_cfg.listen_ms < 500) g_cfg.listen_ms = 500;
   if (g_cfg.listen_ms > 15000) g_cfg.listen_ms = 15000;
-  g_cmd = xQueueCreate(4, sizeof(Cmd));
+  // 16 slots: a speak announcement is many ~64 ms PCM chunks and must not drop while queued.
+  g_cmd = xQueueCreate(16, sizeof(Cmd));
   if (g_cmd == nullptr) {
     ESP_LOGE(TAG, "cmd queue failed");
     return;
@@ -335,10 +360,45 @@ void request_listen() {
     ESP_LOGW(TAG, "tap ignored: listen already queued");
     return;
   }
-  Cmd cmd = Cmd::Listen;
+  Cmd cmd;
+  cmd.kind = Cmd::Kind::Listen;
   if (xQueueSend(g_cmd, &cmd, 0) != pdTRUE) {
     ESP_LOGW(TAG, "listen already queued");
   }
+}
+
+void speak_begin() {
+  if (!g_started || g_cmd == nullptr) return;
+  Cmd cmd;
+  cmd.kind = Cmd::Kind::SpeakBegin;
+  if (xQueueSend(g_cmd, &cmd, pdMS_TO_TICKS(100)) != pdTRUE) {
+    ESP_LOGW(TAG, "speak_begin dropped (queue full)");
+  }
+}
+
+void speak_pcm(const std::uint8_t* data, std::size_t len) {
+  if (!g_started || g_cmd == nullptr || data == nullptr || len == 0) return;
+  Cmd cmd;
+  cmd.kind = Cmd::Kind::SpeakPcm;
+  cmd.pcm.assign(data, data + len);
+  if (xQueueSend(g_cmd, &cmd, pdMS_TO_TICKS(100)) != pdTRUE) {
+    ESP_LOGW(TAG, "speak chunk dropped (%u B, queue full)", static_cast<unsigned>(len));
+  }
+}
+
+void speak_end() {
+  if (!g_started || g_cmd == nullptr) return;
+  Cmd cmd;
+  cmd.kind = Cmd::Kind::SpeakEnd;
+  if (xQueueSend(g_cmd, &cmd, pdMS_TO_TICKS(100)) != pdTRUE) {
+    ESP_LOGW(TAG, "speak_end dropped (queue full)");
+  }
+}
+
+bool speaking() { return g_speaking; }
+
+void set_speak_state_listener(std::function<void(bool)> listener) {
+  g_speak_listener = std::move(listener);
 }
 
 bool enabled() { return g_started; }

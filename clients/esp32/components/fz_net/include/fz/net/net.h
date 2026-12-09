@@ -6,6 +6,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "fz/net/config.h"
 #include "fz/net/hub_link.h"
@@ -27,11 +28,13 @@ struct NetEvent {
     Phase,
     HubOpened,
     HubText,
+    HubBinary,
     HubClosed,
     TimeSynced,
   } kind = Kind::Phase;
   Phase phase = Phase::Idle;
   std::string text;
+  std::vector<std::uint8_t> bytes;  // HubBinary only: speak PCM chunk
 };
 
 // Starts the net task. Safe to call once after NVS is up. With an empty SSID or net_enabled false,

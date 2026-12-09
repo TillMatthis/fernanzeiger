@@ -396,6 +396,10 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
       changed = true;
     } else if (auto* sound = std::get_if<client::SoundCue>(&event)) {
       if (on_sound_) on_sound_(sound->sound);
+    } else if (auto* started = std::get_if<client::SpeakStarted>(&event)) {
+      if (on_speak_started_) on_speak_started_(started->start);
+    } else if (std::holds_alternative<client::SpeakEnded>(event)) {
+      if (on_speak_ended_) on_speak_ended_();
     } else if (auto* cleared = std::get_if<client::MessageCleared>(&event)) {
       assistant_.clear_message(cleared->clear.id, now);
       if (view_.takeover() && view_.takeover()->id == cleared->clear.id) view_.set_takeover(std::nullopt);

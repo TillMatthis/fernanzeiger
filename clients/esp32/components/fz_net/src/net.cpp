@@ -75,6 +75,8 @@ void drain_link() {
       push(NetEvent{NetEvent::Kind::HubOpened, Phase::Connected, {}});
     } else if (h.kind == HubLink::Heard::Kind::Text) {
       push(NetEvent{NetEvent::Kind::HubText, Phase::Connected, std::move(h.text)});
+    } else if (h.kind == HubLink::Heard::Kind::Binary) {
+      push(NetEvent{NetEvent::Kind::HubBinary, Phase::Connected, {}, std::move(h.bytes)});
     } else {
       set_phase(Phase::Disconnected);
       push(NetEvent{NetEvent::Kind::HubClosed, Phase::Disconnected, {}});

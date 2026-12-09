@@ -6,6 +6,7 @@
 #include <deque>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "esp_err.h"
 
@@ -14,8 +15,9 @@ namespace fz::net {
 class HubLink {
  public:
   struct Heard {
-    enum class Kind { Opened, Text, Closed } kind;
+    enum class Kind { Opened, Text, Binary, Closed } kind;
     std::string text;
+    std::vector<std::uint8_t> bytes;  // Binary only: one assembled binary frame (speak PCM)
   };
 
   HubLink();

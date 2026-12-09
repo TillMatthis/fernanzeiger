@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -109,6 +110,13 @@ class Session {
   void connection_closed();
   // A text frame arrived.
   void on_text(std::string_view text);
+  // A binary frame arrived. Forwarded to the speak sink only between SpeakStart and SpeakDone
+  // (the hub streams s16le 16 kHz mono PCM that way); anything else is dropped.
+  void on_binary(const std::uint8_t* data, std::size_t len);
+  // Where SpeakStart…SpeakDone PCM goes. Cleared with a nullptr sink.
+  void set_speak_sink(std::function<void(const std::uint8_t*, std::size_t)> sink);
+  // True between SpeakStart and SpeakDone (also false after a disconnect mid-stream).
+  bool speaking() const { return speaking_; }
   // The user stops the link (no reconnect).
   void stop();
   // The link was held by a version error, or by stop().
@@ -204,6 +212,8 @@ class Session {
   bool saw_snapshot_ = false;
   bool saw_config_ = false;
   bool live_set_ready_ = false;
+  bool speaking_ = false;
+  std::function<void(const std::uint8_t*, std::size_t)> speak_sink_;
 
   void refresh_live_set_ready();
 };
