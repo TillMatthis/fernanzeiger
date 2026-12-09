@@ -142,6 +142,11 @@ idf.py -p /dev/ttyUSB0 build flash monitor
 Board-specific notes: [esp32-client.md](esp32-client.md) and
 `clients/esp32/README.md`. OTA / Improv are not required for a first install.
 
+The partition table has dual OTA slots (`ota_0`/`ota_1`) plus an `assets`
+partition (`clients/esp32/partitions.csv`). Boards flashed with an older
+single-`factory` table must be reflashed once over USB — a partition table
+change erases flash. `idf.py flash` writes `ota_0` and `otadata` for you.
+
 On success the hub lists the frame under `/health` / `/api/v1/frames`, and a tap
 on the panel starts listen → local STT → HA / Needle → Piper playback.
 
