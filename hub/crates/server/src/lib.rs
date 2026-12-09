@@ -71,7 +71,7 @@ pub struct AppState {
     api_token: Option<String>,
     api_on_hub: bool,
     mcp_hosts: Vec<String>,
-    ha: Option<fernanzeiger_ha::HaHandle>,
+    backend: Option<std::sync::Arc<dyn fernanzeiger_core::Backend>>,
     voice: Option<VoiceConfig>,
     /// HA-derived Whistle keywords; refreshed when the catalog changes.
     stt_keywords: KeywordBag,
@@ -100,7 +100,7 @@ impl AppState {
             api_token: None,
             api_on_hub: false,
             mcp_hosts: Vec::new(),
-            ha: None,
+            backend: None,
             voice: None,
             stt_keywords: KeywordBag::new(),
             tool_bag: ToolBag::new(),
@@ -274,8 +274,9 @@ impl AppState {
         });
     }
 
-    pub(crate) fn ha(&self) -> Option<&fernanzeiger_ha::HaHandle> {
-        self.ha.as_ref()
+    /// The home-automation upstream (HA today; the port for ioBroker/KNX later).
+    pub fn backend(&self) -> Option<&std::sync::Arc<dyn fernanzeiger_core::Backend>> {
+        self.backend.as_ref()
     }
 
     /// Turn on `/api/v1`. `on_hub_port` mounts it beside `/frame`; otherwise the
@@ -346,13 +347,13 @@ impl AppState {
 
     /// Poll forecasts and calendar events when both Home Assistant and a template exist.
     fn start_feeds(&self) {
-        let Some(ha) = self.ha.clone() else {
+        let Some(backend) = self.backend.clone() else {
             return;
         };
         let weather = self.layouts.weather_entity_ids();
         let calendars = self.layouts.calendar_entity_ids();
         *self.feed_ids.write().expect("feed ids") = (weather.clone(), calendars.clone());
-        self.feeds.follow(ha, weather, calendars);
+        self.feeds.follow(backend, weather, calendars);
     }
 
     /// Store a validated per-frame template, restart the feed poller when its
@@ -379,7 +380,7 @@ impl AppState {
     }
 
     fn restart_feeds_if_ids_changed(&self) {
-        let Some(ha) = self.ha.clone() else {
+        let Some(backend) = self.backend.clone() else {
             return;
         };
         let weather = self.layouts.weather_entity_ids();
@@ -391,7 +392,7 @@ impl AppState {
         *known = (weather.clone(), calendars.clone());
         drop(known);
         eprintln!("templates changed: restarting the weather/calendar poller");
-        self.feeds.follow(ha, weather, calendars);
+        self.feeds.follow(backend, weather, calendars);
     }
 
     /// Recompute the frame's `config` from its last `hello` and push it.
@@ -417,8 +418,10 @@ impl AppState {
     pub fn with_home_assistant(config: HaConfig) -> Self {
         let mut state = Self::standalone();
         let client = fernanzeiger_ha::HaClient::spawn(config);
-        state.ha = Some(client.handle());
-        state.catalog.follow(client);
+        let backend: std::sync::Arc<dyn fernanzeiger_core::Backend> =
+            std::sync::Arc::new(fernanzeiger_ha::HaBackend::new(client));
+        state.catalog.follow(backend.clone());
+        state.backend = Some(backend);
         state.start_feeds();
         state
     }
@@ -568,10 +571,12 @@ async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> im
     let directory = state.directory.clone();
     let inbox = state.inbox.clone();
     let catalog = state.catalog.clone();
-    let ha = state.ha.clone();
+    let backend = state.backend.clone();
     let layouts = state.layouts.clone();
     let feeds = state.feeds.clone();
-    ws.on_upgrade(move |socket| session::run(socket, directory, inbox, catalog, ha, layouts, feeds))
+    ws.on_upgrade(move |socket| {
+        session::run(socket, directory, inbox, catalog, backend, layouts, feeds)
+    })
 }
 
 async fn health(State(state): State<AppState>) -> Json<Value> {

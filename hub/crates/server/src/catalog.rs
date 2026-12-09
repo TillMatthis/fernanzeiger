@@ -5,8 +5,8 @@
 
 use std::sync::{Arc, RwLock};
 
+use fernanzeiger_core::{Backend, BackendEntity, BackendNotice, BackendRegistries};
 use fernanzeiger_core::{Entity, EntityId, EntityKind, EntityStore};
-use fernanzeiger_ha::{HaEntity, HaNotice, HaRegistries};
 use fernanzeiger_proto::{
     Deci, EntityDelta, EntityKind as WireKind, EntityState, Layout, Snapshot,
 };
@@ -45,7 +45,7 @@ pub(crate) struct Catalog {
 
 struct State {
     entities: EntityStore,
-    registries: HaRegistries,
+    registries: BackendRegistries,
     generation: u64,
 }
 
@@ -55,7 +55,7 @@ impl Catalog {
         Self {
             inner: Arc::new(RwLock::new(State {
                 entities: EntityStore::new(),
-                registries: HaRegistries::default(),
+                registries: BackendRegistries::default(),
                 generation: 0,
             })),
             events,
@@ -63,34 +63,34 @@ impl Catalog {
     }
 
     /// Apply notices on a background task. A missed burst is rebuilt from `client`.
-    pub(crate) fn follow(&self, client: fernanzeiger_ha::HaClient) {
+    pub(crate) fn follow(&self, backend: std::sync::Arc<dyn Backend>) {
         let catalog = self.clone();
-        let mut notices = client.subscribe();
-        let current = client.entities();
+        let mut notices = backend.subscribe();
+        let current = backend.entities();
         if !current.is_empty() {
-            catalog.apply(HaNotice::Reset(current));
+            catalog.apply(BackendNotice::Reset(current));
         }
-        catalog.apply_registries(client.registries());
-        let registry_client = client.clone();
+        catalog.apply_registries(backend.registries());
+        let registry_backend = backend.clone();
         let registry_catalog = catalog.clone();
         tokio::spawn(async move {
             loop {
                 match notices.recv().await {
                     Ok(notice) => catalog.apply(notice),
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        catalog.apply(HaNotice::Reset(client.entities()));
+                        catalog.apply(BackendNotice::Reset(backend.entities()));
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
         });
         tokio::spawn(async move {
-            let mut registry_notices = registry_client.subscribe_registries();
+            let mut registry_notices = registry_backend.subscribe_registries();
             loop {
                 match registry_notices.recv().await {
                     Ok(registries) => registry_catalog.apply_registries(registries),
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        registry_catalog.apply_registries(registry_client.registries());
+                        registry_catalog.apply_registries(registry_backend.registries());
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -99,7 +99,7 @@ impl Catalog {
     }
 
     /// Store the latest HA area / entity registries and notify voice refresh.
-    pub(crate) fn apply_registries(&self, registries: HaRegistries) {
+    pub(crate) fn apply_registries(&self, registries: BackendRegistries) {
         let mut state = self.inner.write().expect("catalog");
         if state.registries == registries {
             return;
@@ -112,14 +112,14 @@ impl Catalog {
     }
 
     /// Latest HA registries (areas + per-entity area/aliases).
-    pub(crate) fn registries(&self) -> HaRegistries {
+    pub(crate) fn registries(&self) -> BackendRegistries {
         self.inner.read().expect("catalog").registries.clone()
     }
 
-    pub(crate) fn apply(&self, notice: HaNotice) {
+    pub(crate) fn apply(&self, notice: BackendNotice) {
         let mut state = self.inner.write().expect("catalog");
         match notice {
-            HaNotice::Reset(entities) => {
+            BackendNotice::Reset(entities) => {
                 state.entities.clear();
                 for entity in entities {
                     if let Some(stored) = to_core(entity) {
@@ -131,7 +131,7 @@ impl Catalog {
                 drop(state);
                 let _ = self.events.send(CatalogEvent::Reset(generation));
             }
-            HaNotice::Update { upserts, removes } => {
+            BackendNotice::Update { upserts, removes } => {
                 let mut changed = Vec::new();
                 for entity in upserts {
                     if let Some(stored) = to_core(entity) {
@@ -200,7 +200,7 @@ impl Catalog {
     }
 }
 
-fn to_core(entity: HaEntity) -> Option<Entity> {
+fn to_core(entity: BackendEntity) -> Option<Entity> {
     Some(Entity {
         id: EntityId::new(entity.id),
         kind: EntityKind::from_domain(&entity.domain)?,
@@ -246,8 +246,8 @@ fn to_wire(entity: &Entity) -> EntityState {
 mod tests {
     use super::*;
 
-    fn light(id: &str, state: &str) -> HaEntity {
-        HaEntity {
+    fn light(id: &str, state: &str) -> BackendEntity {
+        BackendEntity {
             id: id.to_string(),
             domain: "light".to_string(),
             name: "Lamp".to_string(),
@@ -266,10 +266,10 @@ mod tests {
     async fn upserts_are_deltas_and_removals_are_snapshots() {
         let catalog = Catalog::new();
         let mut events = catalog.subscribe();
-        catalog.apply(HaNotice::Reset(vec![
+        catalog.apply(BackendNotice::Reset(vec![
             light("light.b", "off"),
             light("light.a", "on"),
-            HaEntity {
+            BackendEntity {
                 id: "person.guest".to_string(),
                 domain: "person".to_string(),
                 name: "Guest".to_string(),
@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(entities[0].id, "light.a");
         assert_eq!(entities[1].id, "light.b");
 
-        catalog.apply(HaNotice::Update {
+        catalog.apply(BackendNotice::Update {
             upserts: vec![light("light.a", "off")],
             removes: Vec::new(),
         });
@@ -304,7 +304,7 @@ mod tests {
             other => panic!("upsert must be a delta, got {other:?}"),
         }
 
-        catalog.apply(HaNotice::Update {
+        catalog.apply(BackendNotice::Update {
             upserts: Vec::new(),
             removes: vec!["light.a".to_string()],
         });
@@ -320,15 +320,15 @@ mod tests {
     async fn registry_updates_bump_the_generation_without_touching_entities() {
         let catalog = Catalog::new();
         let mut events = catalog.subscribe();
-        catalog.apply(HaNotice::Reset(vec![light("light.a", "on")]));
+        catalog.apply(BackendNotice::Reset(vec![light("light.a", "on")]));
         assert!(matches!(
             events.recv().await.unwrap(),
             CatalogEvent::Reset(_)
         ));
         let generation = catalog.generation();
 
-        let registries = HaRegistries {
-            areas: vec![fernanzeiger_ha::HaArea {
+        let registries = BackendRegistries {
+            areas: vec![fernanzeiger_core::BackendArea {
                 area_id: "speisekammer".into(),
                 name: "Speisekammer".into(),
                 aliases: vec!["Vorratskammer".into()],

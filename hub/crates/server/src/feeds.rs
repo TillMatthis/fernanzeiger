@@ -6,7 +6,8 @@
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use fernanzeiger_ha::{ForecastPoint, HaHandle, ParsedEvent};
+use fernanzeiger_core::Backend;
+use fernanzeiger_ha::{parse_forecast_response, ForecastPoint, ParsedEvent};
 use fernanzeiger_proto::{
     CalendarEvent, CalendarFeed, Deci, Forecast, ForecastReport, ForecastSlot,
 };
@@ -62,7 +63,12 @@ impl Feeds {
 
     /// Poll Home Assistant until the task is dropped with the process. A second
     /// call replaces the previous poll task (template changes can move the ids).
-    pub(crate) fn follow(&self, ha: HaHandle, weather: Vec<String>, calendars: Vec<String>) {
+    pub(crate) fn follow(
+        &self,
+        backend: std::sync::Arc<dyn Backend>,
+        weather: Vec<String>,
+        calendars: Vec<String>,
+    ) {
         if weather.is_empty() && calendars.is_empty() {
             return;
         }
@@ -72,7 +78,7 @@ impl Feeds {
         let feeds = self.clone();
         let task = tokio::spawn(async move {
             loop {
-                let ok = refresh(&feeds, &ha, &weather, &calendars).await;
+                let ok = refresh(&feeds, backend.as_ref(), &weather, &calendars).await;
                 let wait = if ok { SUCCESS_WAIT } else { RETRY_WAIT };
                 tokio::time::sleep(wait).await;
             }
@@ -81,15 +87,20 @@ impl Feeds {
     }
 }
 
-async fn refresh(feeds: &Feeds, ha: &HaHandle, weather: &[String], calendars: &[String]) -> bool {
+async fn refresh(
+    feeds: &Feeds,
+    backend: &dyn Backend,
+    weather: &[String],
+    calendars: &[String],
+) -> bool {
     let mut ok = true;
     let mut reports = Vec::new();
-    let now = ha.weather_now();
+    let now = backend.weather_now();
     let previous = feeds.current();
     for id in weather {
         let current = now.iter().find(|item| item.id == *id);
-        let daily_result = forecast(ha, id, "daily").await;
-        let hourly_result = forecast(ha, id, "hourly").await;
+        let daily_result = forecast(backend, id, "daily").await;
+        let hourly_result = forecast(backend, id, "hourly").await;
         if daily_result.is_err() && hourly_result.is_err() {
             ok = false;
             if let Some(kept) = previous
@@ -123,7 +134,7 @@ async fn refresh(feeds: &Feeds, ha: &HaHandle, weather: &[String], calendars: &[
     let events = if calendars.is_empty() {
         Vec::new()
     } else {
-        match events(ha, calendars).await {
+        match events(backend, calendars).await {
             Ok(events) => events,
             Err(_) => {
                 ok = false;
@@ -142,11 +153,11 @@ async fn refresh(feeds: &Feeds, ha: &HaHandle, weather: &[String], calendars: &[
 }
 
 async fn forecast(
-    ha: &HaHandle,
+    backend: &dyn Backend,
     entity_id: &str,
     kind: &str,
 ) -> Result<Vec<ForecastPoint>, String> {
-    let response = ha
+    let response = backend
         .call_service_response(
             "weather",
             "get_forecasts",
@@ -154,14 +165,14 @@ async fn forecast(
             json!({ "type": kind }),
         )
         .await?;
-    Ok(fernanzeiger_ha::parse_forecast_response(&response)
+    Ok(parse_forecast_response(&response)
         .into_iter()
         .find(|(id, _)| id == entity_id)
         .map(|(_, points)| points)
         .unwrap_or_default())
 }
 
-async fn events(ha: &HaHandle, calendars: &[String]) -> Result<Vec<CalendarEvent>, String> {
+async fn events(backend: &dyn Backend, calendars: &[String]) -> Result<Vec<CalendarEvent>, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
@@ -169,7 +180,7 @@ async fn events(ha: &HaHandle, calendars: &[String]) -> Result<Vec<CalendarEvent
     let start = now.saturating_sub(7 * 86_400_000);
     let end = now.saturating_add(8 * 86_400_000);
     let ids: Vec<&str> = calendars.iter().map(String::as_str).collect();
-    let response = ha
+    let response = backend
         .call_service_response(
             "calendar",
             "get_events",
