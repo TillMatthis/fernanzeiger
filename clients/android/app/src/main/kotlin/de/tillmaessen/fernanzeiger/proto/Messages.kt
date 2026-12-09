@@ -303,7 +303,7 @@ sealed class Message {
         override val t: String = "speak_start"
     }
 
-    data class SpeakDone : Message() {
+    object SpeakDone : Message() {
         override val t: String = "speak_done"
     }
 
