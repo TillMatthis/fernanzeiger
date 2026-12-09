@@ -295,6 +295,18 @@ sealed class Message {
         override val t: String = "play_sound"
     }
 
+    // Hub → frame, only to audio_out frames: binary PCM frames follow until SpeakDone.
+    // This client is display-only and ignores them.
+    data class SpeakStart(
+        val text: String? = null,
+    ) : Message() {
+        override val t: String = "speak_start"
+    }
+
+    data class SpeakDone : Message() {
+        override val t: String = "speak_done"
+    }
+
     data class Event(
         val name: String,
         val widgetId: String,

@@ -117,6 +117,8 @@ fn is_hub_to_frame(message_type: &str) -> bool {
             | "message_show"
             | "message_clear"
             | "play_sound"
+            | "speak_start"
+            | "speak_done"
             | "error"
     )
 }
@@ -187,6 +189,8 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
         "message_clear" => Message::MessageClear(parse(body)?),
         "message_ack" => Message::MessageAck(parse(body)?),
         "play_sound" => Message::PlaySound(parse(body)?),
+        "speak_start" => Message::SpeakStart(parse(body)?),
+        "speak_done" => Message::SpeakDone(parse(body)?),
         "error" => Message::Error(parse(body)?),
         other => {
             return Err(Reason {
@@ -212,6 +216,7 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
         "message_show" => &["title", "show_ms", "eyes"],
         "config" => &["template", "profile"],
         "play_sound" => &["priority"],
+        "speak_start" => &["text"],
         "hello" => &["features"],
         "error" => &["peer_v"],
         _ => &[],
@@ -274,6 +279,15 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
             }
             Ok(())
         }
+        Message::SpeakStart(start) => {
+            if let Some(text) = &start.text {
+                if text.chars().count() > 4096 {
+                    return Err(Reason::malformed("text is too long"));
+                }
+            }
+            Ok(())
+        }
+        Message::SpeakDone(_) => Ok(()),
         Message::Error(error) => nonempty("text", &error.text),
     }
 }

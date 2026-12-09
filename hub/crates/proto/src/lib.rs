@@ -17,8 +17,8 @@ pub use messages::{
     Command, Config, Deci, EntityDelta, EntityKind, EntityState, ErrorBody, ErrorCode, Forecast,
     ForecastReport, ForecastSlot, Hello, Layout, Look, Message, MessageAck, MessageClear,
     MessagePriority, MessageShow, MessageSurface, NightMode, PanelEvent, PlaySound, Screen,
-    Snapshot, Theme, CALL_SERVICE, FEATURE_AUDIO_IN, FEATURE_AUDIO_OUT, FEATURE_ENTITY_UNITS,
-    FEATURE_LAYOUT_PROFILE, FEATURE_REST,
+    Snapshot, SpeakDone, SpeakStart, Theme, CALL_SERVICE, FEATURE_AUDIO_IN, FEATURE_AUDIO_OUT,
+    FEATURE_ENTITY_UNITS, FEATURE_LAYOUT_PROFILE, FEATURE_REST,
 };
 pub use profile::{
     Grid, Margin, Profile, Profiles, Rail, RailPosition, TypeScale, DEFAULT_PROFILE, UNIT,

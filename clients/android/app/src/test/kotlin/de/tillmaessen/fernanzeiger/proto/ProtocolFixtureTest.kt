@@ -218,6 +218,13 @@ class ProtocolFixtureTest {
                 assertEquals("chime", sound.sound)
                 assertEquals(MessagePriority.Important, sound.priority)
             }
+            "speak_start.json" -> {
+                val start = envelope.message as Message.SpeakStart
+                assertEquals("In der Speisekammer ist das Licht noch an", start.text)
+            }
+            "speak_done.json" -> {
+                assertTrue(envelope.message is Message.SpeakDone)
+            }
             "event.json" -> {
                 val event = envelope.message as Message.Event
                 assertEquals("tap", event.name)
@@ -252,6 +259,8 @@ class ProtocolFixtureTest {
             "message_show.json",
             "play_sound.json",
             "snapshot.json",
+            "speak_done.json",
+            "speak_start.json",
             "theme.json",
         )
     }

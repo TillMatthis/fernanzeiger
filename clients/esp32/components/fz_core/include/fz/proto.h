@@ -202,6 +202,15 @@ struct PlaySound {
   std::optional<MessagePriority> priority;
 };
 
+// Hub → frame: a spoken announcement starts. Binary PCM frames (s16le, 16 kHz
+// mono) follow on the socket until SpeakDone. Only sent to audio_out frames.
+struct SpeakStart {
+  std::optional<std::string> text;
+};
+
+// Hub → frame: the last binary PCM frame of a SpeakStart was sent.
+struct SpeakDone {};
+
 struct Event {
   std::string name;  // "tap"
   std::string widget_id;
@@ -215,7 +224,7 @@ struct Error {
 
 using Message = std::variant<Hello, Command, Snapshot, EntityDelta, Ack, Alert, Config, Forecast,
                              Calendar, Theme, Assistant, MessageShow, MessageClear, MessageAck,
-                             PlaySound, Event, Error>;
+                             PlaySound, SpeakStart, SpeakDone, Event, Error>;
 
 // "hello", "snapshot", ...
 const char* type_name(const Message& message);

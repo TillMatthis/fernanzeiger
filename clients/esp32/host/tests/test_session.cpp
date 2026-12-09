@@ -433,12 +433,19 @@ TEST_CASE("session: assistant cues, messages and acks reach the UI, and taps go 
   sound.sound = "chime";
   sound.priority = proto::MessagePriority::Important;
   s.on_text(hub.text(sound));
+  proto::SpeakStart speak;
+  speak.text = "Hallo";
+  s.on_text(hub.text(speak));
+  s.on_text(hub.text(proto::SpeakDone{}));
   auto events = s.take_events();
   REQUIRE(find_event<AssistantCue>(events) != nullptr);
   CHECK(find_event<AssistantCue>(events)->cue.preset == "freut_sich");
   REQUIRE(find_event<MessageShown>(events) != nullptr);
   REQUIRE(find_event<SoundCue>(events) != nullptr);
   CHECK(find_event<SoundCue>(events)->sound.sound == "chime");
+  REQUIRE(find_event<SpeakStarted>(events) != nullptr);
+  CHECK(find_event<SpeakStarted>(events)->start.text.value_or("") == "Hallo");
+  CHECK(find_event<SpeakEnded>(events) != nullptr);
 
   CHECK(s.send_tap("home/assistent"));
   CHECK(s.send_message_ack("m1"));
@@ -457,7 +464,7 @@ TEST_CASE("session: it runs the whole recorded greeting from the fixtures") {
   s.connection_opened();
   s.take_actions();
   for (const char* name : {"snapshot", "entity_delta", "alert", "forecast", "calendar", "theme", "assistant",
-                           "message_show", "message_clear", "play_sound", "ack_ok"}) {
+                           "message_show", "message_clear", "play_sound", "speak_start", "speak_done", "ack_ok"}) {
     auto parsed = proto::parse(support::read(support::repo(std::string("protocol/fixtures/") + name + ".json")));
     REQUIRE_MESSAGE(parsed.ok(), name << ": " << parsed.error);
     s.on_text(hub.text(parsed.envelope->message));
