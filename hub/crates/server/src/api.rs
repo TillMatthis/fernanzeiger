@@ -83,6 +83,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
                 .delete(delete_template_route),
         )
         .route("/api/v1/events", get(events))
+        .merge(crate::firmware::routes())
         .merge(crate::mcp::routes(state))
 }
 

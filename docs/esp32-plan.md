@@ -78,12 +78,14 @@ RGB565 at first: the design is flat colour with no gradients, and it halves memo
 | --- | --- | --- |
 | `nvs` | 24 KB | Wi-Fi, hub URL, `frame_id`, device token |
 | `otadata`, `phy_init` | 12 KB | IDF |
-| `ota_0`, `ota_1` | 6 MB each | Two firmware slots. An update writes the other one; a failed boot falls back. |
-| `assets` | 8 MB | LittleFS: motion file, fonts, icons, cached template, profile and entities |
+| `ota_0`, `ota_1` | 12 MB each | Two firmware slots. An update writes the other one; a failed boot falls back. |
+| `assets` | ~7.9 MB | LittleFS: motion file, fonts, icons, cached template, profile and entities |
 | `coredump` | 64 KB | Crash dump, sent to the hub after the next boot |
 | free | rest | Sounds and audio prompts later |
 
-Indicative; fixed in step E1.
+Fixed in E6 (`clients/esp32/partitions.csv`): `ota_0` at 0x20000, `ota_1` at 0xC20000,
+`assets` (LittleFS) at 0x1820000. Changing the table erases flash — boards flashed with the old
+single-`factory` table must be reflashed once over USB.
 
 ### Tasks
 
@@ -201,7 +203,9 @@ Done: everything `kueche-flur` uses works on a 5×3 template.
 
 ### E6. Operation
 
-- OTA from the hub (`ota` feature) and asset updates (`assets` feature), with the hub side for both.
+- OTA from the hub (`ota` feature): done — hub serves `GET /api/v1/firmware/<board>`(+`/bin`) from
+  `FERNANZEIGER_FIRMWARE_DIR`, the frame polls it (fz_ota) and flashes the other slot
+  (`partitions.csv` has `ota_0`/`ota_1`). Asset updates (`assets` feature) still open.
 - Crash dump and the last log lines sent to the hub after a crash; visible in `/api/v1/frames`.
 - On-device settings: entry on **Alles**, not as a page/view card. A separate control below the overview screen cards opens **Einstellungen** (hub URL, `frame_id`, brightness, Wi-Fi reset). It must not look like a view miniature. Long-press may stay as recovery only.
 - Night mode from the clock or a Home Assistant sensor if the board has no light sensor.

@@ -1,5 +1,10 @@
-# Name,   Type, SubType, Offset,  Size, Flags
-# One app slot for now. OTA slots and the assets partition come with the network step (docs/esp32-plan.md, E1/E2).
-nvs,      data, nvs,     0x9000,  0x6000,
-phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, 0x10000, 8M,
+# Name,   Type, SubType, Offset,   Size,   Flags
+# Dual OTA slots + assets (docs/esp32-plan.md flash layout, E6): an OTA update writes the other
+# ota slot and a failed boot falls back. NOTE: changing the table erases flash — existing boards
+# must be reflashed once over USB (`idf.py flash` writes ota_0 and otadata for you).
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+otadata,  data, ota,     0x10000,  0x2000,
+ota_0,    app,  ota_0,   0x20000,  12M,
+ota_1,    app,  ota_1,   0xC20000, 12M,
+assets,   data, spiffs,  0x1820000, 0x7E0000,

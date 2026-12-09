@@ -39,4 +39,4 @@ if(EXISTS "${FZ_SDKCONFIG}")
   endif()
 endif()
 
-project(fernanzeiger)
+project(fernanzeiger VERSION 0.1.0)

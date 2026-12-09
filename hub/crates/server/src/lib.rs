@@ -12,6 +12,7 @@ mod api;
 mod audio;
 mod catalog;
 mod feeds;
+mod firmware;
 mod frames;
 mod inbox;
 mod layout;

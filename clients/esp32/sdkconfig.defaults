@@ -63,3 +63,7 @@ CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
 # Tap-to-talk max listen window (EOS phase A). Existing sdkconfig / NVS fz/audio_ms override this.
 # NOTE: sdkconfig.defaults does NOT override an existing sdkconfig — edit sdkconfig or menuconfig too.
 CONFIG_FZ_AUDIO_LISTEN_MS=8000
+
+# BLE for Improv Wi-Fi provisioning (E6, FZ_WIFI_PROV_ENABLE). The P4's own BT 5.0; the C6
+# keeps doing Wi-Fi. esp_wifi_prov's scheme_ble pulls the BT stack in via its own Kconfig.
+CONFIG_BT_ENABLED=y

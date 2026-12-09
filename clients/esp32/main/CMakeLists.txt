@@ -10,7 +10,7 @@ set(FZ_EMBED
 idf_component_register(
   SRCS main.cpp lv_mem_psram.cpp board_audio.cpp voice_task.cpp
   INCLUDE_DIRS "." "${FZ_ROOT}/clients/esp32/host/ui"
-  REQUIRES esp32_p4_wifi6_touch_lcd_7b lvgl__lvgl fz_core fz_ui fz_lv fz_net fz_audio
+  REQUIRES esp32_p4_wifi6_touch_lcd_7b lvgl__lvgl fz_core fz_ui fz_lv fz_net fz_audio fz_ota
            nvs_flash esp_timer log heap
   EMBED_FILES ${FZ_EMBED}
   WHOLE_ARCHIVE)

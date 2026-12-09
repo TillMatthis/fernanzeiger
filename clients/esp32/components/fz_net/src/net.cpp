@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "sdkconfig.h"
 #include "fz/hub_address.h"
 #include "fz/net/discover.h"
 #include "fz/net/wifi.h"
@@ -90,7 +91,25 @@ void net_task(void*) {
   if (wifi_sta_up()) {
     ESP_LOGI(TAG, "Wi-Fi already up from early bring-up");
   } else {
-    err = wifi_start_sta(g->config.wifi_ssid, g->config.wifi_password, 30000);
+    std::string ssid = g->config.wifi_ssid;
+    std::string password = g->config.wifi_password;
+    if (ssid.empty()) {
+      // No stored credentials: Improv/BLE provisioning first, then persist and connect.
+      err = wifi_prov_if_unconfigured(ssid, password, &ssid, &password);
+      if (err == ESP_OK) {
+        DeviceConfig updated = g->config;
+        updated.wifi_ssid = ssid;
+        updated.wifi_password = password;
+        if (save_config(updated)) {
+          ESP_LOGI(TAG, "provisioned credentials saved to NVS");
+        } else {
+          ESP_LOGW(TAG, "could not save provisioned credentials to NVS");
+        }
+      }
+    }
+    if (err == ESP_OK) {
+      err = wifi_start_sta(ssid, password, 30000);
+    }
   }
   if (err != ESP_OK) {
     ESP_LOGW(TAG, "Wi-Fi failed (%s); keeping the demo template", esp_err_to_name(err));
@@ -144,9 +163,13 @@ void start(const DeviceConfig& config) {
     return;
   }
   if (config.wifi_ssid.empty()) {
+#if CONFIG_FZ_WIFI_PROV_ENABLE
+    ESP_LOGI(TAG, "no Wi-Fi SSID; the net task will offer BLE provisioning (Improv) first");
+#else
     ESP_LOGI(TAG, "no Wi-Fi SSID (menuconfig Fernanzeiger > WiFi SSID, or NVS fz/wifi_ssid); demo template only");
     g->phase = Phase::Idle;
     return;
+#endif
   }
   g->started = true;
   // Core 0: plan docs/esp32-plan.md. Stack for Wi-Fi + mDNS + WS bookkeeping.

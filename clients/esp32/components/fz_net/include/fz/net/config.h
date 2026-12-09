@@ -11,6 +11,7 @@ struct DeviceConfig {
   std::string hub_url;   // empty: discover via mDNS
   std::string frame_id;
   std::string audio_token;  // empty: no `/audio` (tap-to-talk off)
+  std::string api_token;    // bearer for /api/v1 (firmware OTA); empty: no auth header
   int audio_listen_ms = 8000;
   bool net_enabled = true;
 };
