@@ -51,6 +51,8 @@ The eyes, type, colours and motion live in `design/` and are checked so the Andr
 
 ## Status and next steps
 
+**Try it on your LAN:** [docs/getting-started.md](docs/getting-started.md) (Linux host, Docker, Home Assistant, Cactus weights, panel, optional API/MCP). Weights pins: [docs/cactus-weights.md](docs/cactus-weights.md).
+
 What is in this tree:
 
 | Part | State |

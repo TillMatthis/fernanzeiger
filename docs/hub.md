@@ -1,6 +1,8 @@
 # Hub
 
-> Internal documentation, not a setup guide for third parties.
+Hub reference (ports, env, discovery, API/MCP). **Install on your LAN:**
+[getting-started.md](getting-started.md). Cactus weights:
+[cactus-weights.md](cactus-weights.md).
 
 The hub is a Rust service that sits between Home Assistant and the panels. How it fits together is `docs/architecture.md`.
 
@@ -66,11 +68,13 @@ cargo test --workspace --locked
 
 ## Deploy
 
-On a Linux host (e.g. Linux VM) with Docker:
+For the full outsider path (weights, Piper, panels, API/MCP smoke, report-back),
+follow [getting-started.md](getting-started.md). Short form on a Linux host with Docker:
 
 ```bash
-cp deploy/.env.example deploy/.env   # once: HA URL/token, audio token, Wyoming
-# edit deploy/.env
+cp deploy/.env.example deploy/.env   # once: HA URL/token, audio token, Wyoming, weights
+# edit deploy/.env — see docs/cactus-weights.md for FERNANZEIGER_*_WEIGHTS
+sudo ./scripts/fetch-cactus-weights.sh
 docker compose -f deploy/compose.yaml up --build -d
 ```
 
@@ -78,4 +82,4 @@ docker compose -f deploy/compose.yaml up --build -d
 
 `network_mode: host` lets the mDNS advertisement reach the LAN. Docker Desktop on macOS or Windows cannot do that (see Discovery above). Port publishing does nothing in that mode.
 
-On hub start you should see templates loaded from `/etc/fernanzeiger/templates`. When a panel connects: `live-set snapshot scoped to N entities` (≈22 for `wand-7zoll-hochkant`).
+On hub start you should see templates loaded from `/etc/fernanzeiger/templates`. When a panel connects: `live-set snapshot scoped to N entities` for that frame’s template.
