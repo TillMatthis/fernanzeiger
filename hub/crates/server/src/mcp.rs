@@ -36,8 +36,9 @@ const DEFAULT_EVENTS: usize = 20;
 const MAX_EVENTS: usize = 100;
 
 const INSTRUCTIONS: &str = "Fernanzeiger hub: wall panels (frames), the Home Assistant entity \
-snapshot, assistant cues, and a message queue. Frames dial the hub; a call that names a frame \
-only works while that frame is connected. Use list_frames first to see which ids exist.";
+snapshot, assistant cues, a message queue, and Home Assistant service calls. Frames dial the \
+hub; a call that names a frame only works while that frame is connected. Use list_frames first \
+to see which ids exist.";
 
 /// `/mcp`, behind the API token. Merged into the API routes.
 pub(crate) fn routes(state: &AppState) -> Router<AppState> {
@@ -151,6 +152,18 @@ pub(crate) struct DeleteParams {
     id: String,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ServiceParams {
+    /// Home Assistant entity id, for example "light.kitchen".
+    entity_id: String,
+    /// Service as "domain.service", for example "light.turn_on".
+    service: String,
+    /// Optional service data object, for example {"brightness": 80}.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<Value>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WaitParams {
@@ -237,6 +250,19 @@ impl HubTools {
     )]
     async fn delete_message(&self, Parameters(params): Parameters<DeleteParams>) -> CallToolResult {
         reply(api::delete_message(&self.state, &params.id))
+    }
+
+    #[tool(
+        description = "Call a Home Assistant service on one entity — the same call a panel command makes, for example light.turn_on with {\"brightness\": 80}. Changes the real house.",
+        annotations(destructive_hint = true)
+    )]
+    async fn call_service(
+        &self,
+        Parameters(params): Parameters<ServiceParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(
+            api::call_service(&self.state, &to_value(&params)?).await,
+        ))
     }
 
     #[tool(

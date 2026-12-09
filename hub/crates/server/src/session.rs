@@ -316,16 +316,24 @@ impl Session {
 }
 
 fn prepare_call(command: &Command) -> Result<(&str, &str, serde_json::Value), String> {
-    let (domain, service) = command
-        .service
+    parse_service_parts(&command.service, &command.data)
+}
+
+/// Split `domain.service` and normalise `data`, shared by the frame `command`
+/// path and the HTTP/MCP service route so both validate alike.
+pub(crate) fn parse_service_parts<'a>(
+    service: &'a str,
+    data: &'a serde_json::Value,
+) -> Result<(&'a str, &'a str, serde_json::Value), String> {
+    let (domain, service) = service
         .split_once('.')
         .filter(|(domain, service)| !domain.is_empty() && !service.is_empty())
         .ok_or_else(|| INVALID_SERVICE.to_string())?;
-    if !(command.data.is_null() || command.data.is_object()) {
+    if !(data.is_null() || data.is_object()) {
         return Err(INVALID_SERVICE.to_string());
     }
-    let data = if command.data.is_object() {
-        command.data.clone()
+    let data = if data.is_object() {
+        data.clone()
     } else {
         json!({})
     };

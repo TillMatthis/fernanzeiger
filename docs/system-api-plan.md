@@ -79,7 +79,7 @@ Ack, dismiss, timeout:
 
 Night uses the template quiet hours, default 22:00–07:00. Info and normal stay badges, silent, eyes asleep. Important is a badge plus 3 s of `doest`, silent. Critical overrides: takeover, alarm, full brightness. The first touch after quiet hours shows the waiting stack with the standard bubble animation.
 
-Phase 2 also adds the frame controls the API does not have yet: active page, brightness, night mode, template read/validate/update/distribute, and service calls proxied to Home Assistant (the frame already sends `call_service`; the HTTP route will call the same hub function). Scenes are service calls with a scene entity.
+Phase 2 also adds the frame controls the API does not have yet: active page, brightness, night mode, template read/validate/update/distribute. Service calls proxied to Home Assistant are in: `POST /api/v1/service` with `{ "entity_id", "service": "domain.service", "data": {...} }` calls the same hub function a frame `command` makes. `503` when HA is not configured or unreachable, `504` on timeout, `502` when HA rejects the call, `400` on a malformed body. Scenes are service calls with a scene entity.
 
 ## Phase 3 — MCP
 
@@ -95,6 +95,7 @@ Each tool runs the function behind its `/api/v1` route and returns that route's 
 | `send_message` | `POST /api/v1/messages` (sender defaults to `mcp`) |
 | `list_messages` | `GET /api/v1/messages` |
 | `delete_message` | `DELETE /api/v1/messages/:id` |
+| `call_service` | `POST /api/v1/service` |
 | `wait_for_events` | `GET /api/v1/events`, as a poll: up to 30 s, up to 100 events, nothing is replayed between calls |
 
 `ack`, template, and service calls come with their routes. A tool without a route would be a second code path.

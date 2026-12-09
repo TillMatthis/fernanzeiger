@@ -222,6 +222,7 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
     assert_eq!(
         names,
         [
+            "call_service",
             "delete_message",
             "get_state",
             "list_frames",
@@ -346,6 +347,32 @@ async fn a_tool_answers_like_its_route() {
     assert_eq!(body, http.body);
     let http = api(addr, "GET", "/api/v1/state", None).await;
     let (_, body) = tool(addr, "get_state", json!({})).await;
+    assert_eq!(body, http.body);
+
+    // Service call without Home Assistant: 503 over HTTP, isError over MCP, same body.
+    let args = json!({"entity_id": "light.kitchen", "service": "light.turn_on"});
+    let http = api(addr, "POST", "/api/v1/service", Some(&args)).await;
+    assert_eq!(http.status, 503, "{}", http.body);
+    let (is_error, body) = tool(addr, "call_service", args).await;
+    assert!(is_error);
+    assert_eq!(body, http.body);
+
+    // A body the hub rejects.
+    let http = api(
+        addr,
+        "POST",
+        "/api/v1/service",
+        Some(&json!({"entity_id": "light.kitchen", "service": "turn_on"})),
+    )
+    .await;
+    assert_eq!(http.status, 400);
+    let (is_error, body) = tool(
+        addr,
+        "call_service",
+        json!({"entity_id": "light.kitchen", "service": "turn_on"}),
+    )
+    .await;
+    assert!(is_error);
     assert_eq!(body, http.body);
 }
 

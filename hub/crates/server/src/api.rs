@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
 use crate::frames::AssistDelivery;
+use crate::session::parse_service_parts;
 use crate::AppState;
 
 /// Sender recorded for a message that names none, per entry point.
@@ -70,6 +71,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
             get(list_messages_route).post(post_message),
         )
         .route("/api/v1/messages/:id", delete(delete_message_route))
+        .route("/api/v1/service", post(service_route))
         .route("/api/v1/events", get(events))
         .merge(crate::mcp::routes(state))
 }
@@ -203,6 +205,65 @@ pub(crate) fn list_messages(state: &AppState) -> ApiOutcome {
     }))
 }
 
+/// Call one Home Assistant service, the same call a frame `command` makes.
+///
+/// Body: `{ "entity_id": "light.kitchen", "service": "light.turn_on", "data": {...} }`.
+/// `data` is optional and must be an object. `503` when HA is not configured or
+/// unreachable, `504` on timeout, `502` for a service call HA rejected.
+pub(crate) async fn call_service(state: &AppState, value: &Value) -> ApiOutcome {
+    let (entity_id, domain, service, data) = match parse_service_request(value) {
+        Ok(parts) => parts,
+        Err(text) => return ApiOutcome::malformed(text),
+    };
+    let Some(ha) = state.ha() else {
+        return ApiOutcome::fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"ok": false, "error": fernanzeiger_ha::NOT_CONFIGURED}),
+        );
+    };
+    match ha.call_service(&domain, &service, &entity_id, data).await {
+        Ok(()) => ApiOutcome::ok(json!({
+            "ok": true,
+            "entity_id": entity_id,
+            "service": format!("{domain}.{service}"),
+        })),
+        Err(error) => {
+            let status = match error.as_str() {
+                fernanzeiger_ha::UNAVAILABLE => StatusCode::SERVICE_UNAVAILABLE,
+                fernanzeiger_ha::TIMEOUT => StatusCode::GATEWAY_TIMEOUT,
+                _ => StatusCode::BAD_GATEWAY,
+            };
+            ApiOutcome::fail(status, json!({"ok": false, "error": error}))
+        }
+    }
+}
+
+/// Validate the service-call body. Field names match the frame `command`.
+fn parse_service_request(value: &Value) -> Result<(String, String, String, Value), String> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "body must be an object".to_string())?;
+    for key in obj.keys() {
+        if !matches!(key.as_str(), "entity_id" | "service" | "data") {
+            return Err(format!("unknown field {key}"));
+        }
+    }
+    let entity_id = obj
+        .get("entity_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| "entity_id must be a non-empty string".to_string())?
+        .to_string();
+    let service = obj
+        .get("service")
+        .and_then(Value::as_str)
+        .filter(|service| !service.is_empty())
+        .ok_or_else(|| "service must be a non-empty string".to_string())?;
+    let data = obj.get("data").cloned().unwrap_or(Value::Null);
+    let (domain, name, data) = parse_service_parts(service, &data)?;
+    Ok((entity_id, domain.to_string(), name.to_string(), data))
+}
+
 /// Remove a message that has not finished yet.
 pub(crate) fn delete_message(state: &AppState, id: &str) -> ApiOutcome {
     if state.inbox().delete(id) {
@@ -298,6 +359,20 @@ async fn delete_message_route(
         return response;
     }
     delete_message(&state, &id).into_response()
+}
+
+async fn service_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    match json_body(body) {
+        Ok(value) => call_service(&state, &value).await.into_response(),
+        Err(outcome) => outcome.into_response(),
+    }
 }
 
 fn parse_message(value: &Value, default_sender: &str) -> Result<NewMessage, String> {
@@ -409,6 +484,60 @@ mod tests {
     async fn body_of(response: Response) -> Value {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&bytes).unwrap_or(json!(null))
+    }
+
+    #[tokio::test]
+    async fn service_route_validates_the_body_and_reports_a_missing_ha() {
+        let post = |body: &str| {
+            app(Some("secret")).oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/service")
+                    .header(header::AUTHORIZATION, "Bearer secret")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+        };
+
+        // Malformed bodies are 400 before HA is even consulted.
+        for body in [
+            "not json",
+            r#"{"entity_id": "light.kitchen"}"#,
+            r#"{"entity_id": "", "service": "light.turn_on"}"#,
+            r#"{"entity_id": "light.kitchen", "service": "turn_on"}"#,
+            r#"{"entity_id": "light.kitchen", "service": "light.turn_on", "data": [1]}"#,
+            r#"{"entity_id": "light.kitchen", "service": "light.turn_on", "extra": 1}"#,
+        ] {
+            let response = post(body).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "body: {body}");
+            assert_eq!(body_of(response).await["error"], json!("malformed"));
+        }
+
+        // Valid body, but the standalone hub has no Home Assistant: 503.
+        let response = post(r#"{"entity_id": "light.kitchen", "service": "light.turn_on", "data": {"brightness": 80}}"#)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = body_of(response).await;
+        assert_eq!(body["ok"], json!(false));
+        assert_eq!(body["error"], json!(fernanzeiger_ha::NOT_CONFIGURED));
+
+        // The route is behind the token like the others.
+        let response = app(Some("secret"))
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/service")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        r#"{"entity_id": "light.kitchen", "service": "light.turn_on"}"#,
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

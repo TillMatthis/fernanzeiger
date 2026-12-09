@@ -154,9 +154,15 @@ curl -sS -H "Authorization: Bearer $FERNANZEIGER_API_TOKEN" \
   -d '{"preset":"freut_sich"}' \
   "$FERNANZEIGER_API_URL/api/v1/assistant"
 
+curl -sS -H "Authorization: Bearer $FERNANZEIGER_API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"entity_id":"light.example","service":"light.turn_on","data":{"brightness":80}}' \
+  "$FERNANZEIGER_API_URL/api/v1/service"
+
 hub/scripts/fz frames
 hub/scripts/fz assistant freut_sich
 hub/scripts/fz msg "Hello from an agent" --prio normal
+hub/scripts/fz service light.example light.turn_on '{"brightness":80}'
 ```
 
 MCP (Streamable HTTP, same bearer):
@@ -167,7 +173,8 @@ claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \
 ```
 
 Tools: `list_frames`, `get_state`, `set_assistant`, `send_message`,
-`list_messages`, `delete_message`, `wait_for_events`. See [hub.md](hub.md).
+`list_messages`, `delete_message`, `call_service`, `wait_for_events`.
+See [hub.md](hub.md).
 
 ## 7. Report back
 
