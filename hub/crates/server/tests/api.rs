@@ -708,3 +708,63 @@ async fn speak_is_muted_in_quiet_hours_and_503_without_tts() {
     assert!(body.contains("\"muted\":true"), "{body}");
     assert!(body.contains("\"delivered\":[]"), "{body}");
 }
+
+#[tokio::test]
+async fn firmware_endpoints_serve_manifest_and_image() {
+    let dir = std::env::temp_dir().join(format!("fz-firmware-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("esp32-p4.bin"), b"fake-firmware-image").unwrap();
+    std::fs::write(
+        dir.join("esp32-p4.json"),
+        r#"{"version":"0.2.0","sha256":"abc123"}"#,
+    )
+    .unwrap();
+    std::env::set_var("FERNANZEIGER_FIRMWARE_DIR", &dir);
+
+    let addr = spawn().await;
+    // No token configured on this hub state would 404 the whole API; spawn() enables it.
+    let (status, list) = http(addr, "GET", "/api/v1/firmware", Some(TOKEN), None).await;
+    assert_eq!(status, 200, "{list}");
+    let list: Value = serde_json::from_str(list.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(list["boards"][0]["board"], "esp32-p4");
+    assert_eq!(list["boards"][0]["version"], "0.2.0");
+    assert_eq!(list["boards"][0]["sha256"], "abc123");
+    assert_eq!(list["boards"][0]["size"], 19);
+
+    let (status, meta) = http(addr, "GET", "/api/v1/firmware/esp32-p4", Some(TOKEN), None).await;
+    assert_eq!(status, 200, "{meta}");
+    let meta: Value = serde_json::from_str(meta.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(meta["version"], "0.2.0");
+    assert_eq!(meta["bin_url"], "/api/v1/firmware/esp32-p4/bin");
+
+    let (status, bin) = http(
+        addr,
+        "GET",
+        "/api/v1/firmware/esp32-p4/bin",
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{bin}");
+    assert!(bin.ends_with("fake-firmware-image"), "{bin}");
+    assert!(bin.contains("application/octet-stream"), "{bin}");
+
+    let (status, unknown) = http(addr, "GET", "/api/v1/firmware/esp32-s3", Some(TOKEN), None).await;
+    assert_eq!(status, 404, "{unknown}");
+    let (status, traversal) = http(
+        addr,
+        "GET",
+        "/api/v1/firmware/..%2F..%2Fetc",
+        Some(TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404, "{traversal}");
+
+    let (status, noauth) = http(addr, "GET", "/api/v1/firmware", None, None).await;
+    assert_eq!(status, 401, "{noauth}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::remove_var("FERNANZEIGER_FIRMWARE_DIR");
+}

@@ -10,6 +10,10 @@
 //!
 //! Voice (`/audio`): `FERNANZEIGER_AUDIO_TOKEN`, `FERNANZEIGER_WYOMING_ASR`,
 //! and `FERNANZEIGER_WYOMING_TTS` (see `docs/voice-concept.md`).
+//!
+//! Firmware (`/api/v1/firmware/…`): `FERNANZEIGER_FIRMWARE_DIR` is a directory with one
+//! `<board>.bin` per board plus an optional `<board>.json` (`{"version": "x.y.z", "sha256": "…"}`).
+//! Frames poll it for OTA updates (E6).
 
 #![forbid(unsafe_code)]
 
