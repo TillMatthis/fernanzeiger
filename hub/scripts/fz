@@ -12,7 +12,7 @@ if [[ -z "$token" ]]; then
 fi
 
 usage() {
-  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio info|normal|important|critical] | fz assistant <preset>" >&2
+  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio info|normal|important|critical] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA]" >&2
   exit 2
 }
 
@@ -123,6 +123,25 @@ print(json.dumps(body))
 PY
 )"
     curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/assistant"
+    echo
+    ;;
+  service)
+    entity="${1:-}"
+    service="${2:-}"
+    data="${3:-}"
+    if [[ -z "$entity" || -z "$service" ]]; then
+      usage
+    fi
+    body="$(python3 - "$entity" "$service" "$data" <<'PY'
+import json, sys
+entity, service, data = sys.argv[1:]
+body = {"entity_id": entity, "service": service}
+if data:
+    body["data"] = json.loads(data)
+print(json.dumps(body))
+PY
+)"
+    curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/service"
     echo
     ;;
   *)
