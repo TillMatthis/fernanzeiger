@@ -508,3 +508,203 @@ async fn play_sound_reaches_the_connected_frame_and_validates_the_body() {
     assert_eq!(sound["body"]["sound"], "chime");
     assert_eq!(sound["body"]["priority"], "important");
 }
+
+/// A fake Wyoming TTS: answers `synthesize` with a fixed 4096-byte PCM chunk at 16 kHz.
+async fn fake_wyoming_tts(
+    listener: tokio::net::TcpListener,
+    got_text: tokio::sync::mpsc::Sender<String>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut line = String::new();
+    let mut reader = stream.split();
+    // Read the synthesize header line.
+    let mut buf = Vec::new();
+    loop {
+        let mut byte = [0u8; 1];
+        let n = tokio::io::AsyncReadExt::read(&mut reader.0, &mut byte)
+            .await
+            .unwrap();
+        if n == 0 || byte[0] == b'\n' {
+            break;
+        }
+        buf.push(byte[0]);
+    }
+    line = String::from_utf8(buf).unwrap();
+    let header: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(header["type"], "synthesize");
+    let text = header["data"]["text"].as_str().unwrap().to_string();
+    got_text.send(text).await.unwrap();
+    let pcm = vec![0x01u8; 4096];
+    let mut out = Vec::new();
+    out.extend_from_slice(
+        format!(
+            "{{\"type\":\"audio-start\",\"data\":{{\"rate\":16000,\"width\":2,\"channels\":1}}}}\n"
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(
+        format!(
+            "{{\"type\":\"audio-chunk\",\"data\":{{\"rate\":16000}},\"payload_length\":4096}}\n"
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(&pcm);
+    out.extend_from_slice(b"{\"type\":\"audio-stop\",\"data\":{}}\n");
+    stream.write_all(&out).await.unwrap();
+    let _ = stream.shutdown().await;
+}
+
+/// A frame socket read that also reports binary frames.
+async fn next_frame(
+    socket: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+) -> (bool, Vec<u8>) {
+    loop {
+        let item = timeout(WAIT, socket.next()).await.expect("timed out");
+        match item.expect("socket closed").unwrap() {
+            Message::Text(text) => return (false, text.into_bytes()),
+            Message::Binary(bytes) => return (true, bytes),
+            Message::Ping(_) | Message::Pong(_) => {}
+            other => panic!("expected text or binary, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn speak_streams_speak_start_pcm_and_speak_done_to_the_frame() {
+    let tts_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tts_addr = tts_listener.local_addr().unwrap();
+    let (got_tx, mut got_rx) = tokio::sync::mpsc::channel(1);
+    tokio::spawn(fake_wyoming_tts(tts_listener, got_tx));
+
+    let mut state = AppState::standalone();
+    state.enable_api(TOKEN, true);
+    state.enable_voice(fernanzeiger_server::HubVoiceConfig {
+        asr_host: "127.0.0.1".into(),
+        asr_port: 1,
+        tts_host: "127.0.0.1".into(),
+        tts_port: tts_addr.port(),
+        audio_token: "audio".into(),
+        language: "de".into(),
+        whistle_weights: None,
+        needle_weights: None,
+        chat: None,
+        quiet: fernanzeiger_voice::QuietHours::from_hm("22:00", "07:00"),
+        chat_followup: std::time::Duration::from_secs(20),
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        serve_with(listener, state).await.unwrap();
+    });
+
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    let hello_audio = json!({
+        "t": "hello", "v": 1, "seq": 1,
+        "body": {
+            "frame_id": "kueche-flur",
+            "app_version": "0.1.0",
+            "protocol_version": 1,
+            "screen": {"width": 1280, "height": 800},
+            "features": ["audio_out"]
+        }
+    });
+    socket
+        .send(Message::Text(hello_audio.to_string()))
+        .await
+        .unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/speak",
+        Some(TOKEN),
+        Some(r#"{"text":"In der Speisekammer ist das Licht noch an","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"delivered\":[\"kueche-flur\"]"), "{body}");
+    assert!(body.contains("\"samples\":2048"), "{body}");
+    assert!(body.contains("\"rate\":16000"), "{body}");
+
+    // The TTS engine got the text.
+    let text = timeout(WAIT, got_rx.recv()).await.unwrap().unwrap();
+    assert_eq!(text, "In der Speisekammer ist das Licht noch an");
+
+    // The frame got speak_start, one binary PCM frame, speak_done.
+    let (is_bin, bytes) = next_frame(&mut socket).await;
+    assert!(!is_bin);
+    let start: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(start["t"], "speak_start");
+    assert_eq!(
+        start["body"]["text"],
+        "In der Speisekammer ist das Licht noch an"
+    );
+    let (is_bin, bytes) = next_frame(&mut socket).await;
+    assert!(is_bin, "PCM must arrive as a binary frame");
+    assert_eq!(bytes.len(), 4096);
+    let (is_bin, bytes) = next_frame(&mut socket).await;
+    assert!(!is_bin);
+    let done: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(done["t"], "speak_done");
+}
+
+#[tokio::test]
+async fn speak_is_muted_in_quiet_hours_and_503_without_tts() {
+    // No voice configured: a connected audio_out frame gets 503.
+    let addr = spawn().await;
+    let (mut socket, _) = connect_async(format!("ws://{addr}/frame")).await.unwrap();
+    let hello_audio = json!({
+        "t": "hello", "v": 1, "seq": 1,
+        "body": {
+            "frame_id": "kueche-flur",
+            "app_version": "0.1.0",
+            "protocol_version": 1,
+            "screen": {"width": 1280, "height": 800},
+            "features": ["audio_out"]
+        }
+    });
+    socket
+        .send(Message::Text(hello_audio.to_string()))
+        .await
+        .unwrap();
+    let _ = next_text(&mut socket).await;
+    let _ = next_text(&mut socket).await;
+    let (status, body) = http(
+        addr,
+        "POST",
+        "/api/v1/speak",
+        Some(TOKEN),
+        Some(r#"{"text":"Hallo","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 503, "{body}");
+    assert!(body.contains("tts_not_configured"), "{body}");
+
+    // Quiet hours: muted, nothing sent, even without TTS.
+    let quiet_addr = spawn_quiet(true).await;
+    let (mut qsocket, _) = connect_async(format!("ws://{quiet_addr}/frame"))
+        .await
+        .unwrap();
+    qsocket
+        .send(Message::Text(hello_audio.to_string()))
+        .await
+        .unwrap();
+    let _ = next_text(&mut qsocket).await;
+    let _ = next_text(&mut qsocket).await;
+    let (status, body) = http(
+        quiet_addr,
+        "POST",
+        "/api/v1/speak",
+        Some(TOKEN),
+        Some(r#"{"text":"Hallo","frame":"kueche-flur"}"#),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"muted\":true"), "{body}");
+    assert!(body.contains("\"delivered\":[]"), "{body}");
+}

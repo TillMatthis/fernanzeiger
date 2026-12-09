@@ -12,7 +12,7 @@ if [[ -z "$token" ]]; then
 fi
 
 usage() {
-  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio ...] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA] | fz templates | fz template FRAME | fz template-set FRAME FILE.json | fz template-del FRAME | fz wait ID [--timeout N] | fz sound SOUND [--frame F] [--prio P]" >&2
+  echo "usage: fz frames | fz state | fz events | fz msg TEXT [--prio ...] | fz assistant <preset> | fz service ENTITY DOMAIN.SERVICE [JSON_DATA] | fz templates | fz template FRAME | fz template-set FRAME FILE.json | fz template-del FRAME | fz wait ID [--timeout N] | fz sound SOUND [--frame F] [--prio P] | fz speak TEXT [--frame F] [--prio P]" >&2
   exit 2
 }
 
@@ -186,8 +186,9 @@ PY
     curl -fsS "${auth[@]}" "${base}/api/v1/messages/${id}/wait?timeout_s=${timeout_s}"
     echo
     ;;
-  sound)
-    sound="${1:-}"
+  sound|speak)
+    what="$cmd"
+    text="${1:-}"
     frame="all"
     prio="normal"
     shift || true
@@ -196,20 +197,20 @@ PY
         --frame) frame="${2:-}"; shift 2 ;;
         --prio) prio="${2:-}"; shift 2 ;;
         --*) echo "unknown argument: $1" >&2; usage ;;
-        *) echo "unknown argument: $1" >&2; usage ;;
+        *) text="$text $1"; shift ;;
       esac
     done
-    if [[ -z "$sound" ]]; then
+    if [[ -z "$text" ]]; then
       usage
     fi
-    body="$(python3 - "$sound" "$frame" "$prio" <<'PY'
-import json, sys
-sound, frame, prio = sys.argv[1:]
-body = {"sound": sound, "frame": frame or "all", "priority": prio or "normal"}
-print(json.dumps(body))
-PY
-)"
-    curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/play_sound"
+    if [[ "$what" == "sound" ]]; then
+      body="$(python3 -c 'import json,sys; print(json.dumps({"sound": sys.argv[1], "frame": sys.argv[2], "priority": sys.argv[3]}))' "$text" "$frame" "$prio")"
+      path="play_sound"
+    else
+      body="$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1], "frame": sys.argv[2], "priority": sys.argv[3]}))' "$text" "$frame" "$prio")"
+      path="speak"
+    fi
+    curl -fsS "${auth[@]}" -H "Content-Type: application/json" -d "$body" "${base}/api/v1/${path}"
     echo
     ;;
   *)

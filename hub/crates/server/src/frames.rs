@@ -40,6 +40,11 @@ pub(crate) enum FrameCue {
     Config(Config),
     /// Play a built-in sound on the frame's speaker.
     PlaySound(PlaySound),
+    /// Start a spoken announcement; `SpeakPcm` chunks and `SpeakDone` follow.
+    SpeakStart(fernanzeiger_proto::SpeakStart),
+    /// One binary PCM chunk (s16le, 16 kHz, mono) of a `speak_start` announcement.
+    SpeakPcm(Vec<u8>),
+    SpeakDone(fernanzeiger_proto::SpeakDone),
 }
 
 /// Rebuild the `hello` facts of a connected frame, to compute its `config` again

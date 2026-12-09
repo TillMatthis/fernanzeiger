@@ -182,6 +182,19 @@ pub(crate) struct SetTemplateParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct SpeakParams {
+    /// What the panel should say.
+    text: String,
+    /// Frame id, or "all" for every connected frame with audio_out. Defaults to "all".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame: Option<String>,
+    /// Quiet hours mute everything but critical. Defaults to "normal".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    priority: Option<PriorityParam>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SoundParams {
     /// Sound id from the frame's catalog, for example "tick", "soft", "chime", "alarm".
     sound: String,
@@ -354,6 +367,16 @@ impl HubTools {
         Parameters(params): Parameters<SoundParams>,
     ) -> Result<CallToolResult, ErrorData> {
         Ok(reply(api::play_sound(&self.state, &to_value(&params)?)))
+    }
+
+    #[tool(
+        description = "Make a panel speak: synthesize the text with the hub's TTS and stream it to the frame's speaker (frames need the audio_out feature). Quiet hours mute everything except priority critical. Needs TTS configured on the hub."
+    )]
+    async fn speak(
+        &self,
+        Parameters(params): Parameters<SpeakParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(api::speak(&self.state, &to_value(&params)?).await))
     }
 
     #[tool(

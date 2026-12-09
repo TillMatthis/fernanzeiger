@@ -234,6 +234,7 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
             "send_message",
             "set_assistant",
             "set_template",
+            "speak",
             "wait_for_events",
             "wait_for_message",
         ]
@@ -400,6 +401,20 @@ async fn a_tool_answers_like_its_route() {
     assert_eq!(http.status, 400);
     let (is_error, body) = tool(addr, "play_sound", bad).await;
     assert!(is_error);
+    assert_eq!(body, http.body);
+
+    // Speak: a bad body is 400 on both; with no frames and no TTS it is a 200 no-op.
+    let bad = json!({"text": ""});
+    let http = api(addr, "POST", "/api/v1/speak", Some(&bad)).await;
+    assert_eq!(http.status, 400);
+    let (is_error, body) = tool(addr, "speak", bad).await;
+    assert!(is_error);
+    assert_eq!(body, http.body);
+    let args = json!({"text": "Hallo"});
+    let http = api(addr, "POST", "/api/v1/speak", Some(&args)).await;
+    assert_eq!(http.status, 200, "{}", http.body);
+    let (is_error, body) = tool(addr, "speak", args).await;
+    assert!(!is_error);
     assert_eq!(body, http.body);
 
     // An invalid template is 400 on both, and a valid one stores on both paths.
