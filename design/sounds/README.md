@@ -18,4 +18,4 @@ python3 design/sounds/gen.py
 
 Listen on a computer: `ffplay -nodisp -autoexit design/sounds/pcm/listen.wav`.
 
-The portable mixer that plays these is `clients/esp32/components/fz_audio`. Codec and `/audio` streaming come later (`docs/voice-concept.md`). Quiet hours mute everything except `alarm`.
+The portable mixer that plays these is `clients/esp32/components/fz_audio`. The hub's `play_sound` route (gated on the frame's `audio_out` feature) reaches the ESP32 client, which plays through the mixer; the PCM pump into the board's speaker codec is still bring-up (`docs/esp32-bringup.md` section 5). Codec and `/audio` streaming come later (`docs/voice-concept.md`). Quiet hours mute everything except `alarm`.

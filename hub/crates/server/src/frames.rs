@@ -68,6 +68,12 @@ pub(crate) struct FrameInfo {
     pub connected_at_ms: i64,
 }
 
+impl FrameInfo {
+    pub fn has_feature(&self, name: &str) -> bool {
+        self.features.iter().any(|f| f == name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HubEvent {
     pub name: String,

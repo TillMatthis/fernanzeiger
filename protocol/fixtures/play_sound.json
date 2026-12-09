@@ -1,0 +1,9 @@
+{
+  "t": "play_sound",
+  "v": 1,
+  "seq": 5,
+  "body": {
+    "sound": "chime",
+    "priority": "important"
+  }
+}

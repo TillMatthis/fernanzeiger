@@ -142,7 +142,7 @@ STT alone is ~120 ms over the 500 ms budget; **STT+HA to switch (863 ms) is unde
 | V1b | STT/Assist diagnosis from hub transcript logs (listen_ms, phrases). Expand Speech-to-Phrase via `deploy/voice/custom_sentences/de/sentences.yaml` when logs show high-peak `stt=empty` (do not swap ASR — freer STT stays V3/Wyoming). | After STP retrain: natural light/area wording matches; „nicht verstanden“ only when truly unmatched. |
 | V2 | Panel: codec in/out (BSP ES8311/ES7210), tap to talk → `/audio`, playback. Fixed listen window (no ESP-SR VAD yet). Set `FZ_AUDIO_TOKEN` to match the hub. | Tap the assistant on the board; a spoken house command switches a light and the answer plays. |
 | V3 | Freer STT path (Wyoming swap and/or xAI): house commands without exact STP wording; plus Grok mode (entry phrase/tile, chat window, external mark). | Natural German house commands work; short Grok conversation from the panel. |
-| S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |
+| S1 | Local UI/alert sounds: `design/sounds/` + `fz_audio` mixer (host) + hub `play_sound` route/MCP tool + ESP32 client handling (feature `audio_out`). Codec out on the board still needs bring-up section 5. | Samples and mixer tests green; a tone plays on the board when the speaker path exists. |
 | V4 | `speak` and the announcement sounds. | An agent makes the panel speak. |
 | V5 | Wake word: stock WakeNet, then the microWakeWord spike and the character name. | The panel wakes on the name, also while it plays audio. |
 | V6 | The character voice into Piper. | Every answer in the character voice. |

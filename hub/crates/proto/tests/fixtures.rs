@@ -22,6 +22,7 @@ const FIXTURES: &[&str] = &[
     "message_ack.json",
     "message_clear.json",
     "message_show.json",
+    "play_sound.json",
     "snapshot.json",
     "theme.json",
 ];

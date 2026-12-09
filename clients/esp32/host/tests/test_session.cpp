@@ -112,7 +112,7 @@ TEST_CASE("session: dialing says connecting, opening sends hello with the featur
   const auto& body = std::get<proto::Hello>(hello.envelope->message);
   CHECK(body.frame_id == "wand-7zoll");
   CHECK(body.screen == proto::Screen{1024, 600});
-  CHECK(body.features == std::vector<std::string>{"layout_profile", "rest", "entity_units"});
+  CHECK(body.features == std::vector<std::string>{"layout_profile", "rest", "entity_units", "audio_out"});
 }
 
 TEST_CASE("session: the snapshot makes it connected, the config brings the template") {
@@ -429,10 +429,16 @@ TEST_CASE("session: assistant cues, messages and acks reach the UI, and taps go 
   show.sender = "api";
   show.unread = 1;
   s.on_text(hub.text(show));
+  proto::PlaySound sound;
+  sound.sound = "chime";
+  sound.priority = proto::MessagePriority::Important;
+  s.on_text(hub.text(sound));
   auto events = s.take_events();
   REQUIRE(find_event<AssistantCue>(events) != nullptr);
   CHECK(find_event<AssistantCue>(events)->cue.preset == "freut_sich");
   REQUIRE(find_event<MessageShown>(events) != nullptr);
+  REQUIRE(find_event<SoundCue>(events) != nullptr);
+  CHECK(find_event<SoundCue>(events)->sound.sound == "chime");
 
   CHECK(s.send_tap("home/assistent"));
   CHECK(s.send_message_ack("m1"));
@@ -451,7 +457,7 @@ TEST_CASE("session: it runs the whole recorded greeting from the fixtures") {
   s.connection_opened();
   s.take_actions();
   for (const char* name : {"snapshot", "entity_delta", "alert", "forecast", "calendar", "theme", "assistant",
-                           "message_show", "message_clear", "ack_ok"}) {
+                           "message_show", "message_clear", "play_sound", "ack_ok"}) {
     auto parsed = proto::parse(support::read(support::repo(std::string("protocol/fixtures/") + name + ".json")));
     REQUIRE_MESSAGE(parsed.ok(), name << ": " << parsed.error);
     s.on_text(hub.text(parsed.envelope->message));
