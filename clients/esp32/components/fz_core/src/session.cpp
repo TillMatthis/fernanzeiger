@@ -174,6 +174,8 @@ void Session::handle(const proto::Envelope& envelope) {
     void operator()(const proto::MessageShow& m) { s.events_.push_back(MessageShown{m}); }
     void operator()(const proto::MessageClear& m) { s.events_.push_back(MessageCleared{m}); }
     void operator()(const proto::PlaySound& m) { s.events_.push_back(SoundCue{m}); }
+    void operator()(const proto::SpeakStart& m) { s.events_.push_back(SpeakStarted{m}); }
+    void operator()(const proto::SpeakDone&) { s.events_.push_back(SpeakEnded{}); }
     void operator()(const proto::Alert& m) { s.events_.push_back(AlertReceived{m}); }
     void operator()(const proto::Theme& m) { s.events_.push_back(ThemeReceived{m}); }
     void operator()(const proto::Error& m) {

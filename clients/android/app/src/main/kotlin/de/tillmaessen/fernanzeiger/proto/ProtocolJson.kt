@@ -80,6 +80,8 @@ object ProtocolJson {
             "message_clear" -> parseMessageClear(body)
             "message_ack" -> parseMessageAck(body)
             "play_sound" -> parsePlaySound(body)
+            "speak_start" -> parseSpeakStart(body)
+            "speak_done" -> parseSpeakDone(body)
             "error" -> parseError(body)
             else -> throw ProtocolException("unknown message type $type")
         }
@@ -249,6 +251,19 @@ object ProtocolJson {
         )
     }
 
+    private fun parseSpeakStart(body: JSONObject): Message.SpeakStart {
+        body.requireFields(setOf("text"), emptySet())
+        body.denyNull("text")
+        val text = if (body.has("text")) body.requireText("text") else null
+        if (text != null && text.length > 4096) throw ProtocolException("text is too long")
+        return Message.SpeakStart(text = text)
+    }
+
+    private fun parseSpeakDone(body: JSONObject): Message.SpeakDone {
+        body.requireFields(emptySet(), emptySet())
+        return Message.SpeakDone
+    }
+
     private fun parseMessageAck(body: JSONObject): Message.MessageAck {
         body.requireFields(setOf("id"), setOf("id"))
         return Message.MessageAck(id = body.requireText("id"))
@@ -372,6 +387,9 @@ object ProtocolJson {
             is Message.PlaySound -> JSONObject()
                 .put("sound", message.sound)
                 .also { obj -> message.priority?.let { obj.put("priority", it.wire) } }
+            is Message.SpeakStart -> JSONObject()
+                .also { obj -> message.text?.let { obj.put("text", it) } }
+            is Message.SpeakDone -> JSONObject()
             is Message.Error -> JSONObject()
                 .put("code", message.code.wire)
                 .put("text", message.text)

@@ -15,7 +15,7 @@ const char* const kFixtures[] = {
     "calendar.json", "command.json",     "config.json",        "entity_delta.json",
     "error.json",   "event.json",        "forecast.json",      "hello.json",
     "message_ack.json", "message_clear.json", "message_show.json", "play_sound.json",
-    "snapshot.json",   "theme.json",
+    "snapshot.json",   "speak_done.json",   "speak_start.json",  "theme.json",
 };
 
 bool from_frame(const std::string& type) {
@@ -234,7 +234,26 @@ TEST_CASE("proto: play_sound") {
   rejects(wrap("play_sound", "{}"), "sound");
   rejects(wrap("play_sound", R"({"sound":""})"), "empty");
   rejects(wrap("play_sound", R"({"sound":"x","priority":"loud"})"), "unknown priority");
-  rejects(wrap("play_sound", R"({"sound":"x","priority":null})"), "omitted, not null");
+  rejects(wrap("play_sound", R"({"sound":"x","priority":null})"), "omitted, not null");  rejects(wrap("play_sound", R"({"sound":"x","priority":null})"), "omitted, not null");
+}
+
+TEST_CASE("proto: speak_start / speak_done") {
+  auto ok = proto::parse(wrap("speak_start", R"({"text":"Hallo"})"));
+  REQUIRE_MESSAGE(ok.ok(), ok.error);
+  const auto& start = std::get<proto::SpeakStart>(ok.envelope->message);
+  REQUIRE(start.text.has_value());
+  CHECK(*start.text == "Hallo");
+  auto again = proto::parse(proto::serialize(*ok.envelope));
+  REQUIRE(again.ok());
+  CHECK(proto::to_json(*again.envelope) == proto::to_json(*ok.envelope));
+  auto bare = proto::parse(wrap("speak_start", "{}"));
+  REQUIRE(bare.ok());
+  CHECK(!std::get<proto::SpeakStart>(bare.envelope->message).text.has_value());
+  auto done = proto::parse(wrap("speak_done", "{}"));
+  REQUIRE(done.ok());
+  CHECK(std::holds_alternative<proto::SpeakDone>(done.envelope->message));
+  rejects(wrap("speak_start", R"({"text":null})"), "omitted, not null");
+  rejects(wrap("speak_start", R"({"text":5})"), "must be a non-empty string");
 }
 
 TEST_CASE("proto: SeqGate starts at 1 and refuses gaps and replays") {

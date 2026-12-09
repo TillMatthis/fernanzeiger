@@ -622,6 +622,30 @@ PlaySound parse_play_sound(const json::Value& body, Err& err) {
   return out;
 }
 
+SpeakStart parse_speak_start(const json::Value& body, Err& err) {
+  SpeakStart out;
+  Obj obj(body, err, "body");
+  obj.fields({"text"}, {});
+  obj.deny_null("text");
+  if (!obj.ok()) return out;
+  if (obj.has("text")) {
+    std::string text = obj.text("text");
+    if (text.size() > 4096) {
+      err.fail("text is too long");
+      return out;
+    }
+    out.text = std::move(text);
+  }
+  return out;
+}
+
+SpeakDone parse_speak_done(const json::Value& body, Err& err) {
+  SpeakDone out;
+  Obj obj(body, err, "body");
+  obj.fields({}, {});
+  return out;
+}
+
 MessageAck parse_message_ack(const json::Value& body, Err& err) {
   MessageAck out;
   Obj obj(body, err, "body");
@@ -717,6 +741,10 @@ ParseResult parse_document(const json::Value& root, bool from_hub) {
     out.message = parse_message_ack(*body, err);
   } else if (type == "play_sound") {
     out.message = parse_play_sound(*body, err);
+  } else if (type == "speak_start") {
+    out.message = parse_speak_start(*body, err);
+  } else if (type == "speak_done") {
+    out.message = parse_speak_done(*body, err);
   } else if (type == "error") {
     out.message = parse_error(*body, err);
   } else {
@@ -911,6 +939,12 @@ struct BodyWriter {
     if (m.priority) obj.set("priority", text_value(wire(*m.priority)));
     return obj;
   }
+  json::Value operator()(const SpeakStart& m) const {
+    json::Value obj = json::Value::object();
+    if (m.text) obj.set("text", text_value(*m.text));
+    return obj;
+  }
+  json::Value operator()(const SpeakDone&) const { return json::Value::object(); }
   json::Value operator()(const MessageAck& m) const {
     json::Value obj = json::Value::object();
     obj.set("id", text_value(m.id));
@@ -959,6 +993,8 @@ const char* type_name(const Message& message) {
     const char* operator()(const MessageClear&) const { return "message_clear"; }
     const char* operator()(const MessageAck&) const { return "message_ack"; }
     const char* operator()(const PlaySound&) const { return "play_sound"; }
+    const char* operator()(const SpeakStart&) const { return "speak_start"; }
+    const char* operator()(const SpeakDone&) const { return "speak_done"; }
     const char* operator()(const Event&) const { return "event"; }
     const char* operator()(const Error&) const { return "error"; }
   };

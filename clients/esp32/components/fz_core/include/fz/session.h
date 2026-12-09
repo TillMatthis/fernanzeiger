@@ -72,6 +72,10 @@ struct MessageCleared {
 struct SoundCue {
   proto::PlaySound sound;
 };
+struct SpeakStarted {
+  proto::SpeakStart start;
+};
+struct SpeakEnded {};
 struct AlertReceived {
   proto::Alert alert;
 };
@@ -83,7 +87,8 @@ struct AckReceived {
 };
 using Event = std::variant<LinkChanged, EntitiesChanged, ConfigApplied, TemplateRejected,
                            ForecastReceived, CalendarReceived, AssistantCue, MessageShown,
-                           MessageCleared, SoundCue, AlertReceived, ThemeReceived, AckReceived>;
+                           MessageCleared, SoundCue, SpeakStarted, SpeakEnded, AlertReceived,
+                           ThemeReceived, AckReceived>;
 
 // What survives a restart: the last config the hub sent, so the panel can draw before it connects.
 struct Cache {

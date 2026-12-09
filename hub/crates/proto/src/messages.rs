@@ -427,6 +427,22 @@ pub struct PlaySound {
     pub priority: Option<MessagePriority>,
 }
 
+/// Hub → frame. Start a spoken announcement: binary PCM frames (s16le, 16 kHz
+/// mono) follow on the socket until `speak_done`. Only sent to frames that
+/// listed `audio_out`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpeakStart {
+    /// What is being said, for logging; the audio itself is the binary frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// Hub → frame. The last binary PCM frame of a `speak_start` was sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpeakDone {}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Message {
     Hello(Hello),
@@ -445,6 +461,8 @@ pub enum Message {
     MessageClear(MessageClear),
     MessageAck(MessageAck),
     PlaySound(PlaySound),
+    SpeakStart(SpeakStart),
+    SpeakDone(SpeakDone),
     Error(ErrorBody),
 }
 
@@ -467,6 +485,8 @@ impl Message {
             Self::MessageClear(_) => "message_clear",
             Self::MessageAck(_) => "message_ack",
             Self::PlaySound(_) => "play_sound",
+            Self::SpeakStart(_) => "speak_start",
+            Self::SpeakDone(_) => "speak_done",
             Self::Error(_) => "error",
         }
     }
@@ -489,6 +509,8 @@ impl Message {
             Self::MessageClear(body) => as_json(body),
             Self::MessageAck(body) => as_json(body),
             Self::PlaySound(body) => as_json(body),
+            Self::SpeakStart(body) => as_json(body),
+            Self::SpeakDone(body) => as_json(body),
             Self::Error(body) => as_json(body),
         }
     }
