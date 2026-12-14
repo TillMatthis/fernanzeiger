@@ -132,20 +132,13 @@ impl Pairing {
     }
 
     pub(crate) fn new(mode: PairingMode, file: Option<PathBuf>) -> Self {
-        let store = file
-            .as_deref()
-            .and_then(|path| load_store(path))
-            .unwrap_or_default();
+        let store = file.as_deref().and_then(load_store).unwrap_or_default();
         Self {
             mode,
             store: Arc::new(Mutex::new(store)),
             pending: Arc::new(Mutex::new(HashMap::new())),
             file,
         }
-    }
-
-    pub(crate) fn mode(&self) -> PairingMode {
-        self.mode
     }
 
     pub(crate) fn requires_token(&self) -> bool {

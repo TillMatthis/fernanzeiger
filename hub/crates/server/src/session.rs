@@ -93,6 +93,16 @@ enum Action {
     Call(Command),
 }
 
+pub(crate) struct SessionContext {
+    pub(crate) directory: FrameDirectory,
+    pub(crate) inbox: Inbox,
+    pub(crate) catalog: Catalog,
+    pub(crate) backend: Option<std::sync::Arc<dyn Backend>>,
+    pub(crate) layouts: Layouts,
+    pub(crate) feeds: Feeds,
+    pub(crate) pairing: Pairing,
+}
+
 struct Session {
     tx: mpsc::Sender<Outbound>,
     inbound: SeqGate,
@@ -495,16 +505,16 @@ fn step_action(step: Step) -> Action {
     }
 }
 
-pub(crate) async fn run(
-    socket: WebSocket,
-    directory: FrameDirectory,
-    inbox: Inbox,
-    catalog: Catalog,
-    backend: Option<std::sync::Arc<dyn Backend>>,
-    layouts: Layouts,
-    feeds: Feeds,
-    pairing: Pairing,
-) {
+pub(crate) async fn run(socket: WebSocket, ctx: SessionContext) {
+    let SessionContext {
+        directory,
+        inbox,
+        catalog,
+        backend,
+        layouts,
+        feeds,
+        pairing,
+    } = ctx;
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::channel(OUTBOUND_QUEUE);
     let (cues, mut cue_rx) = mpsc::channel(OUTBOUND_QUEUE);

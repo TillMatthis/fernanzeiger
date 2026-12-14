@@ -49,13 +49,13 @@ const PLAYBACK_ACK_TIMEOUT: Duration = Duration::from_secs(45);
 /// One active `/audio` connection per frame, so the shared voice session has
 /// a single writer (the read-modify-write in `session_for`/`store_session`
 /// cannot race a second socket).
+type ConnectionMap = std::sync::Arc<
+    std::sync::Mutex<std::collections::HashMap<String, (u64, tokio::sync::oneshot::Sender<()>)>>,
+>;
+
 #[derive(Clone, Default)]
 pub(crate) struct AudioConnections {
-    inner: std::sync::Arc<
-        std::sync::Mutex<
-            std::collections::HashMap<String, (u64, tokio::sync::oneshot::Sender<()>)>,
-        >,
-    >,
+    inner: ConnectionMap,
     next_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 

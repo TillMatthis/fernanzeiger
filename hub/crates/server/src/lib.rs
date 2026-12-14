@@ -604,7 +604,16 @@ async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> im
     let pairing = state.pairing();
     ws.on_upgrade(move |socket| {
         session::run(
-            socket, directory, inbox, catalog, backend, layouts, feeds, pairing,
+            socket,
+            session::SessionContext {
+                directory,
+                inbox,
+                catalog,
+                backend,
+                layouts,
+                feeds,
+                pairing,
+            },
         )
     })
 }
