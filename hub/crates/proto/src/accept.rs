@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::envelope::{Decoded, Envelope};
 use crate::messages::{
     Ack, Alert, Assistant, CalendarFeed, Command, Config, EntityState, ErrorBody, ErrorCode,
-    Forecast, Hello, Message, PanelEvent, Theme, CALL_SERVICE,
+    Forecast, Hello, Message, Pair, PanelEvent, Theme, CALL_SERVICE,
 };
 use crate::PROTOCOL_VERSION;
 
@@ -119,6 +119,10 @@ fn is_hub_to_frame(message_type: &str) -> bool {
             | "play_sound"
             | "speak_start"
             | "speak_done"
+            | "pairing_pending"
+            | "pairing_failed"
+            | "paired"
+            | "pairing_expired"
             | "error"
     )
 }
@@ -175,6 +179,11 @@ fn decode(envelope: Envelope) -> Result<Decoded, Reason> {
     let message = match envelope.t.as_str() {
         "hello" => Message::Hello(parse(body)?),
         "command" => Message::Command(parse(body)?),
+        "pair" => Message::Pair(parse(body)?),
+        "pairing_pending" => Message::PairingPending(parse(body)?),
+        "pairing_failed" => Message::PairingFailed(parse(body)?),
+        "paired" => Message::Paired(parse(body)?),
+        "pairing_expired" => Message::PairingExpired(parse(body)?),
         "snapshot" => Message::Snapshot(parse(body)?),
         "entity_delta" => Message::EntityDelta(parse(body)?),
         "ack" => Message::Ack(parse(body)?),
@@ -217,7 +226,8 @@ fn null_fields(message_type: &str) -> &'static [&'static str] {
         "config" => &["template", "profile"],
         "play_sound" => &["priority"],
         "speak_start" => &["text"],
-        "hello" => &["features"],
+        "hello" => &["features", "token"],
+        "command" => &["confirm"],
         "error" => &["peer_v"],
         _ => &[],
     }
@@ -256,6 +266,19 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
     match message {
         Message::Hello(hello) => validate_hello(hello, version),
         Message::Command(command) => validate_command(command),
+        Message::Pair(pair) => validate_pair(pair),
+        Message::PairingPending(pending) => {
+            if pending.expires_in_s == 0 {
+                return Err(Reason::malformed("expires_in_s must be positive"));
+            }
+            Ok(())
+        }
+        Message::PairingFailed(failed) => {
+            nonempty("reason", &failed.reason)?;
+            Ok(())
+        }
+        Message::Paired(paired) => nonempty("token", &paired.token),
+        Message::PairingExpired(_) => Ok(()),
         Message::Snapshot(snapshot) => {
             validate_entities(&snapshot.entities)?;
             nonempty("layout.id", &snapshot.layout.id)
@@ -294,11 +317,19 @@ fn validate(message: &Message, version: u32) -> Result<(), Reason> {
 
 fn validate_hello(hello: &Hello, version: u32) -> Result<(), Reason> {
     nonempty("frame_id", &hello.frame_id)?;
+    if hello.frame_id.chars().count() > 64 {
+        return Err(Reason::malformed("frame_id is too long"));
+    }
     nonempty("app_version", &hello.app_version)?;
     if hello.screen.width == 0 || hello.screen.height == 0 {
         return Err(Reason::malformed("screen size must be positive"));
     }
     validate_features(&hello.features)?;
+    if let Some(token) = &hello.token {
+        if token.is_empty() || token.chars().count() > 128 {
+            return Err(Reason::malformed("token must be 1..=128 characters"));
+        }
+    }
     if hello.protocol_version != version {
         return Err(Reason {
             code: ErrorCode::InconsistentVersion,
@@ -339,6 +370,18 @@ fn validate_command(command: &Command) -> Result<(), Reason> {
     }
     if !command.data.is_object() {
         return Err(Reason::malformed("command data must be an object"));
+    }
+    Ok(())
+}
+
+fn validate_pair(pair: &Pair) -> Result<(), Reason> {
+    if pair.code.is_empty()
+        || pair.code.chars().count() > 8
+        || !pair.code.chars().all(|c| c.is_ascii_digit())
+    {
+        return Err(Reason::malformed(
+            "code must be 1..=8 ASCII digits (the hub issues 6)",
+        ));
     }
     Ok(())
 }

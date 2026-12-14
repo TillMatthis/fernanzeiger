@@ -42,6 +42,7 @@ enum class ErrorCode {
   UnknownCommand,
   WrongDirection,
   SeqGap,
+  NotPaired,
 };
 
 // The text on the wire, e.g. "binary_sensor".
@@ -68,6 +69,11 @@ struct Hello {
   int protocol_version = kProtocolVersion;
   Screen screen;
   std::vector<std::string> features;
+  // The token the hub issued after pairing. Empty on the first join, which
+  // then sets `pair` instead.
+  std::optional<std::string> token;
+  // Ask the hub to start pairing this frame.
+  bool pair = false;
 };
 
 struct Command {
@@ -76,7 +82,42 @@ struct Command {
   std::string entity_id;
   std::string service;
   json::Value data = json::Value::object();
+  // The user confirmed this call on the frame. Required for critical services.
+  bool confirm = false;
 };
+
+// Frame → hub: answer to `pairing_pending` with the one-time code the hub's
+// admin frontend showed.
+struct Pair {
+  std::string code;
+};
+
+// Hub → frame: the `hello` with `pair` started a pending approval.
+struct PairingPending {
+  std::int64_t expires_in_s = 0;
+};
+
+// Hub → frame: a wrong `pair` code.
+struct PairingFailed {
+  std::string reason;
+  std::uint32_t attempts_left = 0;
+};
+
+// Hub → frame: pairing succeeded; the token is sent exactly once.
+struct Paired {
+  std::string token;
+};
+
+// Hub → frame: the pending entry expired; the frame is unpaired again.
+struct PairingExpired {};
+
+/// Ack error for a critical service call sent without `confirm`.
+constexpr const char* kCriticalNeedsConfirm = "critical_needs_confirm";
+
+/// Critical house actions: locks, alarms, garage doors, vehicles. Mirrors the
+/// hub's gate (hub server session.rs `is_critical_service_call`).
+bool is_critical_entity(std::string_view entity_id);
+bool is_critical_service(std::string_view service, std::string_view entity_id);
 
 struct EntityState {
   // Lasting entity graph strings live in PSRAM on ESP (Phase F item 3).
@@ -223,9 +264,10 @@ struct Error {
   std::optional<int> peer_v;
 };
 
-using Message = std::variant<Hello, Command, Snapshot, EntityDelta, Ack, Alert, Config, Forecast,
+using Message = std::variant<Hello, Command, Pair, Snapshot, EntityDelta, Ack, Alert, Config, Forecast,
                              Calendar, Theme, Assistant, MessageShow, MessageClear, MessageAck,
-                             PlaySound, SpeakStart, SpeakDone, Event, Error>;
+                             PlaySound, SpeakStart, SpeakDone, Event, Error, PairingPending,
+                             PairingFailed, Paired, PairingExpired>;
 
 // "hello", "snapshot", ...
 const char* type_name(const Message& message);

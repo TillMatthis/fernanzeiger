@@ -18,6 +18,7 @@ mod inbox;
 mod layout;
 mod mcp;
 mod mdns;
+mod pairing;
 mod session;
 
 use std::collections::HashMap;
@@ -78,6 +79,10 @@ pub struct AppState {
     /// Needle tool schema from HA; refreshed with keywords.
     tool_bag: ToolBag,
     voice_sessions: VoiceSessions,
+    /// TOFU pairing: paired frames (persisted) and pending approvals (memory).
+    pairing: pairing::Pairing,
+    /// One active `/audio` connection per frame; guards the voice-session race.
+    audio_connections: audio::AudioConnections,
     chat: Option<SharedChat>,
     #[cfg(feature = "whistle")]
     whistle: Option<SharedWhistle>,
@@ -105,6 +110,8 @@ impl AppState {
             stt_keywords: KeywordBag::new(),
             tool_bag: ToolBag::new(),
             voice_sessions: Arc::new(Mutex::new(HashMap::new())),
+            pairing: pairing::Pairing::open_in_memory(),
+            audio_connections: audio::AudioConnections::default(),
             chat: None,
             #[cfg(feature = "whistle")]
             whistle: None,
@@ -201,6 +208,25 @@ impl AppState {
 
     pub(crate) fn voice_sessions(&self) -> VoiceSessions {
         Arc::clone(&self.voice_sessions)
+    }
+
+    pub(crate) fn pairing(&self) -> pairing::Pairing {
+        self.pairing.clone()
+    }
+
+    pub(crate) fn audio_connections(&self) -> audio::AudioConnections {
+        self.audio_connections.clone()
+    }
+
+    /// Turn on TOFU pairing. `required` rejects `hello` without a valid token;
+    /// `file` persists the paired frames (token hashes only).
+    pub fn set_pairing(&mut self, required: bool, file: Option<std::path::PathBuf>) {
+        let mode = if required {
+            pairing::PairingMode::Required
+        } else {
+            pairing::PairingMode::Open
+        };
+        self.pairing = pairing::Pairing::new(mode, file);
     }
 
     pub(crate) fn chat(&self) -> Option<SharedChat> {
@@ -562,6 +588,7 @@ pub async fn serve_with(listener: TcpListener, state: AppState) -> std::io::Resu
         loop {
             interval.tick().await;
             ticking.tick_messages();
+            ticking.pairing().sweep();
         }
     });
     axum::serve(listener, router(state)).await
@@ -574,8 +601,20 @@ async fn frame_socket(State(state): State<AppState>, ws: WebSocketUpgrade) -> im
     let backend = state.backend.clone();
     let layouts = state.layouts.clone();
     let feeds = state.feeds.clone();
+    let pairing = state.pairing();
     ws.on_upgrade(move |socket| {
-        session::run(socket, directory, inbox, catalog, backend, layouts, feeds)
+        session::run(
+            socket,
+            session::SessionContext {
+                directory,
+                inbox,
+                catalog,
+                backend,
+                layouts,
+                feeds,
+                pairing,
+            },
+        )
     })
 }
 

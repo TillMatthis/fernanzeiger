@@ -254,6 +254,8 @@ mod tests {
             protocol_version: 1,
             screen: Screen { width, height },
             features: features.iter().map(|name| (*name).to_string()).collect(),
+            token: None,
+            pair: false,
         }
     }
 

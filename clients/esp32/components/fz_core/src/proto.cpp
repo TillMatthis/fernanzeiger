@@ -1,5 +1,6 @@
 #include "fz/proto.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -51,6 +52,7 @@ constexpr Named<ErrorCode> kErrorCodes[] = {
     {ErrorCode::UnknownCommand, "unknown_command"},
     {ErrorCode::WrongDirection, "wrong_direction"},
     {ErrorCode::SeqGap, "seq_gap"},
+    {ErrorCode::NotPaired, "not_paired"},
 };
 
 template <class E, std::size_t N>
@@ -296,9 +298,10 @@ constexpr std::size_t kMaxFeatures = 32;
 Hello parse_hello(const json::Value& body, Err& err) {
   Hello out;
   Obj obj(body, err, "body");
-  obj.fields({"frame_id", "app_version", "protocol_version", "screen", "features"},
+  obj.fields({"frame_id", "app_version", "protocol_version", "screen", "features", "token", "pair"},
              {"frame_id", "app_version", "protocol_version", "screen"});
   obj.deny_null("features");
+  obj.deny_null("token");
   if (!obj.ok()) return out;
   out.frame_id = obj.text("frame_id");
   out.app_version = obj.text("app_version");
@@ -327,14 +330,68 @@ Hello parse_hello(const json::Value& body, Err& err) {
       }
     }
   }
+  if (obj.has("token")) {
+    std::string token = obj.text("token");
+    if (token.empty() || token.size() > 128) err.fail("token must be 1..=128 characters");
+    if (!err.failed()) out.token = std::move(token);
+  }
+  if (obj.has("pair")) out.pair = obj.boolean("pair");
+  return out;
+}
+
+Pair parse_pair(const json::Value& body, Err& err) {
+  Pair out;
+  Obj obj(body, err, "body");
+  obj.fields({"code"}, {"code"});
+  if (!obj.ok()) return out;
+  out.code = obj.text("code");
+  if (out.code.empty() || out.code.size() > 8) err.fail("code must be 1..=8 characters");
+  return out;
+}
+
+PairingPending parse_pairing_pending(const json::Value& body, Err& err) {
+  PairingPending out;
+  Obj obj(body, err, "body");
+  obj.fields({"expires_in_s"}, {"expires_in_s"});
+  if (!obj.ok()) return out;
+  out.expires_in_s = obj.integer("expires_in_s");
+  if (!err.failed() && out.expires_in_s <= 0) err.fail("expires_in_s must be positive");
+  return out;
+}
+
+PairingFailed parse_pairing_failed(const json::Value& body, Err& err) {
+  PairingFailed out;
+  Obj obj(body, err, "body");
+  obj.fields({"reason", "attempts_left"}, {"reason", "attempts_left"});
+  if (!obj.ok()) return out;
+  out.reason = obj.text("reason");
+  out.attempts_left = static_cast<std::uint32_t>(obj.integer("attempts_left"));
+  return out;
+}
+
+Paired parse_paired(const json::Value& body, Err& err) {
+  Paired out;
+  Obj obj(body, err, "body");
+  obj.fields({"token"}, {"token"});
+  if (!obj.ok()) return out;
+  out.token = obj.text("token");
+  if (out.token.empty()) err.fail("token must not be empty");
+  return out;
+}
+
+PairingExpired parse_pairing_expired(const json::Value& body, Err& err) {
+  PairingExpired out;
+  Obj obj(body, err, "body");
+  obj.fields({}, {});
   return out;
 }
 
 Command parse_command(const json::Value& body, Err& err) {
   Command out;
   Obj obj(body, err, "body");
-  obj.fields({"request_id", "name", "entity_id", "service", "data"},
+  obj.fields({"request_id", "name", "entity_id", "service", "data", "confirm"},
              {"request_id", "name", "entity_id", "service", "data"});
+  obj.deny_null("confirm");
   if (!obj.ok()) return out;
   out.request_id = obj.text("request_id");
   out.name = obj.text("name");
@@ -347,6 +404,7 @@ Command parse_command(const json::Value& body, Err& err) {
       out.data = *data;
     }
   }
+  if (obj.has("confirm")) out.confirm = obj.boolean("confirm");
   return out;
 }
 
@@ -697,7 +755,8 @@ ParseResult parse_document(const json::Value& root, bool from_hub) {
   std::string type = envelope.text("t");
   if (err.failed()) return failure(err.message);
   if (from_hub &&
-      (type == "hello" || type == "command" || type == "event" || type == "message_ack")) {
+      (type == "hello" || type == "command" || type == "pair" || type == "event" ||
+       type == "message_ack")) {
     return failure("wrong_direction");
   }
   std::int64_t seq = envelope.integer("seq");
@@ -713,6 +772,16 @@ ParseResult parse_document(const json::Value& root, bool from_hub) {
     out.message = parse_hello(*body, err);
   } else if (type == "command") {
     out.message = parse_command(*body, err);
+  } else if (type == "pair") {
+    out.message = parse_pair(*body, err);
+  } else if (type == "pairing_pending") {
+    out.message = parse_pairing_pending(*body, err);
+  } else if (type == "pairing_failed") {
+    out.message = parse_pairing_failed(*body, err);
+  } else if (type == "paired") {
+    out.message = parse_paired(*body, err);
+  } else if (type == "pairing_expired") {
+    out.message = parse_pairing_expired(*body, err);
   } else if (type == "snapshot") {
     out.message = parse_snapshot(*body, err);
   } else if (type == "entity_delta") {
@@ -815,6 +884,8 @@ struct BodyWriter {
       for (const std::string& feature : m.features) list.push(text_value(feature));
       obj.set("features", std::move(list));
     }
+    if (m.token) obj.set("token", text_value(*m.token));
+    if (m.pair) obj.set("pair", json::Value::boolean(true));
     return obj;
   }
   json::Value operator()(const Command& m) const {
@@ -824,8 +895,31 @@ struct BodyWriter {
     obj.set("entity_id", text_value(m.entity_id));
     obj.set("service", text_value(m.service));
     obj.set("data", m.data);
+    if (m.confirm) obj.set("confirm", json::Value::boolean(true));
     return obj;
   }
+  json::Value operator()(const Pair& m) const {
+    json::Value obj = json::Value::object();
+    obj.set("code", text_value(m.code));
+    return obj;
+  }
+  json::Value operator()(const PairingPending& m) const {
+    json::Value obj = json::Value::object();
+    obj.set("expires_in_s", json::Value::integer(m.expires_in_s));
+    return obj;
+  }
+  json::Value operator()(const PairingFailed& m) const {
+    json::Value obj = json::Value::object();
+    obj.set("reason", text_value(m.reason));
+    obj.set("attempts_left", json::Value::integer(m.attempts_left));
+    return obj;
+  }
+  json::Value operator()(const Paired& m) const {
+    json::Value obj = json::Value::object();
+    obj.set("token", text_value(m.token));
+    return obj;
+  }
+  json::Value operator()(const PairingExpired&) const { return json::Value::object(); }
   json::Value operator()(const Snapshot& m) const {
     json::Value obj = json::Value::object();
     obj.set("entities", entities_value(m.entities));
@@ -980,6 +1074,11 @@ const char* type_name(const Message& message) {
   struct Namer {
     const char* operator()(const Hello&) const { return "hello"; }
     const char* operator()(const Command&) const { return "command"; }
+    const char* operator()(const Pair&) const { return "pair"; }
+    const char* operator()(const PairingPending&) const { return "pairing_pending"; }
+    const char* operator()(const PairingFailed&) const { return "pairing_failed"; }
+    const char* operator()(const Paired&) const { return "paired"; }
+    const char* operator()(const PairingExpired&) const { return "pairing_expired"; }
     const char* operator()(const Snapshot&) const { return "snapshot"; }
     const char* operator()(const EntityDelta&) const { return "entity_delta"; }
     const char* operator()(const Ack&) const { return "ack"; }
@@ -1023,5 +1122,26 @@ json::Value to_json(const Envelope& envelope) {
 }
 
 std::string serialize(const Envelope& envelope) { return json::dump(to_json(envelope)); }
+
+bool is_critical_entity(std::string_view entity_id) {
+  std::string id;
+  id.reserve(entity_id.size());
+  for (char c : entity_id) id.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  return id.rfind("lock.", 0) == 0 || id.rfind("alarm_control_panel.", 0) == 0 ||
+         id.find("garage") != std::string::npos || id.find("auto.") != std::string::npos ||
+         id.find("fahrzeug") != std::string::npos || id.find("tor.") != std::string::npos;
+}
+
+bool is_critical_service(std::string_view service, std::string_view entity_id) {
+  std::string_view domain = service.substr(0, service.find('.'));
+  if (domain == "lock" || domain == "alarm_control_panel") return true;
+  if (is_critical_entity(entity_id)) return true;
+  if (domain == "cover") {
+    std::string id(entity_id);
+    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (id.find("tor") != std::string::npos) return true;
+  }
+  return false;
+}
 
 }  // namespace fz::proto

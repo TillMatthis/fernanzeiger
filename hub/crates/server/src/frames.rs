@@ -59,6 +59,8 @@ pub(crate) fn hello_of(info: &FrameInfo) -> Hello {
             height: info.height,
         },
         features: info.features.clone(),
+        token: None,
+        pair: false,
     }
 }
 
@@ -311,6 +313,8 @@ mod tests {
                 height: 800,
             },
             features: Vec::new(),
+            token: None,
+            pair: false,
         }
     }
 

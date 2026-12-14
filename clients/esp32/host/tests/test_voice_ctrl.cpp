@@ -29,6 +29,18 @@ TEST_CASE("voice_ctrl: audio url from frame ws") {
   CHECK_FALSE(audio_websocket_url("not-a-url", "tok", "id"));
 }
 
+TEST_CASE("voice_ctrl: with a paired frame token the URL carries no secret and auth goes in-band") {
+  auto url = audio_websocket_url("ws://192.0.2.103:8787/frame", "", "wand-7zoll-hochkant",
+                                 "frame-token-123");
+  REQUIRE(url);
+  CHECK(*url == "ws://192.0.2.103:8787/audio?frame_id=wand-7zoll-hochkant");
+  CHECK(make_auth("frame-token-123") == "{\"t\":\"auth\",\"token\":\"frame-token-123\"}");
+  // Legacy: shared audio token in the query when there is no frame token.
+  auto legacy = audio_websocket_url("ws://192.0.2.103:8787/frame", "dev-audio-token", "id");
+  REQUIRE(legacy);
+  CHECK(*legacy == "ws://192.0.2.103:8787/audio?token=dev-audio-token&frame_id=id");
+}
+
 TEST_CASE("voice_ctrl: stereo mono round trip") {
   const std::int16_t stereo[] = {100, 200, -100, -50};
   std::int16_t mono[2] = {};

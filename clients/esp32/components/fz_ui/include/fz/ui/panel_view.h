@@ -96,6 +96,7 @@ struct Intent {
   client::CoverOp op = client::CoverOp::Open;
   int value = 0;
   bool release = false;
+  bool confirmed = false;  // the user answered the critical-action confirm dialog
 };
 
 class PanelView {

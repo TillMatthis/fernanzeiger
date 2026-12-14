@@ -154,6 +154,13 @@ pub(crate) struct DeleteParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct FrameIdParams {
+    /// The frame id from a hello, e.g. the one list_pairing shows as pending.
+    frame_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ServiceParams {
     /// Home Assistant entity id, for example "light.kitchen".
     entity_id: String,
@@ -315,6 +322,51 @@ impl HubTools {
         Ok(reply(
             api::call_service(&self.state, &to_value(&params)?).await,
         ))
+    }
+
+    #[tool(
+        description = "List frames waiting for pairing approval and frames already paired. Pairing codes are never listed here.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_pairing(&self) -> CallToolResult {
+        reply(api::list_pairing(&self.state))
+    }
+
+    #[tool(
+        description = "Approve a pending frame for pairing. Returns a one-time 6-digit code, shown once: the user types it on the frame's keypad, the frame sends `pair`, and the hub issues its token."
+    )]
+    async fn approve_pairing(
+        &self,
+        Parameters(params): Parameters<FrameIdParams>,
+    ) -> CallToolResult {
+        reply(api::approve_pairing(&self.state, &params.frame_id))
+    }
+
+    #[tool(
+        description = "Reject a pending pairing request. The frame is unpaired and must start joining again.",
+        annotations(destructive_hint = true)
+    )]
+    async fn reject_pairing(
+        &self,
+        Parameters(params): Parameters<FrameIdParams>,
+    ) -> CallToolResult {
+        reply(api::reject_pairing(&self.state, &params.frame_id))
+    }
+
+    #[tool(
+        description = "Revoke a paired frame: its token stops working immediately and it must pair again.",
+        annotations(destructive_hint = true)
+    )]
+    async fn revoke_frame(&self, Parameters(params): Parameters<FrameIdParams>) -> CallToolResult {
+        reply(api::revoke_frame(&self.state, &params.frame_id))
+    }
+
+    #[tool(
+        description = "Issue a fresh token for a paired frame. Returns it once; the old token stops working and the frame must store the new one (re-pair).",
+        annotations(destructive_hint = true)
+    )]
+    async fn rotate_frame(&self, Parameters(params): Parameters<FrameIdParams>) -> CallToolResult {
+        reply(api::rotate_frame(&self.state, &params.frame_id))
     }
 
     #[tool(

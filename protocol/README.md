@@ -27,14 +27,19 @@ There is no timestamp, auth token, or sender id on the envelope. The frame id is
 
 The real bodies are the fixtures. Each file is one message. Sequence numbers in those files are examples, not one combined transcript. The frame's `hello` at `seq` 1 and the hub's `snapshot` at `seq` 1 are different counters.
 
-The frame opens the socket. There is no auth token. The network is the trust boundary: a trusted LAN, or a Tailscale tailnet.
+The frame opens the socket. With `FERNANZEIGER_PAIRING=required` the hub requires TOFU pairing: a frame first sends `hello` with `pair: true`, the user approves the pending frame in the admin frontend (`/api/v1/pairing`), and the frame sends `pair` with the one-time code shown there; the hub answers `paired` with a per-frame token that every later `hello` (and `/audio`) must present. With `FERNANZEIGER_PAIRING=open` (legacy default) any `hello` is accepted and the network is the trust boundary: a trusted LAN, or a Tailscale tailnet. Either way a `command` before an accepted `hello` is `not_paired`, and a critical service call (locks, alarms, garage, vehicles) needs `confirm: true`.
 
 ## Messages
 
 | `t` | Direction | Body |
 | --- | --- | --- |
-| `hello` | frame → hub | `frame_id`, `app_version`, `protocol_version`, `screen` (`width`, `height`, both ≥ 1). `protocol_version` must equal envelope `v`. Optional `features`: see below. |
-| `command` | frame → hub | `request_id`, `name`, `entity_id`, `service`, `data`. v1 allows one name: `call_service`. `data` is an object and may be `{}`. |
+| `hello` | frame → hub | `frame_id`, `app_version`, `protocol_version`, `screen` (`width`, `height`, both ≥ 1). `protocol_version` must equal envelope `v`. Optional `features`: see below. Optional `token` (the paired token) and `pair` (start pairing). |
+| `command` | frame → hub | `request_id`, `name`, `entity_id`, `service`, `data`. v1 allows one name: `call_service`. `data` is an object and may be `{}`. Optional `confirm: true` after the user confirmed on the frame; required for critical services. Only valid after an accepted `hello`. |
+| `pair` | frame → hub | `code`: the one-time 6-digit code the admin frontend showed after approval. Answer to `pairing_pending`. |
+| `pairing_pending` | hub → frame | `expires_in_s`: seconds until the pending entry expires. |
+| `pairing_failed` | hub → frame | `reason`, `attempts_left`. Sent on a wrong `pair` code; the socket stays open. |
+| `paired` | hub → frame | `token`: the per-frame token, sent exactly once. The frame persists it and presents it in every future `hello`. |
+| `pairing_expired` | hub → frame | Empty body. The pending entry expired or ran out of attempts; the frame is unpaired and starts again with `hello` + `pair`. The hub closes the socket. |
 | `snapshot` | hub → frame | `entities` (full list, possibly empty) and `layout`. |
 | `entity_delta` | hub → frame | `entities` that changed since the last snapshot or delta. |
 | `ack` | hub → frame | `request_id`, `ok`. When `ok` is false, `error` is a non-empty string and the frame rolls the optimistic change back. When `ok` is true, `error` is omitted. `ack.json` is the failure shape. `ack_ok.json` is the success shape. |
@@ -158,10 +163,10 @@ The hub speaks version 1 only.
 3. A missing `v`, or any other envelope the hub cannot read, is `malformed`, not a version mismatch.
 4. If the envelope is v1 but `hello.protocol_version` disagrees, the hub replies `inconsistent_version` with `peer_v` set to the body value and does not register the frame.
 5. `seq` 0 is `reserved_seq`. The socket stays open. This is checked after direction, so a hub-to-frame message with `seq` 0 is `wrong_direction`.
-6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `forecast`, `calendar`, `theme`, `assistant`, `message_show`, `message_clear`, `play_sound`, `speak_start`, `speak_done`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello`, `command`, `event`, and `message_ack` the same way.
+6. A hub-to-frame `t` received by the hub (`snapshot`, `entity_delta`, `ack`, `alert`, `config`, `forecast`, `calendar`, `theme`, `assistant`, `message_show`, `message_clear`, `play_sound`, `speak_start`, `speak_done`, `pairing_pending`, `pairing_failed`, `paired`, `pairing_expired`, `error`) is `wrong_direction`, including when the body is junk. The frame's `parseFromHub` rejects `hello`, `command`, `pair`, `event`, and `message_ack` the same way.
 7. After a message is accepted, `SeqGate` requires the next `seq` to be exactly one higher than the last accepted value, starting at 1. A gap or a replay is `seq_gap`. The gate does not advance. `0` never reaches the gate.
 8. `malformed`, `unknown_type`, and `unknown_command` are replied to and the socket stays open.
 
-The hub then closes the WebSocket after `version_mismatch`, `inconsistent_version`, `wrong_direction`, or `seq_gap`.
+The hub then closes the WebSocket after `version_mismatch`, `inconsistent_version`, `wrong_direction`, `seq_gap`, or `not_paired`.
 
 The frame treats `version_mismatch` and `inconsistent_version` as the end of the session and does not reconnect claiming the same version. A dropped socket, `seq_gap`, or `wrong_direction` starts a new connection whose counters begin at 1. `ProtocolJson.parse` accepts only v1.

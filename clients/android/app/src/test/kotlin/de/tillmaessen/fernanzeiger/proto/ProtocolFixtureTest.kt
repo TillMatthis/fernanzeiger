@@ -24,7 +24,7 @@ class ProtocolFixtureTest {
             assertTrue(parsed.seq >= 1L)
             val expectedType = if (name == "ack_ok.json") "ack" else name.removeSuffix(".json")
             assertEquals(expectedType, parsed.t)
-            if (name == "hello.json" || name == "command.json" || name == "event.json" || name == "message_ack.json") {
+            if (name == "hello.json" || name == "command.json" || name == "pair.json" || name == "event.json" || name == "message_ack.json") {
                 val rejected = runCatching { ProtocolJson.parseFromHub(raw) }.exceptionOrNull()
                 assertTrue(rejected is ProtocolException)
                 assertEquals("wrong_direction", rejected?.message)
@@ -236,6 +236,26 @@ class ProtocolFixtureTest {
                 assertEquals("unsupported protocol version", error.text)
                 assertEquals(2, error.peerV)
             }
+            "pair.json" -> {
+                val pair = envelope.message as Message.Pair
+                assertEquals("123456", pair.code)
+            }
+            "pairing_pending.json" -> {
+                val pending = envelope.message as Message.PairingPending
+                assertEquals(600L, pending.expiresInS)
+            }
+            "pairing_failed.json" -> {
+                val failed = envelope.message as Message.PairingFailed
+                assertEquals("wrong_code", failed.reason)
+                assertEquals(4, failed.attemptsLeft)
+            }
+            "paired.json" -> {
+                val paired = envelope.message as Message.Paired
+                assertEquals("0123456789abcdef0123456789abcdef", paired.token)
+            }
+            "pairing_expired.json" -> {
+                assertTrue(envelope.message is Message.PairingExpired)
+            }
             else -> error("unexpected fixture $name")
         }
     }
@@ -257,6 +277,11 @@ class ProtocolFixtureTest {
             "message_ack.json",
             "message_clear.json",
             "message_show.json",
+            "pair.json",
+            "paired.json",
+            "pairing_expired.json",
+            "pairing_failed.json",
+            "pairing_pending.json",
             "play_sound.json",
             "snapshot.json",
             "speak_done.json",

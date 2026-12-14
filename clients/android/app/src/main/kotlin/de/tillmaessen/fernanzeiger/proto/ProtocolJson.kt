@@ -42,7 +42,7 @@ object ProtocolJson {
             throw ProtocolException("unsupported protocol version $version")
         }
         val type = root.requireText("t")
-        if (type == "hello" || type == "command" || type == "event" || type == "message_ack") {
+        if (type == "hello" || type == "command" || type == "pair" || type == "event" || type == "message_ack") {
             throw ProtocolException("wrong_direction")
         }
         return parse(raw)
@@ -83,6 +83,11 @@ object ProtocolJson {
             "speak_start" -> parseSpeakStart(body)
             "speak_done" -> parseSpeakDone(body)
             "error" -> parseError(body)
+            "pair" -> parsePair(body)
+            "pairing_pending" -> parsePairingPending(body)
+            "pairing_failed" -> parsePairingFailed(body)
+            "paired" -> parsePaired(body)
+            "pairing_expired" -> parsePairingExpired(body)
             else -> throw ProtocolException("unknown message type $type")
         }
     }
@@ -301,6 +306,34 @@ object ProtocolJson {
         )
     }
 
+    private fun parsePair(body: JSONObject): Message.Pair {
+        body.requireFields(setOf("code"), setOf("code"))
+        return Message.Pair(code = body.requireText("code"))
+    }
+
+    private fun parsePairingPending(body: JSONObject): Message.PairingPending {
+        body.requireFields(setOf("expires_in_s"), setOf("expires_in_s"))
+        return Message.PairingPending(expiresInS = body.requireLong("expires_in_s"))
+    }
+
+    private fun parsePairingFailed(body: JSONObject): Message.PairingFailed {
+        body.requireFields(setOf("reason", "attempts_left"), setOf("reason", "attempts_left"))
+        return Message.PairingFailed(
+            reason = body.requireText("reason"),
+            attemptsLeft = body.requireInt("attempts_left"),
+        )
+    }
+
+    private fun parsePaired(body: JSONObject): Message.Paired {
+        body.requireFields(setOf("token"), setOf("token"))
+        return Message.Paired(token = body.requireText("token"))
+    }
+
+    private fun parsePairingExpired(body: JSONObject): Message.PairingExpired {
+        body.requireFields(emptySet(), emptySet())
+        return Message.PairingExpired
+    }
+
     private fun bodyOf(message: Message): JSONObject {
         return when (message) {
             is Message.Hello -> JSONObject()
@@ -394,6 +427,16 @@ object ProtocolJson {
                 .put("code", message.code.wire)
                 .put("text", message.text)
                 .also { obj -> message.peerV?.let { obj.put("peer_v", it) } }
+            is Message.Pair -> JSONObject()
+                .put("code", message.code)
+            is Message.PairingPending -> JSONObject()
+                .put("expires_in_s", message.expiresInS)
+            is Message.PairingFailed -> JSONObject()
+                .put("reason", message.reason)
+                .put("attempts_left", message.attemptsLeft)
+            is Message.Paired -> JSONObject()
+                .put("token", message.token)
+            is Message.PairingExpired -> JSONObject()
         }
     }
 }

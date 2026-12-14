@@ -10,6 +10,7 @@ struct DeviceConfig {
   std::string wifi_password;
   std::string hub_url;   // empty: discover via mDNS
   std::string frame_id;
+  std::string frame_token;  // token the hub issued after pairing; empty: not paired yet
   std::string audio_token;  // empty: no `/audio` (tap-to-talk off)
   std::string api_token;    // bearer for /api/v1 (firmware OTA); empty: no auth header
   int audio_listen_ms = 8000;

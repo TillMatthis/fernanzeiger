@@ -47,6 +47,10 @@ std::string make_end_of_speech() { return "{\"t\":\"end_of_speech\"}"; }
 
 std::string make_playback_done() { return "{\"t\":\"playback_done\"}"; }
 
+std::string make_auth(std::string_view token) {
+  return std::string("{\"t\":\"auth\",\"token\":\"") + json_escape(token) + "\"}";
+}
+
 bool parse_ctrl(std::string_view json, CtrlMessage* out) {
   if (out == nullptr) return false;
   *out = CtrlMessage{};
@@ -92,14 +96,23 @@ bool parse_ctrl(std::string_view json, CtrlMessage* out) {
 }
 
 std::optional<std::string> audio_websocket_url(std::string_view frame_ws_url, std::string_view token,
-                                               std::string_view frame_id) {
-  if (token.empty() || frame_id.empty()) return std::nullopt;
+                                               std::string_view frame_id,
+                                               std::string_view frame_token) {
+  if (frame_id.empty()) return std::nullopt;
+  // With a paired frame token the secret never goes into the URL (logs!); it is
+  // sent in-band after connect. Legacy: the shared audio token in the query.
+  if (frame_token.empty() && token.empty()) return std::nullopt;
   fz::hub::ParsedUrl parsed;
   if (!fz::hub::parse_ws_url(frame_ws_url, &parsed)) return std::nullopt;
   char query[512];
-  std::snprintf(query, sizeof(query), "/audio?token=%.*s&frame_id=%.*s",
-                static_cast<int>(token.size()), token.data(), static_cast<int>(frame_id.size()),
-                frame_id.data());
+  if (frame_token.empty()) {
+    std::snprintf(query, sizeof(query), "/audio?token=%.*s&frame_id=%.*s",
+                  static_cast<int>(token.size()), token.data(), static_cast<int>(frame_id.size()),
+                  frame_id.data());
+  } else {
+    std::snprintf(query, sizeof(query), "/audio?frame_id=%.*s",
+                  static_cast<int>(frame_id.size()), frame_id.data());
+  }
   std::string host = parsed.host;
   if (host.find(':') != std::string::npos && host.front() != '[') host = "[" + host + "]";
   const char* scheme = parsed.tls ? "wss://" : "ws://";

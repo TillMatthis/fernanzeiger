@@ -680,3 +680,99 @@ TEST_CASE("session: a template that arrives after the snapshot shows the states 
   CHECK(faces["home/licht_gruppe_1"].dimmer);
   CHECK(faces["home/licht_gruppe_1"].brightness == 178);
 }
+
+TEST_CASE("session: without a token the hello asks to pair, and pairing completes") {
+  Session s(panel());
+  s.begin_connect();
+  s.connection_opened();
+  auto sent = sends(s.take_actions());
+  REQUIRE(sent.size() == 1);
+  auto hello = proto::parse(sent[0].text);
+  REQUIRE(hello.ok());
+  const auto& hello_body = std::get<proto::Hello>(hello.envelope->message);
+  CHECK_FALSE(hello_body.token.has_value());
+  CHECK(hello_body.pair);
+  CHECK_FALSE(s.has_frame_token());
+
+  ScriptedHub hub;
+  s.on_text(hub.text(proto::PairingPending{600}));
+  CHECK(s.pairing_pending());
+  CHECK(find_event<PairingPendingReceived>(s.take_events()) != nullptr);
+
+  // The user types the code on the settings page.
+  CHECK(s.send_pair("123456"));
+  auto sent_pair = sends(s.take_actions());
+  REQUIRE(sent.size() == 1);
+  auto pair_msg = proto::parse(sent_pair[0].text);
+  REQUIRE(pair_msg.ok());
+  CHECK(std::get<proto::Pair>(pair_msg.envelope->message).code == "123456");
+
+  // Wrong code first: pairing_failed, still open.
+  s.on_text(hub.text(proto::PairingFailed{"wrong_code", 4}));
+  auto events = s.take_events();
+  auto* failed = find_event<PairingFailedReceived>(events);
+  REQUIRE(failed != nullptr);
+  CHECK(failed->attempts_left == 4);
+
+  // Right code: paired, the token is handed to the persist callback.
+  std::string saved;
+  s.set_on_paired([&](std::string token) { saved = token; });
+  s.on_text(hub.text(proto::Paired{"0123456789abcdef0123456789abcdef"}));
+  CHECK(find_event<PairedReceived>(s.take_events()) != nullptr);
+  CHECK(saved == "0123456789abcdef0123456789abcdef");
+  CHECK(s.has_frame_token());
+  CHECK_FALSE(s.pairing_pending());
+
+  // The next hello presents the token, no pair flag.
+  s.begin_connect();
+  s.connection_opened();
+  auto sent2 = sends(s.take_actions());
+  auto hello2 = proto::parse(sent2[0].text);
+  const auto& body2 = std::get<proto::Hello>(hello2.envelope->message);
+  REQUIRE(body2.token.has_value());
+  CHECK(*body2.token == saved);
+  CHECK_FALSE(body2.pair);
+}
+
+TEST_CASE("session: a not_paired error holds the link and tells the UI") {
+  Session s(panel());
+  s.begin_connect();
+  s.connection_opened();
+  s.take_actions();
+  ScriptedHub hub;
+  proto::Error err;
+  err.code = proto::ErrorCode::NotPaired;
+  err.text = "pairing required";
+  s.on_text(hub.text(err));
+  CHECK(find_event<NotPairedReceived>(s.take_events()) != nullptr);
+  CHECK(s.held());
+  // A close goes out, but no redial: the settings page drives pairing instead.
+  auto actions = s.take_actions();
+  CHECK_FALSE(has_kind(actions, Action::Kind::Dial));
+}
+
+TEST_CASE("session: pairing_expired returns the frame to unpaired") {
+  Session s(panel());
+  s.begin_connect();
+  s.connection_opened();
+  s.take_actions();
+  ScriptedHub hub;
+  s.on_text(hub.text(proto::PairingPending{600}));
+  s.on_text(hub.text(proto::PairingExpired{}));
+  CHECK(find_event<PairingExpiredReceived>(s.take_events()) != nullptr);
+  CHECK_FALSE(s.pairing_pending());
+  CHECK_FALSE(s.has_frame_token());
+}
+
+TEST_CASE("proto: critical services are lock, alarm, garage, vehicle") {
+  CHECK(proto::is_critical_service("lock.unlock", "lock.haustuer"));
+  CHECK(proto::is_critical_service("alarm_control_panel.alarm_arm_home", "alarm_control_panel.haus"));
+  CHECK(proto::is_critical_service("cover.open", "cover.garage"));
+  CHECK(proto::is_critical_service("cover.open", "cover.garagentor"));
+  CHECK(proto::is_critical_service("light.turn_on", "auto.zuhause"));
+  CHECK(proto::is_critical_service("cover.open", "cover.tor_einfahrt"));
+  CHECK_FALSE(proto::is_critical_service("light.turn_on", "light.kueche"));
+  CHECK_FALSE(proto::is_critical_service("light.turn_on", "light.auto_flk"));
+  CHECK_FALSE(proto::is_critical_service("cover.open", "cover.haustuer"));
+  CHECK_FALSE(proto::is_critical_service("cover.open", "cover.rolladen_wohnzimmer"));
+}

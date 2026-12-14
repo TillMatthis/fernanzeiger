@@ -1,0 +1,9 @@
+{
+  "t": "pairing_failed",
+  "v": 1,
+  "seq": 3,
+  "body": {
+    "reason": "wrong_code",
+    "attempts_left": 4
+  }
+}

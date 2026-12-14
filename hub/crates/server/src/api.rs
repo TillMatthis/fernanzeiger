@@ -83,8 +83,147 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
                 .delete(delete_template_route),
         )
         .route("/api/v1/events", get(events))
+        .route("/api/v1/pairing", get(pairing_route))
+        .route(
+            "/api/v1/pairing/:frame_id/approve",
+            post(approve_pairing_route),
+        )
+        .route(
+            "/api/v1/pairing/:frame_id/reject",
+            post(reject_pairing_route),
+        )
+        .route("/api/v1/frames/:id/revoke", post(revoke_frame_route))
+        .route("/api/v1/frames/:id/rotate", post(rotate_frame_route))
         .merge(crate::firmware::routes())
         .merge(crate::mcp::routes(state))
+}
+
+/// Pending pairing requests and paired frames. Codes are never listed; they
+/// are returned once by `approve`.
+pub(crate) fn list_pairing(state: &AppState) -> ApiOutcome {
+    let pairing = state.pairing();
+    ApiOutcome::ok(json!({
+        "ok": true,
+        "pairing_required": pairing.requires_token(),
+        "pending": pairing.list_pending().into_iter().map(|p| json!({
+            "frame_id": p.frame_id,
+            "app_version": p.app_version,
+            "screen": {"width": p.width, "height": p.height},
+            "created_at_ms": p.created_at_ms,
+            "expires_in_s": p.expires_in_s,
+            "approved": p.approved,
+            "attempts_left": p.attempts_left,
+        })).collect::<Vec<_>>(),
+        "paired": pairing.list_paired().into_iter().map(|p| json!({
+            "frame_id": p.frame_id,
+            "app_version": p.app_version,
+            "screen": {"width": p.width, "height": p.height},
+            "approved_at_ms": p.approved_at_ms,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Approve a pending frame: returns the one-time code to show to the user,
+/// who types it on the frame's keypad. `404` when nothing is pending.
+pub(crate) fn approve_pairing(state: &AppState, frame_id: &str) -> ApiOutcome {
+    match state.pairing().approve(frame_id) {
+        Some((code, expires_in_s)) => ApiOutcome::ok(json!({
+            "ok": true,
+            "frame_id": frame_id,
+            "code": code,
+            "expires_in_s": expires_in_s,
+        })),
+        None => ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "text": "no pending pairing request for this frame"}),
+        ),
+    }
+}
+
+/// Reject a pending frame: it is unpaired and must start joining again.
+pub(crate) fn reject_pairing(state: &AppState, frame_id: &str) -> ApiOutcome {
+    if state.pairing().reject(frame_id) {
+        ApiOutcome::ok(json!({"ok": true, "frame_id": frame_id}))
+    } else {
+        ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "frame_id": frame_id}),
+        )
+    }
+}
+
+/// Revoke a paired frame: its token stops working immediately.
+pub(crate) fn revoke_frame(state: &AppState, frame_id: &str) -> ApiOutcome {
+    if state.pairing().revoke(frame_id) {
+        ApiOutcome::ok(json!({"ok": true, "frame_id": frame_id}))
+    } else {
+        ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "frame_id": frame_id}),
+        )
+    }
+}
+
+/// Issue a fresh token for a paired frame; returned once, the old one dies.
+pub(crate) fn rotate_frame(state: &AppState, frame_id: &str) -> ApiOutcome {
+    match state.pairing().rotate(frame_id) {
+        Some(token) => ApiOutcome::ok(json!({"ok": true, "frame_id": frame_id, "token": token})),
+        None => ApiOutcome::fail(
+            StatusCode::NOT_FOUND,
+            json!({"ok": false, "error": "not_found", "frame_id": frame_id}),
+        ),
+    }
+}
+
+async fn pairing_route(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    list_pairing(&state).into_response()
+}
+
+async fn approve_pairing_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    approve_pairing(&state, &frame_id).into_response()
+}
+
+async fn reject_pairing_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    reject_pairing(&state, &frame_id).into_response()
+}
+
+async fn revoke_frame_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    revoke_frame(&state, &frame_id).into_response()
+}
+
+async fn rotate_frame_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(frame_id): Path<String>,
+) -> Response {
+    if let Some(response) = auth_failure(&state, &headers) {
+        return response;
+    }
+    rotate_frame(&state, &frame_id).into_response()
 }
 
 /// `None` when the request may go on. Otherwise the response to send: `404`

@@ -13,7 +13,8 @@ use fernanzeiger_core::Backend;
 use fernanzeiger_ha::{INVALID_SERVICE, NOT_CONFIGURED};
 use fernanzeiger_proto::{
     accept_inbound, Accept, Ack, Command, Decoded, EntityState, Envelope, ErrorBody, ErrorCode,
-    Hello, Message as Proto, SeqGate, FEATURE_ENTITY_UNITS, PROTOCOL_VERSION, SEQ_GAP_TEXT,
+    Hello, Message as Proto, Pair, Paired, PairingExpired, PairingFailed, PairingPending, SeqGate,
+    FEATURE_ENTITY_UNITS, PROTOCOL_VERSION, SEQ_GAP_TEXT,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
@@ -24,11 +25,53 @@ use crate::feeds::Feeds;
 use crate::frames::{FrameCue, FrameDirectory};
 use crate::inbox::Inbox;
 use crate::layout::Layouts;
+use crate::pairing::{PairCheck, Pairing};
 
 /// Outbound texts waiting on a slow frame. Pings share this bound.
 pub(crate) const OUTBOUND_QUEUE: usize = 16;
 
 const PROTOCOL_CLOSE: u16 = 1008;
+
+/// Ack error for a critical service call sent without `confirm`.
+pub(crate) const CRITICAL_NEEDS_CONFIRM: &str = "critical_needs_confirm";
+
+/// Critical house actions: locks, alarms, garage doors, vehicles. A raw
+/// `command` for one of these needs `confirm: true` (the frame showed the user
+/// a confirmation), mirroring the voice gate in `fernanzeiger_voice::router`.
+pub(crate) fn is_critical_service_call(command: &Command) -> bool {
+    let domain = command
+        .service
+        .split_once('.')
+        .map(|(d, _)| d)
+        .unwrap_or("");
+    if matches!(domain, "lock" | "alarm_control_panel") {
+        return true;
+    }
+    let entity = command.entity_id.trim().to_ascii_lowercase();
+    if entity.starts_with("lock.")
+        || entity.starts_with("alarm_control_panel.")
+        || entity.contains("garage")
+        || entity.contains("auto.")
+        || entity.contains("fahrzeug")
+        || entity.contains("tor.")
+    {
+        return true;
+    }
+    if domain == "cover" {
+        if entity.contains("tor") {
+            return true;
+        }
+        if command
+            .data
+            .get("device_class")
+            .and_then(|v| v.as_str())
+            .is_some_and(|c| c.eq_ignore_ascii_case("garage"))
+        {
+            return true;
+        }
+    }
+    false
+}
 
 enum Outbound {
     Text(String),
@@ -50,6 +93,16 @@ enum Action {
     Call(Command),
 }
 
+pub(crate) struct SessionContext {
+    pub(crate) directory: FrameDirectory,
+    pub(crate) inbox: Inbox,
+    pub(crate) catalog: Catalog,
+    pub(crate) backend: Option<std::sync::Arc<dyn Backend>>,
+    pub(crate) layouts: Layouts,
+    pub(crate) feeds: Feeds,
+    pub(crate) pairing: Pairing,
+}
+
 struct Session {
     tx: mpsc::Sender<Outbound>,
     inbound: SeqGate,
@@ -64,6 +117,9 @@ struct Session {
     frame_id: Option<String>,
     generation: Option<u64>,
     ready: bool,
+    pairing: Pairing,
+    /// The unpaired `hello` waiting for a `pair` answer, when pairing.
+    pending_hello: Option<Hello>,
     /// The frame listed `entity_units`: its entities carry `unit` and `device_class`.
     units: bool,
     /// When set, Snapshot / EntityDelta only include these ids (template live set).
@@ -101,34 +157,29 @@ impl Session {
 
     fn reply(&mut self, message: Proto) -> Action {
         match message {
-            Proto::Hello(hello) => {
-                self.register(&hello);
-                let config = self.layouts.config_for(&hello);
-                self.entity_allow = config.template.as_ref().map(|template| {
-                    template
-                        .live_set_entity_ids()
-                        .into_iter()
-                        .collect::<HashSet<_>>()
-                });
-                if let (Some(frame_id), Some(allow)) = (&self.frame_id, &self.entity_allow) {
-                    eprintln!(
-                        "frame {frame_id}: live-set snapshot scoped to {} entities",
-                        allow.len()
-                    );
-                }
-                let (generation, mut snapshot) = self.catalog.snapshot_parts();
-                filter_live_set(&mut snapshot.entities, self.entity_allow.as_ref());
-                self.seen = generation;
-                self.ready = true;
-                if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
-                    return Action::Stop;
-                }
-                if self.send_message(Proto::Config(config)) == Step::Stop {
-                    return Action::Stop;
-                }
-                step_action(self.send_feeds())
-            }
+            Proto::Hello(hello) => self.on_hello(hello),
+            Proto::Pair(pair) => self.on_pair(pair),
             Proto::Command(command) => {
+                // A command is only valid on an authenticated, registered session.
+                if !self.ready {
+                    return self.fail(ErrorCode::NotPaired, "hello (and pairing) first");
+                }
+                if is_critical_service_call(&command) && !command.confirm {
+                    if let Some(frame_id) = &self.frame_id {
+                        self.directory.publish_ack(
+                            frame_id,
+                            &command.request_id,
+                            false,
+                            Some(CRITICAL_NEEDS_CONFIRM),
+                        );
+                    }
+                    let ack = Ack {
+                        request_id: command.request_id.clone(),
+                        ok: false,
+                        error: Some(CRITICAL_NEEDS_CONFIRM.to_string()),
+                    };
+                    return step_action(self.send_message(Proto::Ack(ack)));
+                }
                 if let Some(frame_id) = &self.frame_id {
                     self.directory.publish_command(
                         frame_id,
@@ -153,6 +204,92 @@ impl Session {
             }
             _ => Action::Continue,
         }
+    }
+
+    /// A `hello` decides whether this session is a paired frame, a pairing
+    /// request, or (in legacy open mode) a plain connection.
+    fn on_hello(&mut self, hello: Hello) -> Action {
+        if let Some(token) = hello.token.clone() {
+            if self.pairing.token_valid(&hello.frame_id, &token) {
+                return self.complete_hello(hello);
+            }
+            return self.fail(ErrorCode::NotPaired, "unknown or revoked token");
+        }
+        if self.pairing.requires_token() {
+            if !hello.pair {
+                return self.fail(ErrorCode::NotPaired, "pairing required");
+            }
+            let pending = self.pairing.begin_pending(
+                &hello.frame_id,
+                &hello.app_version,
+                hello.screen.width,
+                hello.screen.height,
+            );
+            return match pending {
+                Some(expires_in_s) => {
+                    self.pending_hello = Some(hello);
+                    step_action(
+                        self.send_message(Proto::PairingPending(PairingPending { expires_in_s })),
+                    )
+                }
+                None => self.fail(ErrorCode::NotPaired, "already paired; present its token"),
+            };
+        }
+        self.complete_hello(hello)
+    }
+
+    /// A `pair` answer to `pairing_pending`: verify the code, issue the token.
+    fn on_pair(&mut self, pair: Pair) -> Action {
+        let Some(hello) = self.pending_hello.clone() else {
+            return self.fail(ErrorCode::NotPaired, "pair before hello");
+        };
+        match self.pairing.verify_pair(&hello.frame_id, &pair.code) {
+            Ok(token) => {
+                if self.send_message(Proto::Paired(Paired { token })) == Step::Stop {
+                    return Action::Stop;
+                }
+                self.complete_hello(hello)
+            }
+            Err(err) => {
+                if err.kind == PairCheck::WrongCode {
+                    return step_action(self.send_message(Proto::PairingFailed(PairingFailed {
+                        reason: "wrong_code".to_string(),
+                        attempts_left: err.attempts_left,
+                    })));
+                }
+                let _ = self.send_message(Proto::PairingExpired(PairingExpired {}));
+                Action::Stop
+            }
+        }
+    }
+
+    /// Authenticated `hello`: register the frame and send snapshot + config.
+    fn complete_hello(&mut self, hello: Hello) -> Action {
+        self.register(&hello);
+        let config = self.layouts.config_for(&hello);
+        self.entity_allow = config.template.as_ref().map(|template| {
+            template
+                .live_set_entity_ids()
+                .into_iter()
+                .collect::<HashSet<_>>()
+        });
+        if let (Some(frame_id), Some(allow)) = (&self.frame_id, &self.entity_allow) {
+            eprintln!(
+                "frame {frame_id}: live-set snapshot scoped to {} entities",
+                allow.len()
+            );
+        }
+        let (generation, mut snapshot) = self.catalog.snapshot_parts();
+        filter_live_set(&mut snapshot.entities, self.entity_allow.as_ref());
+        self.seen = generation;
+        self.ready = true;
+        if self.send_message(Proto::Snapshot(snapshot)) == Step::Stop {
+            return Action::Stop;
+        }
+        if self.send_message(Proto::Config(config)) == Step::Stop {
+            return Action::Stop;
+        }
+        step_action(self.send_feeds())
     }
 
     fn on_catalog(&mut self, event: CatalogEvent) -> Step {
@@ -368,15 +505,16 @@ fn step_action(step: Step) -> Action {
     }
 }
 
-pub(crate) async fn run(
-    socket: WebSocket,
-    directory: FrameDirectory,
-    inbox: Inbox,
-    catalog: Catalog,
-    backend: Option<std::sync::Arc<dyn Backend>>,
-    layouts: Layouts,
-    feeds: Feeds,
-) {
+pub(crate) async fn run(socket: WebSocket, ctx: SessionContext) {
+    let SessionContext {
+        directory,
+        inbox,
+        catalog,
+        backend,
+        layouts,
+        feeds,
+        pairing,
+    } = ctx;
     let (mut sink, mut stream) = socket.split();
     let (tx, mut rx) = mpsc::channel(OUTBOUND_QUEUE);
     let (cues, mut cue_rx) = mpsc::channel(OUTBOUND_QUEUE);
@@ -417,6 +555,8 @@ pub(crate) async fn run(
         frame_id: None,
         generation: None,
         ready: false,
+        pairing,
+        pending_hello: None,
         units: false,
         entity_allow: None,
         seen: 0,

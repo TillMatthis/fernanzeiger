@@ -117,6 +117,15 @@ pub struct Hello {
     /// Omitted when empty; unknown names are accepted and ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// The per-frame token the hub issued after pairing. Omitted by a frame
+    /// that has none yet; the hub then treats the `hello` as a pairing request
+    /// when `pair` is set, or rejects it when pairing is required.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// Ask the hub to start pairing: the frame wants to join and is waiting
+    /// for the user to approve it in the hub admin frontend.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pair: bool,
 }
 
 /// The client reads `config.profile`, the id of the screen profile the hub chose for it.
@@ -149,7 +158,52 @@ pub struct Command {
     pub entity_id: String,
     pub service: String,
     pub data: Value,
+    /// The user explicitly confirmed this call on the frame. Required for
+    /// critical services (locks, alarms, garage, vehicles); omitted otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
 }
+
+/// Frame → hub. Answer to a `pairing_pending`: the one-time code the hub's
+/// admin frontend showed to the user, typed on the frame's keypad.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pair {
+    pub code: String,
+}
+
+/// Hub → frame. A `hello` with `pair` was received; the frame is now pending
+/// approval. The user approves it in the hub admin frontend and types the
+/// shown code on the frame, which then sends `pair`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairingPending {
+    /// Seconds until the pending entry expires.
+    pub expires_in_s: u64,
+}
+
+/// Hub → frame. A `pair` code was wrong or the entry is gone; `attempts_left`
+/// reaches 0 when the entry is dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairingFailed {
+    pub reason: String,
+    pub attempts_left: u32,
+}
+
+/// Hub → frame. Pairing succeeded; `token` is the per-frame token to present
+/// in every future `hello` and on `/audio`. Sent exactly once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Paired {
+    pub token: String,
+}
+
+/// Hub → frame. The pending entry expired or ran out of attempts. The frame
+/// is unpaired again and must start joining from a fresh `hello` with `pair`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairingExpired {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -276,6 +330,7 @@ pub enum ErrorCode {
     UnknownCommand,
     WrongDirection,
     SeqGap,
+    NotPaired,
 }
 
 impl ErrorCode {
@@ -285,7 +340,11 @@ impl ErrorCode {
     pub fn closes_session(self) -> bool {
         matches!(
             self,
-            Self::VersionMismatch | Self::InconsistentVersion | Self::WrongDirection | Self::SeqGap
+            Self::VersionMismatch
+                | Self::InconsistentVersion
+                | Self::WrongDirection
+                | Self::SeqGap
+                | Self::NotPaired
         )
     }
 }
@@ -447,6 +506,11 @@ pub struct SpeakDone {}
 pub enum Message {
     Hello(Hello),
     Command(Command),
+    Pair(Pair),
+    PairingPending(PairingPending),
+    PairingFailed(PairingFailed),
+    Paired(Paired),
+    PairingExpired(PairingExpired),
     Snapshot(Snapshot),
     EntityDelta(EntityDelta),
     Ack(Ack),
@@ -471,6 +535,11 @@ impl Message {
         match self {
             Self::Hello(_) => "hello",
             Self::Command(_) => "command",
+            Self::Pair(_) => "pair",
+            Self::PairingPending(_) => "pairing_pending",
+            Self::PairingFailed(_) => "pairing_failed",
+            Self::Paired(_) => "paired",
+            Self::PairingExpired(_) => "pairing_expired",
             Self::Snapshot(_) => "snapshot",
             Self::EntityDelta(_) => "entity_delta",
             Self::Ack(_) => "ack",
@@ -495,6 +564,11 @@ impl Message {
         match self {
             Self::Hello(body) => as_json(body),
             Self::Command(body) => as_json(body),
+            Self::Pair(body) => as_json(body),
+            Self::PairingPending(body) => as_json(body),
+            Self::PairingFailed(body) => as_json(body),
+            Self::Paired(body) => as_json(body),
+            Self::PairingExpired(body) => as_json(body),
             Self::Snapshot(body) => as_json(body),
             Self::EntityDelta(body) => as_json(body),
             Self::Ack(body) => as_json(body),
@@ -525,11 +599,12 @@ mod tests {
     use super::ErrorCode;
 
     #[test]
-    fn only_four_codes_close_the_session() {
+    fn only_five_codes_close_the_session() {
         assert!(ErrorCode::VersionMismatch.closes_session());
         assert!(ErrorCode::InconsistentVersion.closes_session());
         assert!(ErrorCode::WrongDirection.closes_session());
         assert!(ErrorCode::SeqGap.closes_session());
+        assert!(ErrorCode::NotPaired.closes_session());
         assert!(!ErrorCode::Malformed.closes_session());
         assert!(!ErrorCode::ReservedSeq.closes_session());
         assert!(!ErrorCode::UnknownType.closes_session());

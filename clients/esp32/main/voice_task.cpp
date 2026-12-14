@@ -199,7 +199,8 @@ void run_listen_turn() {
     ESP_LOGW(TAG, "no hub url yet");
     return;
   }
-  auto audio_url = fz::audio::audio_websocket_url(*frame_url, g_cfg.audio_token, g_cfg.frame_id);
+  auto audio_url = fz::audio::audio_websocket_url(*frame_url, g_cfg.audio_token, g_cfg.frame_id,
+                                                    g_cfg.frame_token);
   if (!audio_url) {
     ESP_LOGW(TAG, "cannot build /audio url");
     return;
@@ -223,6 +224,10 @@ void run_listen_turn() {
     return;
   }
 
+  if (!g_cfg.frame_token.empty()) {
+    // Paired hub: authenticate in-band before any control message.
+    link.send_text(fz::audio::make_auth(g_cfg.frame_token));
+  }
   link.send_text(fz::audio::make_start("tap"));
   ESP_LOGI(TAG, "listening %d ms", g_cfg.listen_ms);
 

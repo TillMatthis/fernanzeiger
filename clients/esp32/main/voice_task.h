@@ -10,6 +10,7 @@ namespace fz::voice {
 struct Config {
   std::string audio_token;
   std::string frame_id;
+  std::string frame_token;  // paired token; sent in-band as the first /audio message
   int listen_ms = 8000;  // max window; EnergyVad may end earlier
 };
 

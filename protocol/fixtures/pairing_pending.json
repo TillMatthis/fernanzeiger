@@ -1,0 +1,8 @@
+{
+  "t": "pairing_pending",
+  "v": 1,
+  "seq": 2,
+  "body": {
+    "expires_in_s": 600
+  }
+}

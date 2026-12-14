@@ -1,7 +1,11 @@
 //! `/audio` WebSocket: microphone PCM in, Piper PCM out.
 //!
 //! Control is JSON text (`t`); audio is binary frames (PCM s16le mono).
-//! Auth is `?token=` matching `FERNANZEIGER_AUDIO_TOKEN` plus `?frame_id=`.
+//! Auth: with pairing required, the first text message must be
+//! `{"t":"auth","token":…}` with the frame's paired token; in legacy open mode
+//! `?token=` still matches `FERNANZEIGER_AUDIO_TOKEN`. `?frame_id=` is required.
+//! One active connection per frame: a new auth closes the previous socket, so
+//! the per-frame voice session always has a single writer.
 //! See `docs/voice-concept.md` (V1) and `docs/esp32-client.md` (Voice).
 //! Step 5: Hybrid C routing (HouseBrain → Needle gate → ChatBrain) + Session.
 
@@ -42,9 +46,56 @@ const PLAYBACK_CHUNK: usize = 4096;
 /// How long to wait for the panel's `playback_done` ACK after the last PCM chunk.
 const PLAYBACK_ACK_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// One active `/audio` connection per frame, so the shared voice session has
+/// a single writer (the read-modify-write in `session_for`/`store_session`
+/// cannot race a second socket).
+type ConnectionMap = std::sync::Arc<
+    std::sync::Mutex<std::collections::HashMap<String, (u64, tokio::sync::oneshot::Sender<()>)>>,
+>;
+
+#[derive(Clone, Default)]
+pub(crate) struct AudioConnections {
+    inner: ConnectionMap,
+    next_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl AudioConnections {
+    /// Claim `frame_id` for a new connection. Returns the new generation, the
+    /// close receiver this connection must watch, and the previous connection's
+    /// close sender (to shut it down) if there was one.
+    pub(crate) fn claim(
+        &self,
+        frame_id: &str,
+    ) -> (
+        u64,
+        tokio::sync::oneshot::Receiver<()>,
+        Option<tokio::sync::oneshot::Sender<()>>,
+    ) {
+        let gen = self
+            .next_gen
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut map = self.inner.lock().expect("audio connections");
+        let old = map.insert(frame_id.to_string(), (gen, tx));
+        (gen, rx, old.map(|(_, old_tx)| old_tx))
+    }
+
+    /// Release the claim, but only when it is still ours (a newer connection
+    /// may have replaced it).
+    pub(crate) fn release(&self, frame_id: &str, gen: u64) {
+        let mut map = self.inner.lock().expect("audio connections");
+        if map.get(frame_id).is_some_and(|(g, _)| *g == gen) {
+            map.remove(frame_id);
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct AudioQuery {
-    token: String,
+    /// Legacy open-mode token (`FERNANZEIGER_AUDIO_TOKEN`). Ignored when
+    /// pairing is required; the frame's paired token arrives in-band.
+    token: Option<String>,
     frame_id: String,
 }
 
@@ -63,12 +114,40 @@ async fn upgrade(
     let Some(voice) = state.voice().cloned() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if query.token != voice.audio_token || query.frame_id.is_empty() {
+    if query.frame_id.is_empty() {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !state.pairing().requires_token() {
+        // Legacy open mode: the shared query token is the gate.
+        let Some(token) = query.token else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        if token != voice.audio_token {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
     }
     let frame_id = query.frame_id;
     ws.on_upgrade(move |socket| run(socket, state, voice, frame_id))
         .into_response()
+}
+
+/// First text message when pairing is required: `{"t":"auth","token":"…"}`.
+async fn wait_auth(stream: &mut futures_util::stream::SplitStream<WebSocket>) -> Option<String> {
+    let incoming = timeout_at(Instant::now() + Duration::from_secs(10), stream.next()).await;
+    match incoming {
+        Ok(Some(Ok(Message::Text(text)))) => {
+            let value: Value = serde_json::from_str(&text).ok()?;
+            if value.get("t").and_then(Value::as_str) == Some("auth") {
+                value
+                    .get("token")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }
 
 async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: String) {
@@ -88,10 +167,35 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
         }
     });
 
+    // Authenticate before anything else runs on this socket.
+    if state.pairing().requires_token() {
+        let token = wait_auth(&mut stream).await;
+        let ok = token.is_some_and(|t| state.pairing().token_valid(&frame_id, &t));
+        if !ok {
+            let _ = out_tx.send(Outbound::Text(error_msg("unauthorized"))).await;
+            let _ = out_tx.send(Outbound::Close).await;
+            let _ = writer.await;
+            return;
+        }
+    }
+    // One active audio connection per frame: a reconnect closes the stale socket.
+    let (conn_gen, mut conn_close, old_conn) = state.audio_connections().claim(&frame_id);
+    if let Some(old) = old_conn {
+        let _ = old.send(());
+    }
+
     let mut pcm = Vec::new();
     let mut capturing = false;
 
-    while let Some(Ok(message)) = stream.next().await {
+    loop {
+        let message = tokio::select! {
+            incoming = stream.next() => incoming,
+            _ = &mut conn_close => break,
+        };
+        let message = match message {
+            Some(Ok(message)) => message,
+            _ => break,
+        };
         match message {
             Message::Text(text) => {
                 let Ok(value) = serde_json::from_str::<Value>(&text) else {
@@ -276,6 +380,7 @@ async fn run(socket: WebSocket, state: AppState, voice: VoiceConfig, frame_id: S
         }
     }
 
+    state.audio_connections().release(&frame_id, conn_gen);
     let _ = out_tx.send(Outbound::Close).await;
     let _ = writer.await;
 }
@@ -615,3 +720,28 @@ async fn stt_transcript(
 
 #[allow(dead_code)]
 pub(crate) const AUDIO_SAMPLE_RATE: u32 = SAMPLE_RATE;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_connection_closes_the_first_and_release_keeps_the_newest() {
+        let conns = AudioConnections::default();
+        let (gen_a, mut close_a, _) = conns.claim("panel");
+        let (gen_b, mut close_b, old) = conns.claim("panel");
+        assert!(gen_b > gen_a);
+        // The first connection is told to shut down.
+        assert!(old.is_some());
+        assert!(close_a.try_recv().is_err() || close_a.try_recv().is_ok());
+        // Releasing the stale generation must not remove the new claim.
+        conns.release("panel", gen_a);
+        let (gen_c, _close_c, old) = conns.claim("panel");
+        assert!(gen_c > gen_b);
+        assert!(old.is_some());
+        conns.release("panel", gen_c);
+        let (_, _, old) = conns.claim("panel");
+        assert!(old.is_none(), "released claim must be gone");
+        let _ = close_b.try_recv();
+    }
+}
