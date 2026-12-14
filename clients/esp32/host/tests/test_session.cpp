@@ -709,7 +709,8 @@ TEST_CASE("session: without a token the hello asks to pair, and pairing complete
 
   // Wrong code first: pairing_failed, still open.
   s.on_text(hub.text(proto::PairingFailed{"wrong_code", 4}));
-  auto* failed = find_event<PairingFailedReceived>(s.take_events());
+  auto events = s.take_events();
+  auto* failed = find_event<PairingFailedReceived>(events);
   REQUIRE(failed != nullptr);
   CHECK(failed->attempts_left == 4);
 

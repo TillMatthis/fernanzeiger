@@ -144,11 +144,13 @@ void App::touch_down(float x, float y, std::int64_t now) {
   breadcrumb("app:touch");
   if (confirm_.is_open()) {
     confirm_.touch(x, y);
+    (void)view_.up(x, y, true, now);  // drop any stale press state from before the dialog
     invalidate();
     return;
   }
   if (settings_.is_open()) {
     settings_.touch(x, y);
+    (void)view_.up(x, y, true, now);  // a long press after this must not reuse the stale rail flag
     invalidate();
     return;
   }

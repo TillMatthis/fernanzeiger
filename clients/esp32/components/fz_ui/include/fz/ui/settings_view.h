@@ -14,6 +14,8 @@
 
 namespace fz::ui {
 
+using model::Rect;
+
 class Painter;
 
 class SettingsView {
