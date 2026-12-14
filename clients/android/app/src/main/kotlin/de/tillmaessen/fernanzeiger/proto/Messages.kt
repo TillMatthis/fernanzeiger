@@ -321,6 +321,35 @@ sealed class Message {
     ) : Message() {
         override val t: String = "error"
     }
+
+    data class Pair(
+        val code: String,
+    ) : Message() {
+        override val t: String = "pair"
+    }
+
+    data class PairingPending(
+        val expiresInS: Long,
+    ) : Message() {
+        override val t: String = "pairing_pending"
+    }
+
+    data class PairingFailed(
+        val reason: String,
+        val attemptsLeft: Int,
+    ) : Message() {
+        override val t: String = "pairing_failed"
+    }
+
+    data class Paired(
+        val token: String,
+    ) : Message() {
+        override val t: String = "paired"
+    }
+
+    object PairingExpired : Message() {
+        override val t: String = "pairing_expired"
+    }
 }
 
 data class Envelope(
