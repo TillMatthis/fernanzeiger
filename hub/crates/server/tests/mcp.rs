@@ -222,6 +222,7 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
     assert_eq!(
         names,
         [
+            "approve_pairing",
             "call_service",
             "delete_message",
             "delete_template",
@@ -229,8 +230,12 @@ async fn initialize_names_the_hub_and_lists_every_tool() {
             "get_template",
             "list_frames",
             "list_messages",
+            "list_pairing",
             "list_templates",
             "play_sound",
+            "reject_pairing",
+            "revoke_frame",
+            "rotate_frame",
             "send_message",
             "set_assistant",
             "set_template",

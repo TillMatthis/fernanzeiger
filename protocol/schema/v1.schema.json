@@ -10,6 +10,7 @@
       "enum": [
         "hello",
         "command",
+        "pair",
         "snapshot",
         "entity_delta",
         "ack",
@@ -23,6 +24,10 @@
         "message_show",
         "message_clear",
         "message_ack",
+        "pairing_pending",
+        "pairing_failed",
+        "paired",
+        "pairing_expired",
         "error"
       ]
     },
@@ -33,6 +38,7 @@
   "allOf": [
     { "$ref": "#/$defs/whenHello" },
     { "$ref": "#/$defs/whenCommand" },
+    { "$ref": "#/$defs/whenPair" },
     { "$ref": "#/$defs/whenSnapshot" },
     { "$ref": "#/$defs/whenEntityDelta" },
     { "$ref": "#/$defs/whenAck" },
@@ -46,6 +52,10 @@
     { "$ref": "#/$defs/whenMessageShow" },
     { "$ref": "#/$defs/whenMessageClear" },
     { "$ref": "#/$defs/whenMessageAck" },
+    { "$ref": "#/$defs/whenPairingPending" },
+    { "$ref": "#/$defs/whenPairingFailed" },
+    { "$ref": "#/$defs/whenPaired" },
+    { "$ref": "#/$defs/whenPairingExpired" },
     { "$ref": "#/$defs/whenError" }
   ],
   "$defs": {
@@ -109,8 +119,63 @@
           "uniqueItems": true,
           "maxItems": 32,
           "items": { "$ref": "#/$defs/nonEmpty" }
+        },
+        "token": {
+          "description": "Optional. The per-frame token the hub issued after pairing. Omitted by a frame that has none yet.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "pair": {
+          "description": "Optional, default false. Ask the hub to start pairing this frame.",
+          "type": "boolean"
         }
       }
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {
+          "description": "The one-time code the hub's admin frontend showed after approval, typed on the frame's keypad.",
+          "type": "string",
+          "pattern": "^[0-9]{1,8}$"
+        }
+      }
+    },
+    "pairingPending": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expires_in_s"],
+      "properties": {
+        "expires_in_s": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "pairingFailed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "attempts_left"],
+      "properties": {
+        "reason": { "$ref": "#/$defs/nonEmpty" },
+        "attempts_left": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "paired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token"],
+      "properties": {
+        "token": {
+          "description": "The per-frame token to present in every future hello and on /audio. Sent exactly once; the frame must persist it.",
+          "$ref": "#/$defs/nonEmpty"
+        }
+      }
+    },
+    "pairingExpired": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
     },
     "command": {
       "type": "object",
@@ -121,7 +186,11 @@
         "name": { "const": "call_service" },
         "entity_id": { "$ref": "#/$defs/nonEmpty" },
         "service": { "$ref": "#/$defs/nonEmpty" },
-        "data": { "type": "object" }
+        "data": { "type": "object" },
+        "confirm": {
+          "description": "Optional, default false. The user explicitly confirmed this call on the frame. Required for critical services (locks, alarms, garage, vehicles).",
+          "type": "boolean"
+        }
       }
     },
     "snapshot": {
@@ -215,7 +284,8 @@
             "unknown_type",
             "unknown_command",
             "wrong_direction",
-            "seq_gap"
+            "seq_gap",
+            "not_paired"
           ]
         },
         "text": { "$ref": "#/$defs/nonEmpty" },
@@ -229,6 +299,10 @@
     "whenCommand": {
       "if": { "properties": { "t": { "const": "command" } }, "required": ["t"] },
       "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/command" } } }
+    },
+    "whenPair": {
+      "if": { "properties": { "t": { "const": "pair" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/pair" } } }
     },
     "whenSnapshot": {
       "if": { "properties": { "t": { "const": "snapshot" } }, "required": ["t"] },
@@ -349,6 +423,22 @@
     "whenMessageAck": {
       "if": { "properties": { "t": { "const": "message_ack" } }, "required": ["t"] },
       "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/messageAck" } } }
+    },
+    "whenPairingPending": {
+      "if": { "properties": { "t": { "const": "pairing_pending" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/pairingPending" } } }
+    },
+    "whenPairingFailed": {
+      "if": { "properties": { "t": { "const": "pairing_failed" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/pairingFailed" } } }
+    },
+    "whenPaired": {
+      "if": { "properties": { "t": { "const": "paired" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/paired" } } }
+    },
+    "whenPairingExpired": {
+      "if": { "properties": { "t": { "const": "pairing_expired" } }, "required": ["t"] },
+      "then": { "required": ["body"], "properties": { "body": { "$ref": "#/$defs/pairingExpired" } } }
     },
     "whenError": {
       "if": { "properties": { "t": { "const": "error" } }, "required": ["t"] },

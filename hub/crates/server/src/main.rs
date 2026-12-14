@@ -15,6 +15,11 @@
 //! Firmware (`/api/v1/firmware/…`): `FERNANZEIGER_FIRMWARE_DIR` is a directory with one
 //! `<board>.bin` per board plus an optional `<board>.json` (`{"version": "x.y.z", "sha256": "…"}`).
 //! Frames poll it for OTA updates (E6).
+//!
+//! Pairing: `FERNANZEIGER_PAIRING` is `open` (default, legacy: any `hello` is
+//! accepted) or `required` (a frame must present the token issued after the
+//! user approved it via `/api/v1/pairing`). `FERNANZEIGER_FRAMES_FILE` is where
+//! paired frames are persisted (default `frames.json`, token hashes only).
 
 #![forbid(unsafe_code)]
 
@@ -130,6 +135,29 @@ async fn main() {
         }
     };
     state.set_layouts(read_layouts());
+    {
+        let required = match env::var("FERNANZEIGER_PAIRING").as_deref() {
+            Ok("required") => true,
+            Ok("open") | Err(_) => false,
+            Ok(other) => {
+                eprintln!("FERNANZEIGER_PAIRING={other} is not known; using open");
+                false
+            }
+        };
+        if !required {
+            eprintln!(
+                "FERNANZEIGER_PAIRING=open: /frame accepts any hello without a token (legacy mode); set FERNANZEIGER_PAIRING=required for TOFU pairing"
+            );
+        } else {
+            eprintln!("FERNANZEIGER_PAIRING=required: frames must pair via /api/v1/pairing");
+        }
+        let file = env::var("FERNANZEIGER_FRAMES_FILE")
+            .ok()
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("frames.json"));
+        state.set_pairing(required, Some(file));
+    }
     if let Ok(hosts) = env::var("FERNANZEIGER_MCP_ALLOWED_HOSTS") {
         state.set_mcp_allowed_hosts(
             hosts
