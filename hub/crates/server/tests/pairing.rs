@@ -69,12 +69,7 @@ async fn expect_close(socket: &mut FrameSocket) {
     }
 }
 
-async fn http(
-    addr: SocketAddr,
-    method: &str,
-    path: &str,
-    body: Option<&str>,
-) -> (u16, Value) {
+async fn http(addr: SocketAddr, method: &str, path: &str, body: Option<&str>) -> (u16, Value) {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let payload = body.unwrap_or("");
     let length = payload.len();
@@ -133,7 +128,10 @@ fn command(seq: u64, service: &str, entity_id: &str, confirm: bool) -> String {
 async fn required_mode_rejects_hello_without_token_or_pair() {
     let addr = spawn_required().await;
     let mut socket = connect(addr).await;
-    socket.send(Message::Text(hello(1, "panel-a", false, None))).await.unwrap();
+    socket
+        .send(Message::Text(hello(1, "panel-a", false, None)))
+        .await
+        .unwrap();
     let error = next_text(&mut socket).await;
     assert_eq!(error["t"], "error");
     assert_eq!(error["body"]["code"], "not_paired");
@@ -176,7 +174,8 @@ async fn full_pairing_flow_then_token_login_and_commands() {
     assert_eq!(pending_list[0]["frame_id"], "panel-a");
     assert_eq!(pending_list[0]["approved"], false);
 
-    let (status, approved) = http(addr, "POST", "/api/v1/pairing/panel-a/approve", Some("{}")).await;
+    let (status, approved) =
+        http(addr, "POST", "/api/v1/pairing/panel-a/approve", Some("{}")).await;
     assert_eq!(status, 200);
     let code = approved["code"].as_str().unwrap().to_string();
     assert_eq!(code.chars().count(), 6);
@@ -220,7 +219,12 @@ async fn full_pairing_flow_then_token_login_and_commands() {
 
     // 7. Non-critical command runs (no HA configured → not-configured ack).
     socket
-        .send(Message::Text(command(2, "light.turn_on", "light.kitchen", false)))
+        .send(Message::Text(command(
+            2,
+            "light.turn_on",
+            "light.kitchen",
+            false,
+        )))
         .await
         .unwrap();
     let ack = next_text(&mut socket).await;
@@ -230,7 +234,12 @@ async fn full_pairing_flow_then_token_login_and_commands() {
 
     // 8. Critical command without confirm is refused; with confirm it is attempted.
     socket
-        .send(Message::Text(command(3, "lock.unlock", "lock.haustuer", false)))
+        .send(Message::Text(command(
+            3,
+            "lock.unlock",
+            "lock.haustuer",
+            false,
+        )))
         .await
         .unwrap();
     let refused = next_text(&mut socket).await;
@@ -239,7 +248,12 @@ async fn full_pairing_flow_then_token_login_and_commands() {
     assert_eq!(refused["body"]["error"], "critical_needs_confirm");
 
     socket
-        .send(Message::Text(command(4, "lock.unlock", "lock.haustuer", true)))
+        .send(Message::Text(command(
+            4,
+            "lock.unlock",
+            "lock.haustuer",
+            true,
+        )))
         .await
         .unwrap();
     let attempted = next_text(&mut socket).await;
@@ -252,7 +266,12 @@ async fn command_before_hello_is_rejected_in_both_modes() {
     for addr in [spawn_required().await, spawn_open().await] {
         let mut socket = connect(addr).await;
         socket
-            .send(Message::Text(command(1, "light.turn_on", "light.kitchen", false)))
+            .send(Message::Text(command(
+                1,
+                "light.turn_on",
+                "light.kitchen",
+                false,
+            )))
             .await
             .unwrap();
         let error = next_text(&mut socket).await;
@@ -276,7 +295,12 @@ async fn open_mode_keeps_legacy_hello_and_critical_gate_applies() {
     assert_eq!(config["t"], "config");
 
     socket
-        .send(Message::Text(command(2, "cover.open", "cover.garage", false)))
+        .send(Message::Text(command(
+            2,
+            "cover.open",
+            "cover.garage",
+            false,
+        )))
         .await
         .unwrap();
     let refused = next_text(&mut socket).await;
@@ -293,7 +317,8 @@ async fn revoke_makes_the_token_stop_working() {
         .await
         .unwrap();
     let _ = next_text(&mut socket).await;
-    let (status, approved) = http(addr, "POST", "/api/v1/pairing/panel-c/approve", Some("{}")).await;
+    let (status, approved) =
+        http(addr, "POST", "/api/v1/pairing/panel-c/approve", Some("{}")).await;
     assert_eq!(status, 200);
     let code = approved["code"].as_str().unwrap().to_string();
     socket

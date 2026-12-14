@@ -39,7 +39,11 @@ pub(crate) const CRITICAL_NEEDS_CONFIRM: &str = "critical_needs_confirm";
 /// `command` for one of these needs `confirm: true` (the frame showed the user
 /// a confirmation), mirroring the voice gate in `fernanzeiger_voice::router`.
 pub(crate) fn is_critical_service_call(command: &Command) -> bool {
-    let domain = command.service.split_once('.').map(|(d, _)| d).unwrap_or("");
+    let domain = command
+        .service
+        .split_once('.')
+        .map(|(d, _)| d)
+        .unwrap_or("");
     if matches!(domain, "lock" | "alarm_control_panel") {
         return true;
     }
@@ -214,9 +218,9 @@ impl Session {
             return match pending {
                 Some(expires_in_s) => {
                     self.pending_hello = Some(hello);
-                    step_action(self.send_message(Proto::PairingPending(PairingPending {
-                        expires_in_s,
-                    })))
+                    step_action(
+                        self.send_message(Proto::PairingPending(PairingPending { expires_in_s })),
+                    )
                 }
                 None => self.fail(ErrorCode::NotPaired, "already paired; present its token"),
             };
@@ -238,12 +242,10 @@ impl Session {
             }
             Err(err) => {
                 if err.kind == PairCheck::WrongCode {
-                    return step_action(self.send_message(Proto::PairingFailed(
-                        PairingFailed {
-                            reason: "wrong_code".to_string(),
-                            attempts_left: err.attempts_left,
-                        },
-                    )));
+                    return step_action(self.send_message(Proto::PairingFailed(PairingFailed {
+                        reason: "wrong_code".to_string(),
+                        attempts_left: err.attempts_left,
+                    })));
                 }
                 let _ = self.send_message(Proto::PairingExpired(PairingExpired {}));
                 Action::Stop

@@ -155,10 +155,9 @@ impl Pairing {
     /// A `hello` carried a token: is it the one issued for this frame?
     pub(crate) fn token_valid(&self, frame_id: &str, token: &str) -> bool {
         let store = self.store.lock().expect("pairing store");
-        store
-            .frames
-            .get(frame_id)
-            .is_some_and(|frame| constant_time_eq(frame.token_hash.as_bytes(), hash(token).as_bytes()))
+        store.frames.get(frame_id).is_some_and(|frame| {
+            constant_time_eq(frame.token_hash.as_bytes(), hash(token).as_bytes())
+        })
     }
 
     /// A frame asked to pair (`hello` with `pair: true`). Returns the seconds
@@ -218,7 +217,11 @@ impl Pairing {
 
     /// The user rejected a pending frame: it goes back to unpaired.
     pub(crate) fn reject(&self, frame_id: &str) -> bool {
-        self.pending.lock().expect("pending").remove(frame_id).is_some()
+        self.pending
+            .lock()
+            .expect("pending")
+            .remove(frame_id)
+            .is_some()
     }
 
     /// A `pair` message arrived. On success returns the new per-frame token
@@ -249,11 +252,7 @@ impl Pairing {
                 attempts_left: left,
             });
         }
-        let (app_version, width, height) = (
-            entry.app_version.clone(),
-            entry.width,
-            entry.height,
-        );
+        let (app_version, width, height) = (entry.app_version.clone(), entry.width, entry.height);
         pending.remove(frame_id);
         drop(pending);
         let token = new_token();
@@ -343,9 +342,10 @@ impl Pairing {
     pub(crate) fn rotate(&self, frame_id: &str) -> Option<String> {
         let (app_version, width, height) = {
             let store = self.store.lock().expect("pairing store");
-            store.frames.get(frame_id).map(|f| {
-                (f.app_version.clone(), f.width, f.height)
-            })?
+            store
+                .frames
+                .get(frame_id)
+                .map(|f| (f.app_version.clone(), f.width, f.height))?
         };
         let token = new_token();
         let token_hash = hash(&token);
@@ -409,7 +409,11 @@ fn random_bytes<const N: usize>() -> [u8; N] {
     let mut seed = now_ms().to_be_bytes().to_vec();
     seed.extend_from_slice(&std::process::id().to_be_bytes());
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    seed.extend_from_slice(&COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_be_bytes());
+    seed.extend_from_slice(
+        &COUNTER
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .to_be_bytes(),
+    );
     let digest = Sha256::digest(&seed);
     let mut out = [0u8; N];
     out.copy_from_slice(&digest[..N]);
@@ -428,7 +432,10 @@ fn load_store(path: &Path) -> Option<Store> {
     match serde_json::from_str(&text) {
         Ok(store) => Some(store),
         Err(err) => {
-            eprintln!("pairing store {}: failed to parse ({err}); starting empty", path.display());
+            eprintln!(
+                "pairing store {}: failed to parse ({err}); starting empty",
+                path.display()
+            );
             None
         }
     }
@@ -492,9 +499,15 @@ mod tests {
             wrong = String::from("000001");
         }
         for _ in 0..MAX_PAIR_ATTEMPTS - 1 {
-            assert_eq!(p.verify_pair("panel", &wrong).unwrap_err().kind, PairCheck::WrongCode);
+            assert_eq!(
+                p.verify_pair("panel", &wrong).unwrap_err().kind,
+                PairCheck::WrongCode
+            );
         }
-        assert_eq!(p.verify_pair("panel", &wrong).unwrap_err().kind, PairCheck::Expired);
+        assert_eq!(
+            p.verify_pair("panel", &wrong).unwrap_err().kind,
+            PairCheck::Expired
+        );
         assert!(p.list_pending().is_empty());
         assert!(p.approve("panel").is_none());
     }
@@ -502,9 +515,15 @@ mod tests {
     #[test]
     fn pair_without_pending_or_approval_fails() {
         let p = pairing();
-        assert_eq!(p.verify_pair("ghost", "123456").unwrap_err().kind, PairCheck::NoPending);
+        assert_eq!(
+            p.verify_pair("ghost", "123456").unwrap_err().kind,
+            PairCheck::NoPending
+        );
         p.begin_pending("panel", "0.1.0", 1, 1);
-        assert_eq!(p.verify_pair("panel", "123456").unwrap_err().kind, PairCheck::NoPending);
+        assert_eq!(
+            p.verify_pair("panel", "123456").unwrap_err().kind,
+            PairCheck::NoPending
+        );
     }
 
     #[test]
@@ -524,7 +543,8 @@ mod tests {
 
     #[test]
     fn store_round_trips_through_a_file() {
-        let dir = std::env::temp_dir().join(format!("fernanzeiger-pairing-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("fernanzeiger-pairing-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("frames.json");
         let p = Pairing::new(PairingMode::Required, Some(path.clone()));

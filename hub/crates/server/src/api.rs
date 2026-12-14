@@ -84,8 +84,14 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
         )
         .route("/api/v1/events", get(events))
         .route("/api/v1/pairing", get(pairing_route))
-        .route("/api/v1/pairing/:frame_id/approve", post(approve_pairing_route))
-        .route("/api/v1/pairing/:frame_id/reject", post(reject_pairing_route))
+        .route(
+            "/api/v1/pairing/:frame_id/approve",
+            post(approve_pairing_route),
+        )
+        .route(
+            "/api/v1/pairing/:frame_id/reject",
+            post(reject_pairing_route),
+        )
         .route("/api/v1/frames/:id/revoke", post(revoke_frame_route))
         .route("/api/v1/frames/:id/rotate", post(rotate_frame_route))
         .merge(crate::firmware::routes())

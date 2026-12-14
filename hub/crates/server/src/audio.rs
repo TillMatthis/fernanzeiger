@@ -52,7 +52,9 @@ const PLAYBACK_ACK_TIMEOUT: Duration = Duration::from_secs(45);
 #[derive(Clone, Default)]
 pub(crate) struct AudioConnections {
     inner: std::sync::Arc<
-        std::sync::Mutex<std::collections::HashMap<String, (u64, tokio::sync::oneshot::Sender<()>)>>,
+        std::sync::Mutex<
+            std::collections::HashMap<String, (u64, tokio::sync::oneshot::Sender<()>)>,
+        >,
     >,
     next_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -69,7 +71,10 @@ impl AudioConnections {
         tokio::sync::oneshot::Receiver<()>,
         Option<tokio::sync::oneshot::Sender<()>>,
     ) {
-        let gen = self.next_gen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let gen = self
+            .next_gen
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
         let (tx, rx) = tokio::sync::oneshot::channel();
         let mut map = self.inner.lock().expect("audio connections");
         let old = map.insert(frame_id.to_string(), (gen, tx));
@@ -127,9 +132,7 @@ async fn upgrade(
 }
 
 /// First text message when pairing is required: `{"t":"auth","token":"…"}`.
-async fn wait_auth(
-    stream: &mut futures_util::stream::SplitStream<WebSocket>,
-) -> Option<String> {
+async fn wait_auth(stream: &mut futures_util::stream::SplitStream<WebSocket>) -> Option<String> {
     let incoming = timeout_at(Instant::now() + Duration::from_secs(10), stream.next()).await;
     match incoming {
         Ok(Some(Ok(Message::Text(text)))) => {
