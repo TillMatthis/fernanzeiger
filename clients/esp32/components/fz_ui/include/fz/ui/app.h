@@ -24,6 +24,7 @@
 #include "fz/ui/painter.h"
 #include "fz/ui/panel_view.h"
 #include "fz/ui/renderer.h"
+#include "fz/ui/settings_view.h"
 #include "fz/ui/lvgl_private.h"
 
 namespace fz::ui {
@@ -61,6 +62,8 @@ class App {
   void set_idle_motion(bool on) { idle_motion_ = on; }
   // Called on a long press on the rail background: the settings of the device.
   void set_on_settings(std::function<void()> callback) { on_settings_ = std::move(callback); }
+  // Open the settings overlay (pairing keypad). Called on the rail long press.
+  void open_settings();
   // Called when the assistant is tapped and there is no message to ack (tap-to-talk).
   void set_on_voice_tap(std::function<void()> callback) { on_voice_tap_ = std::move(callback); }
   // Called when the hub sends play_sound: play it on the speaker (quiet hours may mute it).
@@ -83,6 +86,7 @@ class App {
   // What the assistant and the screen do for a rest event; true when the picture changed.
   bool apply_rest(client::RestEvent event, std::int64_t now);
   void update_backlight();
+  void update_pairing_status();
   static void on_event(lv_event_t* e);
 
   client::Session& session_;
@@ -105,6 +109,9 @@ class App {
   bool swallow_ = false;  // the touch in progress only woke the panel
   Renderer* renderer_ = nullptr;
   lv_obj_t* object_ = nullptr;
+  SettingsView settings_;
+  ConfirmView confirm_;
+  std::optional<Intent> pending_confirm_;
   std::int64_t now_ = 0;
   std::int64_t wall_ = 0;
   std::int64_t minute_ = -1;

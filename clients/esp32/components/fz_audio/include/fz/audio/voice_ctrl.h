@@ -33,13 +33,18 @@ struct CtrlMessage {
 std::string make_start(std::string_view cause = "tap");
 std::string make_end_of_speech();
 std::string make_playback_done();
+// First message on /audio when the hub requires pairing: the frame's paired token.
+std::string make_auth(std::string_view token);
 
 // Parses one control JSON object. False when not an object / missing `t`.
 bool parse_ctrl(std::string_view json, CtrlMessage* out);
 
-// Build `ws://host:port/audio?token=…&frame_id=…` from a `/frame` hub URL.
+// Build `ws://host:port/audio?token=…&frame_id=…` from a `/frame` hub URL. With a
+// paired `frame_token` the query carries no secret (`/audio?frame_id=…`) and the token
+// goes in-band as the first message (`make_auth`) once the socket is open.
 std::optional<std::string> audio_websocket_url(std::string_view frame_ws_url, std::string_view token,
-                                               std::string_view frame_id);
+                                               std::string_view frame_id,
+                                               std::string_view frame_token = {});
 
 // Stereo s16le interleaved → mono (average L/R). `stereo_bytes` must be a multiple of 4.
 void stereo_to_mono(const std::int16_t* stereo, std::size_t stereo_samples, std::int16_t* mono_out);

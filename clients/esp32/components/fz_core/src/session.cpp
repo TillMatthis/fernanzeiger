@@ -32,11 +32,19 @@ void Session::begin_connect() {
 void Session::connection_opened() {
   open_ = true;
   backoff_.reset();
+  pairing_pending_ = false;
   proto::Hello hello;
   hello.frame_id = config_.frame_id;
   hello.app_version = config_.app_version;
   hello.screen = config_.screen;
   hello.features = config_.features;
+  // With a paired token the hello authenticates. Without one it asks to pair;
+  // the hub answers `pairing_pending` and waits for the user's approval.
+  if (config_.frame_token) {
+    hello.token = config_.frame_token;
+  } else {
+    hello.pair = true;
+  }
   if (!send(hello)) settle(true);
 }
 
@@ -195,16 +203,42 @@ void Session::handle(const proto::Envelope& envelope) {
     }
     void operator()(const proto::Alert& m) { s.events_.push_back(AlertReceived{m}); }
     void operator()(const proto::Theme& m) { s.events_.push_back(ThemeReceived{m}); }
+    void operator()(const proto::PairingPending& m) {
+      s.pairing_pending_ = true;
+      s.events_.push_back(PairingPendingReceived{m.expires_in_s});
+    }
+    void operator()(const proto::PairingFailed& m) {
+      s.events_.push_back(PairingFailedReceived{m.reason, m.attempts_left});
+    }
+    void operator()(const proto::Paired& m) {
+      s.pairing_pending_ = false;
+      s.config_.frame_token = m.token;
+      if (s.on_paired_) s.on_paired_(m.token);
+      s.events_.push_back(PairedReceived{});
+    }
+    void operator()(const proto::PairingExpired&) {
+      s.pairing_pending_ = false;
+      s.events_.push_back(PairingExpiredReceived{});
+    }
     void operator()(const proto::Error& m) {
       if (m.code == proto::ErrorCode::VersionMismatch || m.code == proto::ErrorCode::InconsistentVersion) {
         s.hold_ = true;
         s.close(kNormalClose, proto::wire(m.code));
         s.settle(false);
+      } else if (m.code == proto::ErrorCode::NotPaired) {
+        // The hub requires pairing and this frame has no valid token: stop
+        // reconnecting and let the settings page drive the pairing flow.
+        s.pairing_pending_ = false;
+        s.hold_ = true;
+        s.close(kNormalClose, proto::wire(m.code));
+        s.settle(false);
+        s.events_.push_back(NotPairedReceived{});
       }
     }
     // Frame-to-hub messages cannot get here: parse_from_hub refuses them.
     void operator()(const proto::Hello&) {}
     void operator()(const proto::Command&) {}
+    void operator()(const proto::Pair&) {}
     void operator()(const proto::MessageAck&) {}
     void operator()(const proto::Event&) {}
   };
@@ -252,9 +286,10 @@ void Session::apply_config(const proto::Config& config) {
 
 bool Session::send_command(const proto::Command& command) { return send(command); }
 
-bool Session::toggle(const model::WidgetSpec& widget) {
+bool Session::toggle(const model::WidgetSpec& widget, bool confirm) {
   std::optional<proto::Command> command = tiles_.toggle(widget);
   if (!command) return false;
+  command->confirm = confirm;
   if (send(*command)) return true;
   tiles_.on_ack(command->request_id, false);
   return false;
@@ -275,9 +310,13 @@ bool Session::activate_scene(const std::string& entity_id, std::int64_t now_ms) 
   return false;
 }
 
-bool Session::cover_command(CoverOp op, const std::vector<std::string>& entity_ids) {
+bool Session::cover_command(CoverOp op, const std::vector<std::string>& entity_ids, bool confirm) {
   bool all = !entity_ids.empty();
-  for (const std::string& id : entity_ids) all = send(covers_.command(op, id)) && all;
+  for (const std::string& id : entity_ids) {
+    proto::Command command = covers_.command(op, id);
+    command.confirm = confirm;
+    all = send(command) && all;
+  }
   return all;
 }
 
@@ -308,6 +347,12 @@ bool Session::send_message_ack(const std::string& id) {
   proto::MessageAck ack;
   ack.id = id;
   return send(ack);
+}
+
+bool Session::send_pair(const std::string& code) {
+  proto::Pair pair;
+  pair.code = code;
+  return send(pair);
 }
 
 const proto::EntityState* Session::entity(std::string_view id) const {

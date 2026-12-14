@@ -120,7 +120,7 @@ std::int64_t wall_ms() {
 
 void on_frame(lv_event_t*) { ++panel.frames; }
 
-void cycle_night_mode() {
+[[maybe_unused]] void cycle_night_mode() {
   using fz::proto::NightMode;
   panel.demo_night = panel.demo_night == NightMode::Auto ? NightMode::On
                      : panel.demo_night == NightMode::On ? NightMode::Off
@@ -334,7 +334,7 @@ extern "C" void app_main(void) {
 
   // Claim I2S DMA while the internal freelist is still large. Lazy init on tap aborts in the BSP
   // once hub traffic has spent contiguous DRAM (sdio_rx_get_buffer / i2s_alloc_dma_desc).
-  if (!net_cfg.audio_token.empty()) {
+  if (!net_cfg.audio_token.empty() || !net_cfg.frame_token.empty()) {
     if (fz::board::audio_init() != ESP_OK) {
       ESP_LOGW(TAG, "codec init failed; tap-to-talk stays off");
     }
@@ -369,7 +369,15 @@ extern "C" void app_main(void) {
   // Bitmap fonts are linked from fz_ui/generated; the ctor ignores these empty buffers on ESP.
   std::vector<std::uint8_t> files[5];
   auto* fonts = new fz::ui::Fonts(files);
-  auto* session = new fz::client::Session(demo::panel(frame_id, profile->width, profile->height));
+  fz::client::SessionConfig session_cfg = demo::panel(frame_id, profile->width, profile->height);
+  if (!net_cfg.frame_token.empty()) session_cfg.frame_token = net_cfg.frame_token;
+  auto* session = new fz::client::Session(session_cfg);
+  session->set_on_paired([](std::string token) {
+    ESP_LOGI(TAG, "paired: storing the frame token in NVS");
+    fz::net::DeviceConfig cfg = fz::net::load_config();
+    cfg.frame_token = std::move(token);
+    if (!fz::net::save_config(cfg)) ESP_LOGE(TAG, "could not persist the frame token");
+  });
   auto* app = new fz::ui::App(*session, *fonts, fz::motion::load_motion(FZ_TEXT(assistant_motion_json)),
                               fz::time::Zone::central_europe());
   demo::Hub* hub = new demo::Hub();
@@ -391,15 +399,15 @@ extern "C" void app_main(void) {
 
   ESP_ERROR_CHECK(bsp_display_lock(-1) ? ESP_OK : ESP_ERR_TIMEOUT);
   lv_obj_t* screen = lv_screen_active();
-  app->set_on_settings(cycle_night_mode);
   app->set_on_backlight(set_backlight);
   // speak_start … binary PCM … speak_done on /frame: the session hands the PCM chunks to this
   // sink; the voice task plays them on the speaker.
   session->set_speak_sink([](const std::uint8_t* data, std::size_t len) { fz::voice::speak_pcm(data, len); });
-  if (!net_cfg.audio_token.empty() && fz::board::audio_ready()) {
+  if ((!net_cfg.audio_token.empty() || !net_cfg.frame_token.empty()) && fz::board::audio_ready()) {
     fz::voice::Config voice_cfg;
     voice_cfg.audio_token = net_cfg.audio_token;
     voice_cfg.frame_id = frame_id;
+    voice_cfg.frame_token = net_cfg.frame_token;
     voice_cfg.listen_ms = net_cfg.audio_listen_ms;
     fz::voice::start(voice_cfg);
     app->set_on_voice_tap([] { fz::voice::request_listen(); });
@@ -424,8 +432,8 @@ extern "C" void app_main(void) {
     });
     app->set_on_speak_started([](const fz::proto::SpeakStart&) { fz::voice::speak_begin(); });
     app->set_on_speak_ended([] { fz::voice::speak_end(); });
-  } else if (!net_cfg.audio_token.empty()) {
-    ESP_LOGW(TAG, "voice token set but codec not ready; tap-to-talk off");
+  } else if (!net_cfg.audio_token.empty() || !net_cfg.frame_token.empty()) {
+    ESP_LOGW(TAG, "voice configured but codec not ready; tap-to-talk off");
   }
   app->attach(screen);
   demo::greet(*session, *hub, FZ_TEXT(wand_7zoll_hochkant_json), kProfile);

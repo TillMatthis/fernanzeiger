@@ -30,6 +30,39 @@ App::App(client::Session& session, Fonts& fonts, motion::AssistantMotion motion,
       assistant_(std::move(motion)) {
   view_.set_assistant(&assistant_);
   if (session_.frame_template() != nullptr) apply_template(0);
+  settings_.on_send_pair = [this](const std::string& code) {
+    session_.send_pair(code);
+    settings_.set_status("Code gesendet, warte auf den Hub…");
+    invalidate();
+  };
+  settings_.on_close = [this] { invalidate(); };
+  confirm_.on_answer = [this](bool yes) {
+    if (yes && pending_confirm_) {
+      Intent intent = *pending_confirm_;
+      pending_confirm_.reset();
+      intent.confirmed = true;
+      handle({intent}, now_);
+    } else {
+      pending_confirm_.reset();
+    }
+    invalidate();
+  };
+}
+
+void App::open_settings() {
+  settings_.open(view_.profile().width, view_.profile().height);
+  update_pairing_status();
+  invalidate();
+}
+
+void App::update_pairing_status() {
+  if (session_.has_frame_token()) {
+    settings_.set_status("Gekoppelt als " + session_.frame_id() + ".");
+  } else if (session_.pairing_pending()) {
+    settings_.set_status("Freigabe im Hub-Admin ausstehend…");
+  } else {
+    settings_.set_status("Nicht gekoppelt. Im Hub-Admin freigeben, Code hier eingeben.");
+  }
 }
 
 App::~App() {
@@ -57,6 +90,12 @@ void App::on_event(lv_event_t* e) {
     auto started = std::chrono::steady_clock::now();
     Painter p(lv_event_get_layer(e), app->fonts_, app->icons_);
     app->view_.draw(p, app->now_, app->wall_);
+    if (app->settings_.is_open()) {
+      app->settings_.draw(p, app->view_.theme(), app->rest_.night_face());
+    }
+    if (app->confirm_.is_open()) {
+      app->confirm_.draw(p, app->view_.theme(), app->rest_.night_face());
+    }
     DrawProfile& profile = draw_profile();
     auto micros = static_cast<std::uint32_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
@@ -103,6 +142,16 @@ void App::invalidate() {
 
 void App::touch_down(float x, float y, std::int64_t now) {
   breadcrumb("app:touch");
+  if (confirm_.is_open()) {
+    confirm_.touch(x, y);
+    invalidate();
+    return;
+  }
+  if (settings_.is_open()) {
+    settings_.touch(x, y);
+    invalidate();
+    return;
+  }
   swallow_ = false;  // a new touch starts clean, even when the release of the last one never came
   // A takeover is answered by any touch; otherwise the touch may only wake the panel.
   if (!view_.has_takeover()) {
@@ -123,11 +172,13 @@ void App::touch_down(float x, float y, std::int64_t now) {
   invalidate();
 }
 void App::touch_move(float x, float y, std::int64_t now) {
+  if (confirm_.is_open() || settings_.is_open()) return;  // taps only, no drags, in overlays
   if (swallow_) return;
   handle(view_.move(x, y, now), now);
   invalidate();
 }
 void App::touch_up(float x, float y, bool cancel, std::int64_t now) {
+  if (confirm_.is_open() || settings_.is_open()) return;  // the tap was handled on touch_down
   if (swallow_) {
     swallow_ = false;
     return;
@@ -224,7 +275,14 @@ void App::handle(const std::vector<Intent>& intents, std::int64_t now) {
         nav_.touch(now);
         break;
       case Intent::Kind::Toggle:
-        if (i.widget != nullptr) session_.toggle(*i.widget);
+        if (i.widget != nullptr && i.widget->entity.single() != nullptr &&
+            !i.confirmed && proto::is_critical_entity(*i.widget->entity.single())) {
+          // Locks, alarms, garage, vehicles: ask on the panel before sending.
+          pending_confirm_ = i;
+          confirm_.show("Wirklich umschalten?", view_.profile().width, view_.profile().height);
+          break;
+        }
+        if (i.widget != nullptr) session_.toggle(*i.widget, i.confirmed);
         changed = true;
         break;
       case Intent::Kind::Preset:
@@ -238,7 +296,14 @@ void App::handle(const std::vector<Intent>& intents, std::int64_t now) {
         changed = true;
         break;
       case Intent::Kind::Cover:
-        session_.cover_command(i.op, i.entities);
+        if (!i.confirmed &&
+            std::any_of(i.entities.begin(), i.entities.end(),
+                        [](const std::string& id) { return proto::is_critical_entity(id); })) {
+          pending_confirm_ = i;
+          confirm_.show("Garage/Tor wirklich bewegen?", view_.profile().width, view_.profile().height);
+          break;
+        }
+        session_.cover_command(i.op, i.entities, i.confirmed);
         changed = true;
         break;
       case Intent::Kind::OpenOverlay:
@@ -353,6 +418,7 @@ void App::handle(const std::vector<Intent>& intents, std::int64_t now) {
       case Intent::Kind::AssistantLongPress:
         break;
       case Intent::Kind::RailLongPress:
+        open_settings();
         if (on_settings_) on_settings_();
         break;
     }
@@ -403,6 +469,20 @@ std::int64_t App::tick(std::int64_t now, std::int64_t wall) {
     } else if (auto* cleared = std::get_if<client::MessageCleared>(&event)) {
       assistant_.clear_message(cleared->clear.id, now);
       if (view_.takeover() && view_.takeover()->id == cleared->clear.id) view_.set_takeover(std::nullopt);
+      changed = true;
+    } else if (std::holds_alternative<client::PairingPendingReceived>(event) ||
+               std::holds_alternative<client::PairingFailedReceived>(event) ||
+               std::holds_alternative<client::PairedReceived>(event) ||
+               std::holds_alternative<client::PairingExpiredReceived>(event) ||
+               std::holds_alternative<client::NotPairedReceived>(event)) {
+      if (std::holds_alternative<client::PairingFailedReceived>(event)) {
+        const auto& f = std::get<client::PairingFailedReceived>(event);
+        settings_.set_status("Falscher Code, noch " + std::to_string(f.attempts_left) + " Versuche.");
+      } else if (std::holds_alternative<client::PairingExpiredReceived>(event)) {
+        settings_.set_status("Freigabe abgelaufen. Im Hub-Admin neu freigeben.");
+      } else {
+        update_pairing_status();
+      }
       changed = true;
     }
   }

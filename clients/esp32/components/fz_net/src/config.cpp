@@ -72,6 +72,7 @@ DeviceConfig load_config() {
   config.wifi_password = kDefaultPassword;
   config.hub_url = kDefaultHubUrl;
   config.frame_id = kDefaultFrameId;
+  config.frame_token = "";
   config.audio_token = kDefaultAudioToken;
   config.api_token = kDefaultApiToken;
   config.audio_listen_ms = kDefaultAudioListenMs;
@@ -87,6 +88,7 @@ DeviceConfig load_config() {
   config.wifi_password = get_str(handle, "wifi_pass", config.wifi_password.c_str());
   config.hub_url = get_str(handle, "hub_url", config.hub_url.c_str());
   config.frame_id = get_str(handle, "frame_id", config.frame_id.c_str());
+  config.frame_token = get_str(handle, "frame_tok", config.frame_token.c_str());
   config.audio_token = get_str(handle, "audio_tok", config.audio_token.c_str());
   config.api_token = get_str(handle, "api_tok", config.api_token.c_str());
   std::int32_t listen_ms = config.audio_listen_ms;
@@ -116,6 +118,7 @@ bool save_config(const DeviceConfig& config) {
   put("wifi_pass", config.wifi_password);
   put("hub_url", config.hub_url);
   put("frame_id", config.frame_id);
+  put("frame_tok", config.frame_token);
   put("audio_tok", config.audio_token);
   put("api_tok", config.api_token);
   if (nvs_set_i32(handle, "audio_ms", config.audio_listen_ms) != ESP_OK) ok = false;

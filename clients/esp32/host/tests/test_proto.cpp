@@ -14,12 +14,14 @@ const char* const kFixtures[] = {
     "ack.json",     "ack_ok.json",       "alert.json",         "assistant.json",
     "calendar.json", "command.json",     "config.json",        "entity_delta.json",
     "error.json",   "event.json",        "forecast.json",      "hello.json",
-    "message_ack.json", "message_clear.json", "message_show.json", "play_sound.json",
-    "snapshot.json",   "speak_done.json",   "speak_start.json",  "theme.json",
+    "message_ack.json", "message_clear.json", "message_show.json", "pair.json",
+    "paired.json", "pairing_expired.json", "pairing_failed.json", "pairing_pending.json",
+    "play_sound.json", "snapshot.json",   "speak_done.json",   "speak_start.json",  "theme.json",
 };
 
 bool from_frame(const std::string& type) {
-  return type == "hello" || type == "command" || type == "event" || type == "message_ack";
+  return type == "hello" || type == "command" || type == "pair" || type == "event" ||
+         type == "message_ack";
 }
 
 std::string expected_type(const std::string& name) {

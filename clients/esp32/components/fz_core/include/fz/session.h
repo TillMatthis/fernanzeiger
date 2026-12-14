@@ -32,6 +32,8 @@ struct SessionConfig {
   std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest,
                                        proto::kFeatureEntityUnits, proto::kFeatureAudioOut,
                                        proto::kFeatureOta};
+  // The token the hub issued after pairing. Empty: the next `hello` asks to pair.
+  std::optional<std::string> frame_token;
 };
 
 // What the transport has to do.
@@ -87,10 +89,21 @@ struct ThemeReceived {
 struct AckReceived {
   proto::Ack ack;
 };
+struct PairingPendingReceived {
+  std::int64_t expires_in_s;
+};
+struct PairingFailedReceived {
+  std::string reason;
+  std::uint32_t attempts_left;
+};
+struct PairedReceived {};
+struct PairingExpiredReceived {};
+struct NotPairedReceived {};
 using Event = std::variant<LinkChanged, EntitiesChanged, ConfigApplied, TemplateRejected,
                            ForecastReceived, CalendarReceived, AssistantCue, MessageShown,
                            MessageCleared, SoundCue, SpeakStarted, SpeakEnded, AlertReceived,
-                           ThemeReceived, AckReceived>;
+                           ThemeReceived, AckReceived, PairingPendingReceived, PairingFailedReceived,
+                           PairedReceived, PairingExpiredReceived, NotPairedReceived>;
 
 // What survives a restart: the last config the hub sent, so the panel can draw before it connects.
 struct Cache {
@@ -128,6 +141,7 @@ class Session {
 
   // ---- UI side ----
   Link link() const { return link_; }
+  const std::string& frame_id() const { return config_.frame_id; }
   int entity_count() const { return static_cast<int>(entities_.size()); }
   const proto::EntityState* entity(std::string_view id) const;
   const std::vector<proto::EntityState>& entities() const { return entities_; }
@@ -155,19 +169,27 @@ class Session {
   const proto::Calendar& calendar() const { return calendar_; }
 
   // Light and switch gestures. They update the local state, then send the command. With no open
-  // socket they revert at once and return false.
-  bool toggle(const model::WidgetSpec& widget);
+  // socket they revert at once and return false. `confirm` marks the command as user-confirmed;
+  // the hub requires it for critical services (locks, alarms, garage, vehicles).
+  bool toggle(const model::WidgetSpec& widget, bool confirm = false);
   bool commit_brightness(const std::string& entity_id, int brightness);
   // A scene lights up for a moment and runs. Reverts when it cannot be sent.
   bool activate_scene(const std::string& entity_id, std::int64_t now_ms);
   // One command per entity; a cover has no optimistic state, so nothing needs undoing.
-  bool cover_command(CoverOp op, const std::vector<std::string>& entity_ids);
+  bool cover_command(CoverOp op, const std::vector<std::string>& entity_ids, bool confirm = false);
   bool set_climate_target(const std::string& entity_id, int tenths);
   bool set_climate_mode(const std::string& entity_id, const std::string& mode);
   // Any other command. False when it cannot be sent; the caller reverts what it changed.
   bool send_command(const proto::Command& command);
   bool send_tap(const std::string& widget_id);
   bool send_message_ack(const std::string& id);
+  // Answer a `pairing_pending` with the code the user typed on the keypad.
+  bool send_pair(const std::string& code);
+  // Called once with the token when the hub answers `paired`. The caller persists it.
+  void set_on_paired(std::function<void(std::string)> callback) { on_paired_ = std::move(callback); }
+  // Pairing state for the settings page.
+  bool has_frame_token() const { return config_.frame_token.has_value(); }
+  bool pairing_pending() const { return pairing_pending_; }
 
   // ---- cache ----
   std::optional<Cache> export_cache() const;
@@ -214,7 +236,9 @@ class Session {
   bool saw_config_ = false;
   bool live_set_ready_ = false;
   bool speaking_ = false;
+  bool pairing_pending_ = false;
   std::function<void(const std::uint8_t*, std::size_t)> speak_sink_;
+  std::function<void(std::string)> on_paired_;
 
   void refresh_live_set_ready();
 };
