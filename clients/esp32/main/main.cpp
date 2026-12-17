@@ -42,6 +42,7 @@ static fz::audio::Mixer g_sound_mixer;
 #include "fz/net/config.h"
 #include "fz/net/mem_budget.h"
 #include "fz/ota.h"
+#include "fz/assets.h"
 #include "fz/net/net.h"
 #include "fz/net/wifi.h"
 #include "fz/session.h"
@@ -480,6 +481,16 @@ extern "C" void app_main(void) {
     ota_cfg.api_token = net_cfg.api_token;  // FERNANZEIGER_API_TOKEN on the hub
     ota_cfg.current_version = esp_app_get_description()->version;
     fz::ota::start(ota_cfg);
+  }
+#endif
+
+#if CONFIG_FZ_ASSETS_ENABLE
+  if (net_cfg.net_enabled && !net_cfg.wifi_ssid.empty()) {
+    fz::assets::Config assets_cfg;
+    assets_cfg.hub_url = net_cfg.hub_url;  // empty: the assets task uses the discovered hub url
+    assets_cfg.board = CONFIG_FZ_OTA_BOARD;
+    assets_cfg.api_token = net_cfg.api_token;
+    fz::assets::start(assets_cfg);
   }
 #endif
 }

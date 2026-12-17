@@ -135,6 +135,15 @@ menu "Fernanzeiger"
             help
                 The hub serves FERNANZEIGER_FIRMWARE_DIR/<board>.bin. Must match a file there.
 
+        config FZ_ASSETS_ENABLE
+            bool "Asset bundle updates from the hub"
+            default y
+            depends on FZ_NET_ENABLE
+            help
+                Polls GET /api/v1/assets/<FZ_OTA_BOARD> on the hub and, when the manifest
+                version is newer than the one in NVS (fz/assets_ver), downloads the listed
+                files (sha256-verified) into the `assets` SPIFFS partition.
+
         config FZ_API_TOKEN
             string "Hub /api/v1 bearer token (empty = OTA unauthenticated)"
             default ""

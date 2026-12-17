@@ -25,6 +25,7 @@ constexpr const char* kFeatureRest = "rest";
 constexpr const char* kFeatureEntityUnits = "entity_units";
 constexpr const char* kFeatureAudioOut = "audio_out";
 constexpr const char* kFeatureOta = "ota";
+constexpr const char* kFeatureAssets = "assets";
 
 enum class EntityKind { Light, Switch, Sensor, BinarySensor, Climate, Scene, Cover, Fan, Todo };
 enum class AlertLevel { Info, Nudge, Urgent };
