@@ -161,13 +161,13 @@ void check_once() {
   std::string body;
   if (!http_get_text(meta_url, &body)) return;
   fz::json::ParseResult doc = fz::json::parse(body);
-  if (!doc.ok() || !doc.value.is_object()) {
+  if (!doc.ok || !doc.value.is_object()) {
     ESP_LOGW(TAG, "firmware meta does not read");
     return;
   }
   const fz::json::Value* version = doc.value.find("version");
   if (version == nullptr || !version->is_string()) return;
-  const std::string remote = version->as_string();
+  const std::string remote = fz::to_std(version->as_string());
   if (!fz::version_newer(remote, g_cfg.current_version)) {
     ESP_LOGI(TAG, "firmware up to date (%s)", g_cfg.current_version.c_str());
     return;
