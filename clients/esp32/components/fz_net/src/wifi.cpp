@@ -130,4 +130,6 @@ bool time_synced() {
   return tm.tm_year + 1900 >= 2024;
 }
 
+}  // namespace
+
 }  // namespace fz::net
