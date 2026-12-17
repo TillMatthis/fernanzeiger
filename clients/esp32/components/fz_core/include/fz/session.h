@@ -31,7 +31,7 @@ struct SessionConfig {
   proto::Screen screen;
   std::vector<std::string> features = {proto::kFeatureLayoutProfile, proto::kFeatureRest,
                                        proto::kFeatureEntityUnits, proto::kFeatureAudioOut,
-                                       proto::kFeatureOta};
+                                       proto::kFeatureOta, proto::kFeatureAssets};
   // The token the hub issued after pairing. Empty: the next `hello` asks to pair.
   std::optional<std::string> frame_token;
 };

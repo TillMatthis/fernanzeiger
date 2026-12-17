@@ -95,6 +95,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
         .route("/api/v1/frames/:id/revoke", post(revoke_frame_route))
         .route("/api/v1/frames/:id/rotate", post(rotate_frame_route))
         .merge(crate::firmware::routes())
+        .merge(crate::assets::routes())
         .merge(crate::mcp::routes(state))
 }
 

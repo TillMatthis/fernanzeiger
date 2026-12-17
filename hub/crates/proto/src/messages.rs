@@ -144,6 +144,10 @@ pub const FEATURE_AUDIO_IN: &str = "audio_in";
 /// The client plays announcements and TTS from the hub on `/audio`.
 pub const FEATURE_AUDIO_OUT: &str = "audio_out";
 
+/// The client accepts asset bundle updates (motion file, fonts, icons, per-frame template)
+/// into its `assets` partition, so new content needs no firmware flash.
+pub const FEATURE_ASSETS: &str = "assets";
+
 impl Hello {
     pub fn has_feature(&self, name: &str) -> bool {
         self.features.iter().any(|feature| feature == name)

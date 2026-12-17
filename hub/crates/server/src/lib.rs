@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod assets;
 mod audio;
 mod catalog;
 mod feeds;
