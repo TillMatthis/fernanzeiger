@@ -20,7 +20,17 @@
 namespace fz::net {
 namespace {
 
+// IDF's wifi_provisioning component registers headers only when Wi-Fi runs on a co-processor
+// (esp_wifi_remote: neither CONFIG_ESP_WIFI_ENABLED nor CONFIG_ESP_HOST_WIFI_ENABLED is set),
+// so the wifi_prov_mgr_* implementation is not linked on this target.
+#if CONFIG_FZ_WIFI_PROV_ENABLE && (CONFIG_ESP_WIFI_ENABLED || CONFIG_ESP_HOST_WIFI_ENABLED)
+#define FZ_WIFI_PROV_IMPL 1
+#else
+#define FZ_WIFI_PROV_IMPL 0
+#endif
+
 const char* const TAG = "fz_prov";
+#if FZ_WIFI_PROV_IMPL
 constexpr EventBits_t kCredBit = BIT0;
 constexpr EventBits_t kEndBit = BIT1;
 
@@ -40,6 +50,7 @@ void on_prov_event(void*, esp_event_base_t base, std::int32_t id, void* data) {
     xEventGroupSetBits(s_events, kEndBit);
   }
 }
+#endif
 
 }  // namespace
 
@@ -51,7 +62,8 @@ esp_err_t wifi_prov_if_unconfigured(const std::string& ssid, const std::string& 
     if (out_password != nullptr) *out_password = password;
     return ESP_OK;
   }
-#if !CONFIG_FZ_WIFI_PROV_ENABLE
+#if !FZ_WIFI_PROV_IMPL
+  ESP_LOGW(TAG, "BLE provisioning unavailable on hosted Wi-Fi target (wifi_provisioning is header-only)");
   return ESP_ERR_NOT_SUPPORTED;
 #else
   ESP_LOGI(TAG, "no Wi-Fi credentials; starting BLE provisioning (service prefix \"%s\")",
