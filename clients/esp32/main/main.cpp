@@ -11,6 +11,7 @@
 #include <sys/time.h>
 #include <vector>
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -477,7 +478,7 @@ extern "C" void app_main(void) {
     ota_cfg.hub_url = net_cfg.hub_url;  // empty: the OTA task uses the discovered hub url
     ota_cfg.board = CONFIG_FZ_OTA_BOARD;
     ota_cfg.api_token = net_cfg.api_token;  // FERNANZEIGER_API_TOKEN on the hub
-    ota_cfg.current_version = PROJECT_VER;
+    ota_cfg.current_version = esp_app_get_description()->version;
     fz::ota::start(ota_cfg);
   }
 #endif
