@@ -67,8 +67,6 @@ esp_err_t ensure_netif() {
   return ESP_OK;
 }
 
-namespace {
-
 esp_err_t wifi_start_sta(const std::string& ssid, const std::string& password, std::int32_t timeout_ms) {
   if (ssid.empty()) return ESP_ERR_INVALID_ARG;
   esp_err_t err = ensure_netif();
@@ -129,7 +127,5 @@ bool time_synced() {
   gmtime_r(&now, &tm);
   return tm.tm_year + 1900 >= 2024;
 }
-
-}  // namespace
 
 }  // namespace fz::net
