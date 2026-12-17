@@ -70,7 +70,7 @@ esp_err_t wifi_prov_if_unconfigured(const std::string& ssid, const std::string& 
   wifi_prov_mgr_config_t mgr_cfg = {};
   mgr_cfg.scheme = wifi_prov_scheme_ble;
   mgr_cfg.app_event_handler = WIFI_PROV_EVENT_HANDLER_NONE;
-  err = esp_wifi_prov_mgr_init(mgr_cfg);
+  err = wifi_prov_mgr_init(mgr_cfg);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "prov mgr init: %s", esp_err_to_name(err));
     return err;
@@ -82,17 +82,17 @@ esp_err_t wifi_prov_if_unconfigured(const std::string& ssid, const std::string& 
   char service_name[32];
   std::snprintf(service_name, sizeof(service_name), "%s-%02x%02x%02x", CONFIG_FZ_WIFI_PROV_PREFIX,
                 mac[3], mac[4], mac[5]);
-  err = esp_wifi_prov_mgr_start_provisioning(WIFI_PROV_SECURITY_1, nullptr, service_name, nullptr);
+  err = wifi_prov_mgr_start_provisioning(WIFI_PROV_SECURITY_1, nullptr, service_name, nullptr);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "prov start: %s", esp_err_to_name(err));
-    esp_wifi_prov_mgr_deinit();
+    wifi_prov_mgr_deinit();
     return err;
   }
   ESP_LOGI(TAG, "provisioning as \"%s\"; use the provisioning app (Improv/BLE)", service_name);
 
   EventBits_t bits = xEventGroupWaitBits(s_events, kCredBit | kEndBit, pdFALSE, pdFALSE,
                                          pdMS_TO_TICKS(timeout_ms));
-  esp_wifi_prov_mgr_deinit();
+  wifi_prov_mgr_deinit();
   if (!(bits & kCredBit) || !s_creds_ok) {
     ESP_LOGW(TAG, "provisioning did not deliver credentials");
     return ESP_ERR_TIMEOUT;
