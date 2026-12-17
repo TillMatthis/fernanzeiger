@@ -54,3 +54,4 @@ Geometry is not here: screen profiles are in `protocol/profiles/`, templates in 
 2. A value a client needs that the contract does not have is added to the contract. It is not defined in the client.
 3. A check in each client pins the contract file against the client's own code, as `DesignTokensTest` does for `tokens.json` on Android. A client whose check fails is wrong, or the contract file is, and that is decided in review.
 4. `assistant-motion.json` changes with the conformance files in `motion/conformance/`. A change to the feel is a change to those files, and every client runs them.
+  
