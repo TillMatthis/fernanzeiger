@@ -206,6 +206,7 @@ void blend(Surface& surface, int x, int y, std::uint32_t color, float alpha) {
 
 void fill_round_rect(Surface& surface, float left, float top, float right, float bottom, float radius,
                      std::uint32_t color) {
+  if ((color >> 24) == 0) return;
   int x0 = std::max(static_cast<int>(std::floor(left)), 0);
   int y0 = std::max(static_cast<int>(std::floor(top)), 0);
   int x1 = std::min(static_cast<int>(std::ceil(right)), surface.width);

@@ -2,6 +2,7 @@ package de.tillmaessen.fernanzeiger.assistant
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
@@ -928,7 +929,7 @@ private class EyeDrawer {
         val sx = width / habitat.refW
         val sy = height / habitat.refH
         textPaint.textAlign = Paint.Align.LEFT
-        textPaint.color = PanelTheme.ink
+        textPaint.color = if (runtime.night) PanelTheme.nightText else PanelTheme.ink
         textPaint.alpha = (opacity * 255f).toInt().coerceIn(0, 255)
         if (clock.layoutName == "small" && dateText.isNotEmpty()) {
             // A tile label at the top-left, as on the clock widget. It stays put while the digits scale.
@@ -1005,16 +1006,21 @@ private class EyeDrawer {
         }
         paint.style = Paint.Style.FILL
         paint.strokeWidth = 0f
-        paint.alpha = 255
-        paint.color = bgFrom
         rect.set(0f, 0f, width, height)
-        canvas.drawRoundRect(rect, corner, corner, paint)
+        val fromFade = if (Color.alpha(bgTo) == 0) 1f - t else 1f
+        paint.color = bgFrom
+        paint.alpha = (Color.alpha(bgFrom) * fromFade).toInt().coerceIn(0, 255)
+        if (paint.alpha > 0) {
+            canvas.drawRoundRect(rect, corner, corner, paint)
+        }
         if (t < 1f) {
             paint.color = bgTo
-            paint.alpha = (t * 255f).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(rect, corner, corner, paint)
-            paint.alpha = 255
+            paint.alpha = (Color.alpha(bgTo) * t).toInt().coerceIn(0, 255)
+            if (paint.alpha > 0) {
+                canvas.drawRoundRect(rect, corner, corner, paint)
+            }
         }
+        paint.alpha = 255
     }
 
     private fun drawEye(

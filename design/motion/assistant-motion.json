@@ -99,8 +99,8 @@
     "label": "Schläft",
     "dayBg": "#a99e84",
     "dayEyes": "#12151c",
-    "nightBg": "#2b2f38",
-    "nightEyes": "#12151c"
+    "nightBg": "#00000000",
+    "nightEyes": "#ffffff"
    },
    "notice": {
     "label": "Hinweis / Nachricht",

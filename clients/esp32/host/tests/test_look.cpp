@@ -19,7 +19,7 @@ TEST_CASE("theme: the embedded tokens read, with the values PanelTheme.kt has") 
   CHECK(t.day.rail == 0x0d1015u);
   CHECK(t.day.accent == 0xffb249u);
   CHECK(t.day.on_indigo == 0xc9c7f2u);
-  CHECK(t.night.text == 0x5c4a2au);
+  CHECK(t.night.text == 0xffffffu);
   CHECK(t.backdrop == 0x12151cu);
   CHECK(t.backdrop_alpha == 210);
   CHECK(t.regular.clock == 120.0f);

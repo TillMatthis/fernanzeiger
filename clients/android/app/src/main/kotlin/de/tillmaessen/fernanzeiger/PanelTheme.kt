@@ -49,7 +49,7 @@ object PanelTheme {
     const val onIndigo = 0xFFC9C7F2.toInt()
 
     const val nightBg = 0xFF000000.toInt()
-    const val nightText = 0xFF5C4A2A.toInt()
+    const val nightText = 0xFFFFFFFF.toInt()
     const val nightMuted = 0xFF3A2F1C.toInt()
     const val nightAccent = 0xFF7A5520.toInt()
     const val nightCritical = 0xFFB8322A.toInt()

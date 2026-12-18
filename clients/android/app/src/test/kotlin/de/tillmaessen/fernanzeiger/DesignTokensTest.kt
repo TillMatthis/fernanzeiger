@@ -50,6 +50,7 @@ class DesignTokensTest {
         val night = color.getJSONObject("night")
         assertEquals(argb(night.getString("bg")), PanelTheme.nightBg)
         assertEquals(argb(night.getString("text")), PanelTheme.nightText)
+        assertEquals(0xFFFFFFFF.toInt(), PanelTheme.nightText)
         assertEquals(argb(night.getString("muted")), PanelTheme.nightMuted)
         assertEquals(argb(night.getString("accent")), PanelTheme.nightAccent)
         assertEquals(argb(night.getString("critical")), PanelTheme.nightCritical)

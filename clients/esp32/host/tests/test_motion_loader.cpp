@@ -143,6 +143,7 @@ TEST_CASE("loader: hex colors") {
   CHECK(hex_to_argb("#ffb249") == 0xFFFFB249u);
   CHECK(hex_to_argb("#12151c") == 0xFF12151Cu);
   CHECK(hex_to_argb("#80ffb249") == 0x80FFB249u);
+  CHECK(hex_to_argb("#00000000") == 0x00000000u);
   CHECK(hex_to_argb("red", 7) == 7u);
   CHECK(hex_to_argb("#abc", 7) == 7u);
   CHECK(hex_to_argb("#gg0000", 7) == 7u);
