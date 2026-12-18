@@ -51,7 +51,7 @@ The eyes, type, colours and motion live in `design/` and are checked so the Andr
 
 ## Status and next steps
 
-**Try it on your LAN:** [docs/getting-started.md](docs/getting-started.md) (Linux host, Docker, Home Assistant, Cactus weights, panel, optional API/MCP). Weights pins: [docs/cactus-weights.md](docs/cactus-weights.md).
+**Try it on your LAN:** [docs/getting-started.md](docs/getting-started.md) (Linux host, Docker, Home Assistant, Cactus weights, panel, optional API/MCP). Weights pins: [docs/cactus-weights.md](docs/cactus-weights.md). Terms and the update flow: [docs/glossary.md](docs/glossary.md), [docs/architecture.md](docs/architecture.md). Changing structure or APIs? [CONTRIBUTING.md](CONTRIBUTING.md) — docs and diagram go in the same PR.
 
 What is in this tree:
 
@@ -63,7 +63,7 @@ What is in this tree:
 | Wall case | Parametric model for the 7 inch board, with fit checks and a hook-clip join. STL kits are under `hardware/`. |
 | Voice measurement | Step 6, a timed run of real sentences on the hub host, is not done. |
 | Wake word | Not in the firmware. Listening starts with a tap. |
-| ESP32 operation | OTA, the assets partition, and Improv provisioning are still open. |
+| ESP32 operation | Firmware OTA and asset bundle updates (`assets` feature) are in; Improv provisioning is open (hosted Wi-Fi target). See `docs/architecture.md` and `docs/glossary.md`. |
 | System API | Frames, state, the assistant, messages and MCP are in. Replies and sound on that API are specified and not built. |
 
 ## License
