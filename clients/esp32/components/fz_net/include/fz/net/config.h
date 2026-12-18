@@ -14,6 +14,7 @@ struct DeviceConfig {
   std::string audio_token;  // empty: no `/audio` (tap-to-talk off)
   std::string api_token;    // bearer for /api/v1 (firmware OTA); empty: no auth header
   int audio_listen_ms = 8000;
+  int brightness = 100;      // backlight percent; NVS key fz/bright
   bool net_enabled = true;
 };
 
@@ -24,5 +25,9 @@ DeviceConfig load_config();
 // Writes the fields that are set (non-empty strings). Used by bring-up notes and later by on-device
 // settings. False when NVS rejects the write.
 bool save_config(const DeviceConfig& config);
+
+// Erases the stored Wi-Fi credentials and hub URL (NVS keys), so the next boot starts unconfigured
+// (BLE provisioning / demo). Returns false when NVS rejects the erase.
+bool clear_wifi_config();
 
 }  // namespace fz::net

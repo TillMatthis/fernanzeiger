@@ -212,7 +212,7 @@ Done: everything `kueche-flur` uses works on a 5×3 template.
 - Crash dump and the last log lines sent to the hub after a crash; done — `coredump` partition
   (64 KB) + `fz_crash` upload to `POST /api/v1/frames/:id/crash`, stored under
   `FERNANZEIGER_CRASH_DIR`, listed at `GET /api/v1/crashes` and as `last_crash` in `/api/v1/frames`.
-- On-device settings: entry on **Alles**, not as a page/view card. A separate control below the overview screen cards opens **Einstellungen** (hub URL, `frame_id`, brightness, Wi-Fi reset). It must not look like a view miniature. Long-press may stay as recovery only.
+- On-device settings: done — „Einstellungen“ button below the overview screen cards (long-press on the rail stays as recovery) opens the settings overlay: read-only hub URL / `frame_id`, backlight slider (NVS `fz/bright`), Wi-Fi reset, pairing keypad. Hub URL / `frame_id` stay read-only for now.
 - Night mode from the clock or a Home Assistant sensor if the board has no light sensor.
 Done: a firmware and a motion change reach the board without a cable.
 

@@ -158,6 +158,9 @@ class PanelView {
   std::vector<Intent> long_press(std::int64_t now);
 
  private:
+  // The "Einstellungen" button below the overview screen cards (same rect in draw and touch).
+  Rect settings_button_rect() const;
+
   // drawing
   void draw_rail(Painter& p);
   void draw_body(Painter& p, const Picture& shot, float alpha, std::int64_t now, std::int64_t wall);

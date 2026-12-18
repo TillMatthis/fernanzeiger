@@ -93,6 +93,10 @@ DeviceConfig load_config() {
   config.api_token = get_str(handle, "api_tok", config.api_token.c_str());
   std::int32_t listen_ms = config.audio_listen_ms;
   if (nvs_get_i32(handle, "audio_ms", &listen_ms) == ESP_OK) config.audio_listen_ms = listen_ms;
+  std::int32_t bright = config.brightness;
+  if (nvs_get_i32(handle, "bright", &bright) == ESP_OK && bright >= 0 && bright <= 100) {
+    config.brightness = bright;
+  }
   std::uint8_t net = config.net_enabled ? 1 : 0;
   if (nvs_get_u8(handle, "net_en", &net) == ESP_OK) config.net_enabled = net != 0;
   nvs_close(handle);
@@ -122,7 +126,20 @@ bool save_config(const DeviceConfig& config) {
   put("audio_tok", config.audio_token);
   put("api_tok", config.api_token);
   if (nvs_set_i32(handle, "audio_ms", config.audio_listen_ms) != ESP_OK) ok = false;
+  if (nvs_set_i32(handle, "bright", config.brightness) != ESP_OK) ok = false;
   if (nvs_set_u8(handle, "net_en", config.net_enabled ? 1 : 0) != ESP_OK) ok = false;
+  if (ok && nvs_commit(handle) != ESP_OK) ok = false;
+  nvs_close(handle);
+  return ok;
+}
+
+bool clear_wifi_config() {
+  nvs_handle_t handle = 0;
+  if (nvs_open(kNamespace, NVS_READWRITE, &handle) != ESP_OK) return false;
+  bool ok = true;
+  for (const char* key : {"wifi_ssid", "wifi_pass", "hub_url"}) {
+    if (nvs_erase_key(handle, key) != ESP_OK) ok = false;
+  }
   if (ok && nvs_commit(handle) != ESP_OK) ok = false;
   nvs_close(handle);
   return ok;

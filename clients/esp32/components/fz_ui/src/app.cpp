@@ -36,6 +36,14 @@ App::App(client::Session& session, Fonts& fonts, motion::AssistantMotion motion,
     invalidate();
   };
   settings_.on_close = [this] { invalidate(); };
+  settings_.on_brightness = [this](int percent) {
+    brightness_ = percent;
+    if (on_brightness_) on_brightness_(percent);
+    invalidate();
+  };
+  settings_.on_wifi_reset = [this] {
+    if (on_wifi_reset_) on_wifi_reset_();
+  };
   confirm_.on_answer = [this](bool yes) {
     if (yes && pending_confirm_) {
       Intent intent = *pending_confirm_;
@@ -51,6 +59,7 @@ App::App(client::Session& session, Fonts& fonts, motion::AssistantMotion motion,
 
 void App::open_settings() {
   settings_.open(view_.profile().width, view_.profile().height);
+  settings_.set_device_info(frame_id_, hub_url_, brightness_);
   update_pairing_status();
   invalidate();
 }
