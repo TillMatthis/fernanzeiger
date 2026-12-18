@@ -1032,8 +1032,10 @@ void PanelView::draw_assistant(Painter& p, const model::WidgetSpec& w, const Rec
       p.text(upper_de(face.date), box.left + pad * sx, box.top + (pad + type_->label) * sy,
              style(Face::Bold, type_->label * sy, Align::Left, type_->track_label, theme_.day.ink, opacity));
     }
+    float clock_pad = static_cast<float>(theme_.shape.tile_pad);
+    float clock_px = type_->assistant_clock_size(habitat.base_px * sy, width, clock_pad, habitat.anchor_x * sx, scale);
     p.push_transform(box.left + habitat.anchor_x * sx, box.top + habitat.anchor_y * sy, scale);
-    p.text(face.time, 0, 0, style(Face::Display, habitat.base_px * sy, Align::Left, 0, theme_.day.ink, opacity));
+    p.text(face.time, 0, 0, style(Face::Display, clock_px, Align::Left, 0, theme_.day.ink, opacity));
     p.pop_transform();
   }
   // the z glyphs

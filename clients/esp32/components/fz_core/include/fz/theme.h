@@ -62,6 +62,20 @@ struct TypeScale {
     float capped = room / em;
     return capped < nominal ? capped : nominal;
   }
+
+  // Assistant clock face, capped so 00:00 fits between the scaled anchor and the right pad.
+  // nominal_px is the uncapped font size (habitat.base_px * sy), anchor_x the scaled anchor
+  // offset (habitat.anchor_x * sx), clock_scale the current rig clock scale. Returns the font
+  // size to draw at; the caller's scale transform then brings it to nominal_px * clock_scale
+  // when there is room, or less when the tile is too narrow.
+  float assistant_clock_size(float nominal_px, float tile_width, float tile_pad, float anchor_x,
+                             float clock_scale) const {
+    if (clock_display_em <= 0.0f || clock_scale <= 0.0f) return nominal_px;
+    float room = tile_width - tile_pad - anchor_x;
+    if (room <= 0.0f) return nominal_px;
+    float capped = room / (clock_display_em * clock_scale);
+    return capped < nominal_px ? capped : nominal_px;
+  }
 };
 
 struct Shape {
