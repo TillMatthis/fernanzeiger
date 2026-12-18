@@ -146,6 +146,8 @@ pub const FEATURE_AUDIO_OUT: &str = "audio_out";
 
 /// The client accepts asset bundle updates (motion file, fonts, icons, per-frame template)
 /// into its `assets` partition, so new content needs no firmware flash.
+// Not consumed by the hub yet (nothing gates on it server-side); the frame announces it in hello.
+#[allow(dead_code)]
 pub const FEATURE_ASSETS: &str = "assets";
 
 impl Hello {

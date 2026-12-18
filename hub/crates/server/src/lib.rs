@@ -12,6 +12,7 @@ mod api;
 mod assets;
 mod audio;
 mod catalog;
+mod crash;
 mod feeds;
 mod firmware;
 mod frames;

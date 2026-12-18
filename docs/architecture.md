@@ -36,6 +36,8 @@ flowchart TB
   end
   FW -->|board + bearer token| OTA
   AS -->|board + bearer token| ASSETS
+  CRASH["POST /api/v1/frames/:id/crash<br/>FERNANZEIGER_CRASH_DIR, GET /api/v1/crashes"] -->|frame_id + bearer| CR["fz_crash: upload dump + last logs, erase"]
+  CR --> CD[("coredump partition<br/>64 KB")]
 ```
 
 Flash layout: `clients/esp32/partitions.csv` — `nvs`, `phy_init`, `otadata`, `ota_0`/`ota_1` (12 MB each), `assets` (8 MB SPIFFS). Changing the table erases flash; boards must be reflashed once over USB.

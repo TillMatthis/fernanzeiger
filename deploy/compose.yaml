@@ -30,6 +30,7 @@ services:
       # FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_ASR, FERNANZEIGER_WYOMING_TTS
       # FERNANZEIGER_WHISTLE_WEIGHTS, FERNANZEIGER_NEEDLE_WEIGHTS  # container paths to .cact
       # FERNANZEIGER_API_TOKEN, FERNANZEIGER_API_BIND
+      # FERNANZEIGER_FIRMWARE_DIR, FERNANZEIGER_ASSETS_DIR, FERNANZEIGER_CRASH_DIR  # OTA/assets/crash-report dirs
     volumes:
       - ../protocol/templates:/etc/fernanzeiger/templates:ro
       # Cactus Whistle/Needle weights (host dir → same path in container; hub USER nobody).

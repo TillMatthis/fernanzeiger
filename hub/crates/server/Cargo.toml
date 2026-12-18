@@ -23,6 +23,7 @@ fernanzeiger-ha = { path = "../ha" }
 fernanzeiger-proto = { path = "../proto" }
 fernanzeiger-voice = { path = "../voice", default-features = false }
 axum = { workspace = true, features = ["ws"] }
+base64 = "0.22"
 mdns-sd = "0.13"
 futures-util = "0.3"
 hyper-util.workspace = true
