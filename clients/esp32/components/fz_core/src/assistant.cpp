@@ -169,8 +169,10 @@ void AssistantController::on_rest(RestEvent event, std::int64_t now) {
       apply_cue(cue, now);
       break;
     case RestEvent::Nap:
+      // Day sleep: eyes shut and the pose freezes (napping_), but the tile keeps its day
+      // colors — night_bg is only for the real night face, otherwise the dark card on the
+      // still-bright page looks wrong.
       napping_ = true;
-      rig_.night = true;
       doze_until_ = -1;
       cue.sequence = "sleep_close";
       apply_cue(cue, now);
@@ -179,6 +181,7 @@ void AssistantController::on_rest(RestEvent event, std::int64_t now) {
       if (napping_) {  // already asleep: the night rules start, the eyes do not close again
         napping_ = false;
         asleep_ = true;
+        rig_.night = true;
         doze_until_ = -1;
       } else {
         fall_asleep(now);

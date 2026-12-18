@@ -228,7 +228,11 @@ TEST_CASE("rest: after five minutes it falls asleep by day, the page stays and d
   b.each([](host::Stage& s) { s.settle(305000); });  // and the eyes close: sleep_close takes 3.6 s
   for (host::Stage* s : {&b.drawn, &b.native}) {
     CHECK(s->app().rest().state() == fz::client::RestState::DaySleep);
-    CHECK(sleeping_look(*s));  // static slits on the page; the clock still ticks
+    // day nap: sleep pose held static, but the tile keeps its day colors (night look is for
+    // the real night face only)
+    CHECK(s->app().assistant().rig().tile_state == "sleep");
+    CHECK_FALSE(s->app().assistant().rig().night);
+    CHECK(s->app().assistant().rest_static());
     CHECK_FALSE(s->app().rest().night_face());  // not the night face: the page is still there
     CHECK_FALSE(s->app().assistant().asleep());  // the night rules for messages are for the night
     CHECK(s->app().assistant().napping());

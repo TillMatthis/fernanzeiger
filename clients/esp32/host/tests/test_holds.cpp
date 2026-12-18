@@ -143,3 +143,14 @@ TEST_CASE("holds: an assistant that sleeps is not woken by the end of a state") 
   CHECK(c.napping());
   CHECK(c.rig().tile_state == "sleep");
 }
+
+TEST_CASE("holds: a day nap keeps the day tile colors, night sleep switches to the night look") {
+  auto owner = make_controller();
+  AssistantController& c = *owner;
+  c.on_rest(RestEvent::Nap, 1000);
+  CHECK(c.napping());
+  CHECK_FALSE(c.rig().night);  // day sleep: card stays day-colored
+  c.on_rest(RestEvent::Sleep, 2000);  // quiet hours begin while napping
+  CHECK(c.asleep());
+  CHECK(c.rig().night);  // real night: night_bg / night_eyes
+}
