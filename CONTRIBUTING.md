@@ -14,8 +14,13 @@ Reviewers check this; a PR that changes behavior without touching the matching d
 
 ## Tests
 
+CI (`.github/workflows/ci.yml`) runs: hub fmt/clippy/tests, Android lint + unit tests,
+ESP32 host tests (sanitizers + golden UI diffs), and an **ESP32 firmware build**
+(`idf.py build`, no flash). The release APK builds separately in `apk.yml` on main.
+
+Locally:
 - Hub: `cargo test` in `hub/` (voice engine features off if the Cactus download is unavailable:
   `--no-default-features`).
 - ESP32 host build: `cmake -S clients/esp32/host -B clients/esp32/host/build && cmake --build clients/esp32/host/build`,
-  then run `fz_tests` and `fz_ui_tests` from the build dir.
-- Device firmware builds only on a machine with ESP-IDF: `idf.py build` in `clients/esp32`.
+  then run `fz_tests` and `fz_ui_tests` from the build dir (or `ctest --test-dir …/build`).
+- Device firmware needs a machine with ESP-IDF: `idf.py build` in `clients/esp32`.
