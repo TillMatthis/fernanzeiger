@@ -213,7 +213,10 @@ Done: everything `kueche-flur` uses works on a 5×3 template.
   (64 KB) + `fz_crash` upload to `POST /api/v1/frames/:id/crash`, stored under
   `FERNANZEIGER_CRASH_DIR`, listed at `GET /api/v1/crashes` and as `last_crash` in `/api/v1/frames`.
 - On-device settings: done — „Einstellungen“ button below the overview screen cards (long-press on the rail stays as recovery) opens the settings overlay: read-only hub URL / `frame_id`, backlight slider (NVS `fz/bright`), Wi-Fi reset, pairing keypad. Hub URL / `frame_id` stay read-only for now.
-- Night mode from the clock or a Home Assistant sensor if the board has no light sensor.
+- Night mode: done via the clock — the board has no light sensor (docs/esp32-bringup.md), so
+  `fz::client::Rest` uses the `template.night.quiet` window (default 22:00–07:00) for the night face
+  plus dimmed backlight, and doze/day-sleep idle dimming by day (`doze_s`/`sleep_s`). A Home
+  Assistant sensor override is still open.
 Done: a firmware and a motion change reach the board without a cable.
 
 ### E7. Voice
