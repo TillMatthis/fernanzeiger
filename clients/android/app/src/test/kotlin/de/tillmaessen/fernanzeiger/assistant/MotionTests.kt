@@ -177,6 +177,7 @@ class MotionLoaderTest {
         assertEquals(0xFFFFB249.toInt(), hexToArgb("#ffb249"))
         assertEquals(0xFF12151C.toInt(), hexToArgb("#12151c"))
         assertEquals(0x80FFB249.toInt(), hexToArgb("#80ffb249"))
+        assertEquals(0, hexToArgb("#00000000"))
         assertEquals(7, hexToArgb("red", 7))
         assertEquals(7, hexToArgb("#abc", 7))
         assertEquals(7, hexToArgb("#gg0000", 7))

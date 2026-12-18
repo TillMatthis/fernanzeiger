@@ -975,8 +975,11 @@ void PanelView::draw_eyes(Painter& p, const Rect& box, std::int64_t now) {
   raster::TileScale tile = raster::tile_scale(rig.doc(), w, h, 1.0f);
   // The tile's background is LVGL's (a rounded rectangle); the eyes are a transparent picture of
   // their own rectangle laid over it.
-  Color background = motion::hex_to_argb(rig.background()) & 0x00FFFFFFu;
-  p.round(box, 16.0f * tile.tile_px / p.scale(), background, 1);
+  std::uint32_t background = motion::hex_to_argb(rig.background());
+  float background_alpha = static_cast<float>((background >> 24) & 0xFFu) / 255.0f;
+  if (background_alpha > 0.0f) {
+    p.round(box, 16.0f * tile.tile_px / p.scale(), background & 0x00FFFFFFu, background_alpha);
+  }
   // `eyes_` holds only the eyes' rectangle, so the tile's size is remembered on the side.
   if (eyes_tile_w_ != w || eyes_tile_h_ != h) eyes_dirty_ = true;
   if (eyes_dirty_) {
@@ -1021,6 +1024,7 @@ void PanelView::draw_assistant(Painter& p, const model::WidgetSpec& w, const Rec
   draw_eyes(p, box, now);
   const motion::RigRuntime& rig = assistant_->rig();
   const motion::HabitatSpec& habitat = rig.doc().habitat;
+  Color ink = rig.night ? theme_.night.text : theme_.day.ink;
   float width = box.width(), height = box.height();
   float sx = width / habitat.ref_w, sy = height / habitat.ref_h;
   // the clock
@@ -1030,10 +1034,10 @@ void PanelView::draw_assistant(Painter& p, const model::WidgetSpec& w, const Rec
     if (rig.clock.layout_name() == "small") {
       const float pad = static_cast<float>(theme_.shape.tile_pad);
       p.text(upper_de(face.date), box.left + pad * sx, box.top + (pad + type_->label) * sy,
-             style(Face::Bold, type_->label * sy, Align::Left, type_->track_label, theme_.day.ink, opacity));
+             style(Face::Bold, type_->label * sy, Align::Left, type_->track_label, ink, opacity));
     }
     p.push_transform(box.left + habitat.anchor_x * sx, box.top + habitat.anchor_y * sy, scale);
-    p.text(face.time, 0, 0, style(Face::Display, habitat.base_px * sy, Align::Left, 0, theme_.day.ink, opacity));
+    p.text(face.time, 0, 0, style(Face::Display, habitat.base_px * sy, Align::Left, 0, ink, opacity));
     p.pop_transform();
   }
   // the z glyphs

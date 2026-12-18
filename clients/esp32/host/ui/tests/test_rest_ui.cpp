@@ -66,7 +66,7 @@ struct Both {
     step(drawn);
     step(native);
   }
-  // Sharp: the sleeping z and the night colours differ by little (dark ink on slate).
+  // Sharp: anti-aliasing differs at glyph and eye edges.
   void compare(const char* what, int allowed = 200, int tolerance = 12) {
     int bad = differing(drawn.shoot(), native.shoot(), tolerance);
     CHECK_MESSAGE(bad <= allowed, what << ": " << bad << " pixels differ (allowed " << allowed << ")");
@@ -107,7 +107,15 @@ TEST_CASE("rest: the night face is black with the assistant asleep in its own sp
     CHECK(image.pixel(2, 2) == night.bg);                                   // the corners are black
     CHECK(image.pixel(300, static_cast<int>(box.bottom) + 40) == night.bg); // no widgets under the tile
     CHECK(image.pixel(300, 1010) == night.bg);                              // and the bottom: no rail
-    CHECK(image.pixel(40, static_cast<int>(box.top) + 10) != night.bg);     // the tile
+    CHECK(image.pixel(40, static_cast<int>(box.top) + 10) == night.bg);     // no card fill
+    int bright = 0;
+    for (int y = static_cast<int>(box.top); y < static_cast<int>(box.bottom); ++y) {
+      for (int x = static_cast<int>(box.left); x < static_cast<int>(box.right); ++x) {
+        auto pixel = image.pixel(x, y);
+        if ((pixel & 0xFFu) > 200 && ((pixel >> 8) & 0xFFu) > 200 && ((pixel >> 16) & 0xFFu) > 200) ++bright;
+      }
+    }
+    CHECK(bright > 100);
   }
   CHECK(b.drawn_light.back() == 10);
   CHECK(b.native_light.back() == 10);

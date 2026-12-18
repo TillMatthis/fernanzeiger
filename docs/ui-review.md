@@ -89,7 +89,7 @@ Proposed: one spec file per kind first (as `sensor.md`), then both clients, in t
 
 ### Assistant
 
-**A1. The rest states** are built on both clients with shared cases (`design/rest/conformance/`). How they look is not verified: the night face (black, sleeping tile in slate, large dim clock), the doze, and the waking touch at half backlight. See section 6.
+**A1. The rest states** are built on both clients with shared cases (`design/rest/conformance/`). Both ESP32 renderers have pixel tests for the night face: black, no card fill, large white clock and white sleeping eyes. Android has no drawing pixel test. See section 6.
 
 **A2. A cue from the hub held for ever (done).** `AssistantController::apply_cue` set the preset and nothing returned it, and a cue did not count as activity, so a cue that arrived while the panel dozed stayed after the doze was over. Now each state preset has a `returnMs` in `assistant-motion.json` (shared by both clients, `design/motion/conformance/holds.json`), a cue is activity that wakes the assistant and starts the idle count again, and after the idle and sleep times the panel dims (`design/widgets/assistant.md`, "Rest and night").
 
@@ -120,7 +120,7 @@ Rail, overview with hidden pages, the dimmer, heating and details sheets, the we
 
 ## 6. What to look at on the board
 
-- The night face: is the sleeping tile too bright against the black? Tell me if the clock should be dim amber on pure black.
+- The night face: the white clock and sleeping eyes against pure black at 10 % backlight.
 - The waking touch: the half backlight, and whether the dashboard dropping back to sleep after the idle timeout feels right.
 - The doze after five minutes without a touch.
 - The sensor tiles on the demo data once flashed: value, unit gap, the amber open door.

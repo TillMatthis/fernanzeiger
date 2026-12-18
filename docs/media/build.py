@@ -136,7 +136,7 @@ def cream_tile(frame):
 
 
 def lit(frame):
-    """What is not black: the tile of the night face."""
+    """What is not black: the clock, eyes and badge of the night face."""
     rgb = frame.convert("RGB")
     return rgb.crop(rgb.convert("L").point(lambda v: 255 if v > 12 else 0).getbbox())
 

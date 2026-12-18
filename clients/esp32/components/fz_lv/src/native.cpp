@@ -1058,12 +1058,15 @@ void Native::sync_assistant(ui::PanelView& view, Tile& t, std::int64_t now, std:
   const float W = t.box.width(), H = t.box.height();
   const float pad = static_cast<float>(th.shape.tile_pad);
   const motion::RigRuntime& rig = controller->rig();
+  Color ink = rig.night ? th.night.text : th.day.ink;
   // the background follows the mood
   raster::TileScale scale = raster::tile_scale(rig.doc(), static_cast<int>(std::lround(W)), static_cast<int>(std::lround(H)), 1.0f);
-  Color bg = motion::hex_to_argb(rig.background()) & 0x00FFFFFFu;
+  std::uint32_t background = motion::hex_to_argb(rig.background());
+  Color bg = background & 0x00FFFFFFu;
+  float background_alpha = static_cast<float>((background >> 24) & 0xFFu) / 255.0f;
   std::optional<std::string> pressed = view.pressed();
   if (pressed && *pressed == t.key) bg = lv_color_to_u32(lv_color_mix(lv_color_hex(bg), lv_color_hex(th.day.bg), kPressMix)) & 0x00FFFFFFu;
-  put_box(t.root, t.parent, t.box, 16.0f * scale.tile_px, bg);
+  put_box(t.root, t.parent, t.box, 16.0f * scale.tile_px, bg, background_alpha);
   // the clock and the date, over the eyes
   const motion::HabitatSpec& habitat = rig.doc().habitat;
   float sx = W / habitat.ref_w, sy = H / habitat.ref_h;
@@ -1072,14 +1075,14 @@ void Native::sync_assistant(ui::PanelView& view, Tile& t, std::int64_t now, std:
     ClockFace face = clock_face(wall, view.zone());
     if (rig.clock.layout_name() == "small") {
       text.put(t.date, t.root.obj, upper_de(face.date), pad * sx, (pad + type.label) * sy,
-               style(Face::Bold, type.label * sy, Align::Left, type.track_label, th.day.ink, clock_opacity));
+               style(Face::Bold, type.label * sy, Align::Left, type.track_label, ink, clock_opacity));
     } else {
       show(t.date.obj, false);
     }
     // The clock grows while the assistant sleeps; in steps of an eighth, so the sizes stay few.
     float stepped = std::max(0.125f, std::round(clock_scale * 8.0f) / 8.0f);
     text.put(t.clock, t.root.obj, face.time, habitat.anchor_x * sx, habitat.anchor_y * sy,
-             style(Face::Display, habitat.base_px * sy * stepped, Align::Left, 0, th.day.ink, clock_opacity));
+             style(Face::Display, habitat.base_px * sy * stepped, Align::Left, 0, ink, clock_opacity));
   } else {
     show(t.date.obj, false);
     show(t.clock.obj, false);
@@ -1777,7 +1780,9 @@ void Native::sync_tile(ui::PanelView& view, Tile& t, const std::optional<std::st
     const motion::RigRuntime& rig = controller->rig();
     int iw = static_cast<int>(std::lround(W)), ih = static_cast<int>(std::lround(H));
     raster::TileScale scale = raster::tile_scale(rig.doc(), iw, ih, 1.0f);
-    tile_bg(motion::hex_to_argb(rig.background()) & 0x00FFFFFFu, 16.0f * scale.tile_px, 1.0f);
+    std::uint32_t background = motion::hex_to_argb(rig.background());
+    float background_alpha = static_cast<float>((background >> 24) & 0xFFu) / 255.0f;
+    tile_bg(background & 0x00FFFFFFu, 16.0f * scale.tile_px, background_alpha);
     if (t.eyes == nullptr) {  // made before the clock and the date, so they lie over the eyes
       t.eyes = lv_image_create(t.root.obj);
       lv_obj_remove_style_all(t.eyes);

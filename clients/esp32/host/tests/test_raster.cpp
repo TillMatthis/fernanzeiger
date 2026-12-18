@@ -80,6 +80,21 @@ TEST_CASE("raster: a sleeping eye is a thin slit") {
   CHECK(widest > 30);
 }
 
+TEST_CASE("raster: night sleep has no card fill and has white eyes") {
+  RigRuntime rig(bundled(), 1);
+  settle(rig, "schlaeft");
+  rig.night = true;
+  Surface s(368, 368, 0xFF123456u);
+  draw_assistant(s, rig, 368, 368, tile_scale(rig.doc(), 368, 368, 1.0f), 3000);
+  CHECK(s.at(184, 4) == 0xFF123456u);
+  CHECK(s.at(0, 0) == 0xFF123456u);
+  int white = 0;
+  for (std::uint32_t pixel : s.pixels) {
+    if ((pixel >> 24) != 0 && (pixel & 0x00FFFFFFu) == 0x00FFFFFFu) ++white;
+  }
+  CHECK(white > 30);
+}
+
 TEST_CASE("raster: sleep and doze slits are stadiums, not squashed pills") {
   // Android EyePass.SLIT / drawSlit: identity squash + horizontal pill sized to w·sx × h·sy.
   for (const char* preset : {"schlaeft", "doest", "schlaefrig"}) {

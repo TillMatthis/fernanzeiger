@@ -42,6 +42,16 @@ class EyeDrawTest {
         assertEquals(0.7f, sleep.pairScale.value, 0.02f)
         assertEquals(4f, sleep.clock.scale.value, 0.05f)
     }
+
+    @Test
+    fun nightSleepUsesTransparentCardAndWhiteEyes() {
+        val sleep = pose("schlaeft")
+        sleep.night = true
+        assertEquals("#00000000", sleep.background())
+        assertEquals(0, hexToArgb(sleep.background()) ushr 24)
+        assertEquals("#ffffff", sleep.eyeColor(sleep.left))
+        assertEquals("#ffffff", sleep.eyeColor(sleep.right))
+    }
 }
 
 private fun pose(name: String): RigRuntime {
