@@ -96,6 +96,7 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
         .route("/api/v1/frames/:id/rotate", post(rotate_frame_route))
         .merge(crate::firmware::routes())
         .merge(crate::assets::routes())
+        .merge(crate::crash::routes())
         .merge(crate::mcp::routes(state))
 }
 
@@ -272,6 +273,7 @@ pub(crate) fn list_frames(state: &AppState) -> ApiOutcome {
             "screen": {"width": frame.width, "height": frame.height},
             "features": frame.features,
             "connected_at_ms": frame.connected_at_ms,
+            "last_crash": crate::crash::last_crash(&frame.id),
         })).collect::<Vec<_>>()
     }))
 }

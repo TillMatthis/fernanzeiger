@@ -43,6 +43,7 @@ static fz::audio::Mixer g_sound_mixer;
 #include "fz/net/mem_budget.h"
 #include "fz/ota.h"
 #include "fz/assets.h"
+#include "fz/crash.h"
 #include "fz/net/net.h"
 #include "fz/net/wifi.h"
 #include "fz/session.h"
@@ -321,6 +322,16 @@ extern "C" void app_main(void) {
   init_nvs();
   fz::net::DeviceConfig net_cfg = fz::net::load_config();
   const char* frame_id = net_cfg.frame_id.empty() ? kDefaultFrameId : net_cfg.frame_id.c_str();
+
+  // Crash upload early, so the log ring buffer also captures boot messages (E6).
+  {
+    fz::crash::Config crash_cfg;
+    crash_cfg.hub_url = net_cfg.hub_url;
+    crash_cfg.frame_id = frame_id;
+    crash_cfg.api_token = net_cfg.api_token;
+    crash_cfg.app_version = esp_app_get_description()->version;
+    fz::crash::start(crash_cfg);
+  }
 
   // Phase E DMA ownership (docs/esp32-memory-architecture.md):
   //   1) C6 SDIO claims RX DMA  2) I2S/codec claims TX+RX DMA  3) display/LVGL (PSRAM)

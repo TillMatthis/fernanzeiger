@@ -13,6 +13,7 @@ renames or removes a term, update this file in the same PR** (see `CONTRIBUTING.
 | **Assets partition** | SPIFFS partition `assets` in `clients/esp32/partitions.csv` (8 MB), mounted at `/assets`. `fz_assets` writes downloaded bundle files here. |
 | **Firmware OTA** | Full app image update: frame polls `GET /api/v1/firmware/<board>`, flashes the image into the other OTA slot, reboots. Heavy, rare, rollback-safe. |
 | **OTA slots (`ota_0`/`ota_1`)** | Two 12 MB app partitions in `partitions.csv`; an update writes the inactive one, a failed boot falls back. |
+| **Coredump partition** | 64 KB `coredump` partition in `partitions.csv`; a panic writes the core dump there (binary format), `fz_crash` uploads it to the hub on next boot (`POST /api/v1/frames/:id/crash`, stored under `FERNANZEIGER_CRASH_DIR`, listed at `GET /api/v1/crashes`) and erases it. |
 | **Feature flag** | Entry in `hello.features` (e.g. `ota`, `assets`, `audio_out`, `layout_profile`). Tells the hub what the frame supports; constants in `hub/crates/proto/src/messages.rs` (`FEATURE_*`) and `clients/esp32/components/fz_core/include/fz/proto.h` (`kFeature*`). |
 | **hello** | First protocol message on `/frame`: frame_id, app_version, screen, features, token, pair. Starts the session. |
 | **snapshot / entity_delta** | Hub → frame entity state: full snapshot after hello, deltas afterwards. Drives lights, covers, climate on the panel. |

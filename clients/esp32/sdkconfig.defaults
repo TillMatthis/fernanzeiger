@@ -55,6 +55,13 @@ CONFIG_LV_USE_SNAPSHOT=y
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
 
+# Core dump to flash on panic (E6): fz_crash uploads it to the hub on the next boot and erases it.
+# Binary format keeps the dump inside the 64 KB coredump partition (clients/esp32/partitions.csv).
+CONFIG_ESP_COREDUMP_ENABLE=y
+CONFIG_ESP_COREDUMP_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_BINARY=y
+CONFIG_ESP_COREDUMP_CHECKSUM=y
+
 # Wi-Fi through the on-board ESP32-C6 (esp_wifi_remote + esp-hosted). SoftAP is unused and costs ROM.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n
 # Slave target defaults to C6 for P4 in esp_wifi_remote; pin it so a menuconfig drift cannot flip it.
