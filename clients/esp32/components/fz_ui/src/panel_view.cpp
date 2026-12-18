@@ -21,6 +21,11 @@ bool starts_with(const std::string& s, const char* prefix) { return s.rfind(pref
 
 }  // namespace
 
+Rect PanelView::settings_button_rect() const {
+  const Rect content = profile_->content();
+  return {content.left, content.bottom - 76.0f, content.right, content.bottom - 16.0f};
+}
+
 PanelView::PanelView(const model::Profile& profile, const theme::Theme& theme, time::Zone zone)
     : profile_(&profile), theme_(theme), type_(&theme.type("regular")), zone_(zone), sheets_(panel::sheets(profile)) {}
 
@@ -206,6 +211,10 @@ std::vector<Intent> PanelView::down(float x, float y, std::int64_t now) {
         press_toward(tap_key_, kPressDim, now);
         break;
       }
+    }
+    if (!tap_key_.has_value() && panel::contains(settings_button_rect(), x, y)) {
+      tap_key_ = "__settings";
+      press_toward(tap_key_, kPressDim, now);
     }
     return out;
   }
@@ -508,6 +517,10 @@ void PanelView::dispatch_tap(float x, float y, std::vector<Intent>& out) {
   }
   if (key == "__rail_overview") {
     out.push_back(Intent(Intent::Kind::Overview));
+    return;
+  }
+  if (key == "__settings") {
+    out.push_back(Intent(Intent::Kind::RailLongPress));  // opens the settings overlay
     return;
   }
   if (starts_with(key, "heat-open/")) {

@@ -62,8 +62,18 @@ class App {
   void set_idle_motion(bool on) { idle_motion_ = on; }
   // Called on a long press on the rail background: the settings of the device.
   void set_on_settings(std::function<void()> callback) { on_settings_ = std::move(callback); }
-  // Open the settings overlay (pairing keypad). Called on the rail long press.
+  // Open the settings overlay (device settings + pairing keypad). Called on the rail long press
+  // and on the "Einstellungen" entry on the overview.
   void open_settings();
+  // Device info shown read-only in the settings form; call once after config load.
+  void set_device_info(std::string frame_id, std::string hub_url, int brightness) {
+    frame_id_ = std::move(frame_id);
+    hub_url_ = std::move(hub_url);
+    brightness_ = brightness;
+  }
+  // Settings form callbacks: backlight percent (also saved by the caller) and Wi-Fi reset.
+  void set_on_brightness(std::function<void(int)> callback) { on_brightness_ = std::move(callback); }
+  void set_on_wifi_reset(std::function<void()> callback) { on_wifi_reset_ = std::move(callback); }
   // Called when the assistant is tapped and there is no message to ack (tap-to-talk).
   void set_on_voice_tap(std::function<void()> callback) { on_voice_tap_ = std::move(callback); }
   // Called when the hub sends play_sound: play it on the speaker (quiet hours may mute it).
@@ -100,6 +110,11 @@ class App {
   client::SliderThrottle heat_throttle_;
   client::Rest rest_;
   std::function<void()> on_settings_;
+  std::function<void(int)> on_brightness_;
+  std::function<void()> on_wifi_reset_;
+  std::string frame_id_;
+  std::string hub_url_;
+  int brightness_ = 100;
   std::function<void()> on_voice_tap_;
   std::function<void(const proto::PlaySound&)> on_sound_;
   std::function<void(const proto::SpeakStart&)> on_speak_started_;

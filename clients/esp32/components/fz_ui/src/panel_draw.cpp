@@ -224,6 +224,14 @@ void PanelView::draw_overview(Painter& p, const Picture& shot, std::int64_t now,
     if (chip) draw_chip(p, upper_de(labels::kHidden), card.outer.right - 12.0f, name_top, 1);
     p.pop_alpha();
   }
+  // Settings entry below the screen cards (not a view miniature).
+  const Rect btn = settings_button_rect();
+  float pressed = press_key_ && *press_key_ == "__settings" ? press_alpha(now) : 1.0f;
+  p.push_alpha(pressed);
+  p.round(btn, radius, theme_.day.surface, 1);
+  TextStyle btn_style = style(Face::Semi, type_->body, Align::Center, 0, theme_.day.text, 1);
+  p.text("Einstellungen", (btn.left + btn.right) / 2.0f, (btn.top + btn.bottom) / 2.0f + 8.0f, btn_style);
+  p.pop_alpha();
 }
 
 // ---- sheets ----

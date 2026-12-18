@@ -13,6 +13,7 @@
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -413,6 +414,19 @@ extern "C" void app_main(void) {
   ESP_ERROR_CHECK(bsp_display_lock(-1) ? ESP_OK : ESP_ERR_TIMEOUT);
   lv_obj_t* screen = lv_screen_active();
   app->set_on_backlight(set_backlight);
+  set_backlight(net_cfg.brightness);  // stored backlight from the settings
+  app->set_device_info(frame_id, net_cfg.hub_url, net_cfg.brightness);
+  app->set_on_brightness([](int percent) {
+    set_backlight(percent);
+    fz::net::DeviceConfig cfg = fz::net::load_config();
+    cfg.brightness = percent;
+    fz::net::save_config(cfg);
+  });
+  app->set_on_wifi_reset([] {
+    ESP_LOGW(TAG, "wifi reset requested from settings; clearing NVS and restarting");
+    fz::net::clear_wifi_config();
+    esp_restart();
+  });
   // speak_start … binary PCM … speak_done on /frame: the session hands the PCM chunks to this
   // sink; the voice task plays them on the speaker.
   session->set_speak_sink([](const std::uint8_t* data, std::size_t len) { fz::voice::speak_pcm(data, len); });
