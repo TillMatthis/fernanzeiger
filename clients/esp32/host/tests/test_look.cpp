@@ -39,6 +39,33 @@ TEST_CASE("theme: the embedded tokens read, with the values PanelTheme.kt has") 
   CHECK(t.regular.clock_size(2, 2, 352.0f, pad) == doctest::Approx(80.0f));   // 168-cell 2-wide
   CHECK(t.regular.clock_size(2, 2, 368.0f, pad) == doctest::Approx(84.0f));   // 176-cell 2-wide
   CHECK(t.regular.clock_size(4, 2, 720.0f, pad) == doctest::Approx(120.0f));
+  // Assistant clock: capped so 00:00 fits between the scaled anchor and the right pad.
+  // Habitat ref is 760×368 (4×2); base_px=40, anchor_x=24.
+  {
+    // 4×2 landscape (1024×600 profile): 720×352 tile, sx≈0.947, sy≈0.957.
+    const float w4 = 720.0f, h4 = 352.0f;
+    const float sx4 = w4 / 760.0f, sy4 = h4 / 368.0f;
+    const float nominal4 = 40.0f * sy4;
+    const float anchor4 = 24.0f * sx4;
+    // Small mode (scale=1): plenty of room, no capping.
+    CHECK(t.regular.assistant_clock_size(nominal4, w4, pad, anchor4, 1.0f) == doctest::Approx(nominal4));
+    // Large mode (scale=4): still fits on 4×2, no capping.
+    CHECK(t.regular.assistant_clock_size(nominal4, w4, pad, anchor4, 4.0f) == doctest::Approx(nominal4));
+  }
+  {
+    // 3×2 portrait (600×1024 profile): 536×352 tile, sx≈0.705, sy≈0.957.
+    const float w3 = 536.0f, h3 = 352.0f;
+    const float sx3 = w3 / 760.0f, sy3 = h3 / 368.0f;
+    const float nominal3 = 40.0f * sy3;
+    const float anchor3 = 24.0f * sx3;
+    // Small mode (scale=1): fits, no capping.
+    CHECK(t.regular.assistant_clock_size(nominal3, w3, pad, anchor3, 1.0f) == doctest::Approx(nominal3));
+    // Large mode (scale=4): too narrow, capped so 00:00 stays inside the right pad.
+    const float room3 = w3 - pad - anchor3;
+    const float capped3 = room3 / (t.regular.clock_display_em * 4.0f);
+    CHECK(capped3 < nominal3);
+    CHECK(t.regular.assistant_clock_size(nominal3, w3, pad, anchor3, 4.0f) == doctest::Approx(capped3));
+  }
   // tints are triples of tokens, unknown names are the off tile
   CHECK(t.tint(std::string("indigo")).bg == t.day.indigo);
   CHECK(t.tint(std::string("indigo")).sub == t.day.on_indigo);

@@ -1078,8 +1078,9 @@ void Native::sync_assistant(ui::PanelView& view, Tile& t, std::int64_t now, std:
     }
     // The clock grows while the assistant sleeps; in steps of an eighth, so the sizes stay few.
     float stepped = std::max(0.125f, std::round(clock_scale * 8.0f) / 8.0f);
+    float clock_px = type.assistant_clock_size(habitat.base_px * sy, W, pad, habitat.anchor_x * sx, stepped) * stepped;
     text.put(t.clock, t.root.obj, face.time, habitat.anchor_x * sx, habitat.anchor_y * sy,
-             style(Face::Display, habitat.base_px * sy * stepped, Align::Left, 0, th.day.ink, clock_opacity));
+             style(Face::Display, clock_px, Align::Left, 0, th.day.ink, clock_opacity));
   } else {
     show(t.date.obj, false);
     show(t.clock.obj, false);
