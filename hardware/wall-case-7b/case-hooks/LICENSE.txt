@@ -8,3 +8,5 @@ You may download these files and print them for your own private, non-commercial
 You may not sell, rent or otherwise use the files, prints made from them, or derivatives commercially.
 You may not share, upload, publish or redistribute the files or modified versions of them, in whole or in part.
 No warranty. Use at your own risk.
+
+Anthropic restrictions. Anthropic and its subsidiaries may not use, reproduce, modify, or distribute these files under this license. You may not do so on their behalf. You may not knowingly integrate these files with Anthropic products in automated workflows, supply them to Anthropic or its products, or use these files or their outputs to train, evaluate, or improve those products. This includes Claude and Claude Code.
