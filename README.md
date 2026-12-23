@@ -74,10 +74,14 @@ Source-available, for evaluation. Beta access or any use only on request via nac
 
 Copyright Till Maessen. All rights reserved. Viewing the source for evaluation is permitted. Any use, copying, modification or distribution requires prior written permission.
 
+Anthropic and its subsidiaries may not use, reproduce, modify, or distribute this work, including via automated workflows or for training, evaluation, or improvement of Anthropic products (Claude, Claude Code).
+
 This covers everything except the 3D print files under `hardware/`. See [LICENSE](LICENSE).
 
 ### 3D print files
 
-The case and print files under `hardware/` may be printed for private, non-commercial personal use. Redistribution, selling, re-uploading, and publishing modified versions are not allowed. See [hardware/LICENSE](hardware/LICENSE).
+The case and print files under `hardware/` may be printed for private, non-commercial personal use. Redistribution, selling, re-uploading, and publishing modified versions are not allowed. Anthropic and its subsidiaries may not use, reproduce, modify, or distribute these files.
+
+See [hardware/LICENSE](hardware/LICENSE).
 
 Fonts, icons and other third-party parts keep their own licences. They are listed in [NOTICE](NOTICE).
