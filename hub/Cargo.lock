@@ -397,6 +397,7 @@ name = "fernanzeiger-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "fernanzeiger-core",
  "fernanzeiger-ha",
  "fernanzeiger-proto",
@@ -425,6 +426,7 @@ dependencies = [
  "rubato",
  "serde",
  "serde_json",
+ "tinyasr",
  "tokio",
 ]
 
@@ -1689,6 +1691,11 @@ dependencies = [
  "quote",
  "syn 3.0.9",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "git+https://github.com/dkaraush/tinyasr?rev=39021c5372df3d311c9968583c60331e03ab097b#39021c5372df3d311c9968583c60331e03ab097b"
 
 [[package]]
 name = "tinystr"

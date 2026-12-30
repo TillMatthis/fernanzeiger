@@ -15,7 +15,7 @@ The panel dials the hub. The hub does not open a connection to the panel. One We
 
 Home Assistant is upstream of the hub. The hub subscribes to entity state and forwards `call_service`. If the Home Assistant URL or token is unset, the hub still runs and the snapshot is empty. Domains kept for the panel are light, switch, sensor, binary_sensor, climate, scene, cover, fan and todo.
 
-Speech is tap-to-talk on the ESP32 panel. The microphone stream is 16 kHz mono PCM to the hub. Recognition is local: Whistle, through the Cactus library, when its weights are configured; a Wyoming speech-to-phrase engine is the fallback. A short command goes to Home Assistant `conversation/process`. The spoken reply is Piper over Wyoming, resampled to 16 kHz and played on the panel. Audio does not leave the house on that path.
+Speech is tap-to-talk on the ESP32 panel. The microphone stream is 16 kHz mono PCM to the hub. Recognition is local and selectable (`FERNANZEIGER_STT_BACKEND`): tinyasr (pure Rust, the default when its model is configured), Whistle through the Cactus library, or a Wyoming speech-to-phrase engine as fallback. Before intent handling, the transcript is corrected against the known Home Assistant names (rooms, devices, aliases). A short command goes to Home Assistant `conversation/process`. The spoken reply is Piper over Wyoming, resampled to 16 kHz and played on the panel. Audio does not leave the house on that path.
 
 "Frag Grok" is the default chat keyword (Ask Grok). It can be changed. ChatBrain is an OpenAI-compatible client; the default base URL and model are xAI Grok (`grok-3`). The hub sends the recognized text, not the audio. Needle, the local router, can also hand a turn to ChatBrain with `ask_chat` when the house tools do not apply.
 
@@ -57,7 +57,7 @@ What is in this tree:
 
 | Part | State |
 | --- | --- |
-| Hub | Runs. Home Assistant bridge, mDNS, a template per frame, REST, MCP, and voice steps 1–5: resampler, Whistle, Home Assistant answers, Piper, Needle, ChatBrain, and a per-frame session. |
+| Hub | Runs. Home Assistant bridge, mDNS, a template per frame, REST, MCP, and voice steps 1–5: resampler, selectable STT (tinyasr, Whistle, Wyoming ASR) with transcript correction, Home Assistant answers, Piper, Needle, ChatBrain, and a per-frame session. |
 | Android frame | The 1280×800 landscape client. It discovers the hub and draws the template. |
 | ESP32-P4 panel | Draws the portrait panel and joins Wi-Fi and the hub. Tap-to-talk streams the microphone and plays the reply. |
 | Wall case | Parametric model for the 7 inch board, with fit checks and a hook-clip join. STL kits are under `hardware/`. |

@@ -33,8 +33,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use fernanzeiger_proto::{accept_inbound, Accept, Config, PROTOCOL_VERSION};
 use fernanzeiger_voice::{
-    tool_schema_fingerprint, ChatBrain, HaToolEntity, KeywordBag, OpenAiCompatibleChat, ToolBag,
-    VoiceConfig, VoiceSession,
+    tool_schema_fingerprint, ChatBrain, CorrectionBag, HaToolEntity, KeywordBag,
+    OpenAiCompatibleChat, ToolBag, VoiceConfig, VoiceSession,
 };
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
@@ -49,6 +49,8 @@ pub use layout::{
 };
 pub use mdns::advertise;
 
+#[cfg(feature = "tinyasr")]
+use fernanzeiger_voice::TinyAsrStt;
 #[cfg(feature = "whistle")]
 use fernanzeiger_voice::{NeedleRouter, WhistleStt};
 
@@ -59,6 +61,10 @@ pub(crate) type SharedWhistle = Arc<Mutex<WhistleStt>>;
 /// Shared Needle router (same Cactus process lock as Whistle).
 #[cfg(feature = "whistle")]
 pub(crate) type SharedNeedle = Arc<Mutex<NeedleRouter>>;
+
+/// Shared tinyasr engine (models loaded once; mutex serialises decodes).
+#[cfg(feature = "tinyasr")]
+pub(crate) type SharedTinyAsr = Arc<Mutex<TinyAsrStt>>;
 
 pub(crate) type SharedChat = Arc<OpenAiCompatibleChat>;
 
@@ -78,6 +84,9 @@ pub struct AppState {
     voice: Option<VoiceConfig>,
     /// HA-derived Whistle keywords; refreshed when the catalog changes.
     stt_keywords: KeywordBag,
+    /// HA-derived transcript-correction vocabulary; refreshed with the catalog
+    /// for every STT backend (not only Whistle).
+    stt_correction: CorrectionBag,
     /// Needle tool schema from HA; refreshed with keywords.
     tool_bag: ToolBag,
     voice_sessions: VoiceSessions,
@@ -90,6 +99,8 @@ pub struct AppState {
     whistle: Option<SharedWhistle>,
     #[cfg(feature = "whistle")]
     needle: Option<SharedNeedle>,
+    #[cfg(feature = "tinyasr")]
+    tinyasr: Option<SharedTinyAsr>,
     layouts: Layouts,
     /// The weather/calendar entity ids the feed poller was last started with.
     feed_ids: Arc<std::sync::RwLock<(Vec<String>, Vec<String>)>>,
@@ -110,6 +121,7 @@ impl AppState {
             backend: None,
             voice: None,
             stt_keywords: KeywordBag::new(),
+            stt_correction: CorrectionBag::new(),
             tool_bag: ToolBag::new(),
             voice_sessions: Arc::new(Mutex::new(HashMap::new())),
             pairing: pairing::Pairing::open_in_memory(),
@@ -119,6 +131,8 @@ impl AppState {
             whistle: None,
             #[cfg(feature = "whistle")]
             needle: None,
+            #[cfg(feature = "tinyasr")]
+            tinyasr: None,
             layouts: Layouts::single(layout::empty_layout()),
             feed_ids: Arc::new(std::sync::RwLock::new((Vec::new(), Vec::new()))),
         }
@@ -193,6 +207,46 @@ impl AppState {
             refresh_tools_from_catalog(&self.catalog, &self.tool_bag);
             self.spawn_tool_refresh_only();
         }
+        #[cfg(feature = "tinyasr")]
+        {
+            self.tinyasr = None;
+            if config.prefers_tinyasr() {
+                let model = config
+                    .tinyasr_model
+                    .clone()
+                    .expect("prefers_tinyasr requires a model path");
+                let vad = config
+                    .tinyasr_vad_path()
+                    .expect("prefers_tinyasr requires a model path");
+                match TinyAsrStt::open(&model, &vad, config.tinyasr_threads, &config.language) {
+                    Ok(engine) => {
+                        eprintln!(
+                            "voice STT: tinyasr (model {}, vad {}, lang {}, threads {})",
+                            model.display(),
+                            vad.display(),
+                            engine.language(),
+                            config.tinyasr_threads
+                        );
+                        self.tinyasr = Some(Arc::new(Mutex::new(engine)));
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "voice STT: tinyasr load failed ({err}); falling back to Whistle / Wyoming ASR if configured"
+                        );
+                    }
+                }
+            }
+        }
+        #[cfg(not(feature = "tinyasr"))]
+        {
+            if config.prefers_tinyasr() {
+                eprintln!(
+                    "voice STT: FERNANZEIGER_TINYASR_MODEL set but hub built without `tinyasr` feature; using Whistle / Wyoming ASR"
+                );
+            }
+        }
+        // Transcript correction gets the HA names for every STT backend.
+        self.spawn_correction_catalog_refresh();
         self.voice = Some(config);
     }
 
@@ -202,6 +256,10 @@ impl AppState {
 
     pub(crate) fn stt_keywords(&self) -> &KeywordBag {
         &self.stt_keywords
+    }
+
+    pub(crate) fn stt_correction(&self) -> &CorrectionBag {
+        &self.stt_correction
     }
 
     pub(crate) fn tool_bag(&self) -> &ToolBag {
@@ -243,6 +301,11 @@ impl AppState {
     #[cfg(feature = "whistle")]
     pub(crate) fn needle(&self) -> Option<SharedNeedle> {
         self.needle.clone()
+    }
+
+    #[cfg(feature = "tinyasr")]
+    pub(crate) fn tinyasr(&self) -> Option<SharedTinyAsr> {
+        self.tinyasr.clone()
     }
 
     /// Keep Whistle keywords + Needle tool schema in sync with HA (plan auto-refresh).
@@ -298,6 +361,38 @@ impl AppState {
                 events.recv().await
             {
                 refresh_tools_from_catalog(&catalog, &tools);
+            }
+        });
+    }
+
+    /// Keep the transcript-correction vocabulary in sync with HA. Runs for
+    /// every STT backend — the Whistle keyword refresh is whistle-only.
+    fn spawn_correction_catalog_refresh(&self) {
+        let catalog = self.catalog.clone();
+        let correction = self.stt_correction.clone();
+        // Subscribe before the seed rebuild so catalog events during seeding
+        // are queued (broadcast drops with zero receivers).
+        let mut events = catalog.subscribe();
+        refresh_correction_from_catalog(&catalog, &correction);
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+                // Coalesce HA state storms like the keyword refresh does.
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                loop {
+                    match events.try_recv() {
+                        Ok(_) => {}
+                        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => {}
+                        Err(
+                            tokio::sync::broadcast::error::TryRecvError::Empty
+                            | tokio::sync::broadcast::error::TryRecvError::Closed,
+                        ) => break,
+                    }
+                }
+                refresh_correction_from_catalog(&catalog, &correction);
             }
         });
     }
@@ -480,6 +575,27 @@ fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordB
     } else {
         eprintln!("voice STT: keyword refresh ok (keywords={count}) sample=[{sample}]");
     }
+}
+
+/// Correction vocabulary from the HA catalog (area labels, entity names,
+/// aliases) plus the fixed DE command words. Not feature-gated: correction
+/// must work for the tinyasr backend and without the whistle feature.
+fn refresh_correction_from_catalog(catalog: &catalog::Catalog, correction: &CorrectionBag) {
+    let (_generation, entities) = catalog.snapshot();
+    let registries = catalog.registries();
+    let labels = fernanzeiger_voice::HaCatalogLabels {
+        entity_names: entities.into_iter().map(|e| e.name).collect(),
+        area_labels: registries.area_labels(),
+        entity_aliases: registries.all_entity_aliases(),
+    };
+    let next = fernanzeiger_voice::CorrectionVocabulary::from_ha_catalog(labels);
+    // Skip replace/log when unchanged — HA state churn would otherwise spam every delta.
+    if correction.snapshot() == next {
+        return;
+    }
+    let count = next.len();
+    correction.replace(next);
+    eprintln!("voice STT correction: vocabulary refresh ok (entries={count})");
 }
 
 fn refresh_tools_from_catalog(catalog: &catalog::Catalog, tools: &ToolBag) {

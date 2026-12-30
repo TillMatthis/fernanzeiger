@@ -11,6 +11,7 @@
 mod asr_pcm;
 mod chat;
 mod config;
+mod correction;
 mod house;
 mod keywords;
 mod pipeline;
@@ -27,6 +28,8 @@ mod wyoming;
 
 #[cfg(feature = "whistle")]
 mod needle;
+#[cfg(feature = "tinyasr")]
+mod tinyasr;
 #[cfg(feature = "whistle")]
 mod whistle;
 
@@ -35,7 +38,13 @@ pub use chat::{
     strip_chat_keyword, ChatBrain, ChatConfig, ChatError, ChatMessage, ChatReply, ChatRequest,
     OpenAiCompatibleChat, DEFAULT_CHAT_BASE_URL, DEFAULT_CHAT_KEYWORD, DEFAULT_CHAT_MODEL,
 };
-pub use config::VoiceConfig;
+pub use config::{SttBackend, VoiceConfig};
+pub use correction::{
+    correct_transcript, edit_distance, is_function_word, is_protected_word, normalize_word,
+    normalized_distance, CorrectionBag, CorrectionVocabulary, CORRECTION_DE_WORDS,
+    DE_FUNCTION_WORDS, DE_PROTECTED_WORDS, MAX_SHORT_WORD_DISTANCE, MAX_SPLIT_DISTANCE,
+    MAX_WORD_DISTANCE, MIN_SPLIT_PART_LEN, MIN_WINNER_MARGIN, SHORT_WORD_LEN,
+};
 pub use house::{
     classify_conversation_response, speech_from_response, HouseBrain, HouseError, HouseMissCode,
     HouseOutcome,
@@ -75,5 +84,7 @@ pub use wyoming::{synthesize, transcribe, WyomingError};
 
 #[cfg(feature = "whistle")]
 pub use needle::NeedleRouter;
+#[cfg(feature = "tinyasr")]
+pub use tinyasr::TinyAsrStt;
 #[cfg(feature = "whistle")]
 pub use whistle::WhistleStt;

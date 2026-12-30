@@ -5,11 +5,11 @@
 //! as `<unix-ms>.bin` + `<unix-ms>.json`; `GET /api/v1/crashes` lists them and the frames list
 //! shows `last_crash` per connected frame.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -82,7 +82,10 @@ async fn crash_route(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let b64 = report.get("coredump_b64").and_then(Value::as_str).unwrap_or("");
+    let b64 = report
+        .get("coredump_b64")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let dump = match base64::engine::general_purpose::STANDARD.decode(b64) {
         Ok(bytes) => bytes,
         Err(_) => {
@@ -115,7 +118,10 @@ async fn crash_route(
     }
     let meta = json!({"frame_id": id, "app_version": app_version, "ts_ms": ts, "size": dump.len(), "logs": logs});
     let _ = std::fs::write(frame_dir.join(format!("{stem}.json")), meta.to_string());
-    eprintln!("crash report frame={id} version={app_version} bytes={}", dump.len());
+    eprintln!(
+        "crash report frame={id} version={app_version} bytes={}",
+        dump.len()
+    );
     (
         StatusCode::OK,
         Json(json!({"ok": true, "stored": format!("{id}/{stem}.bin")})),
@@ -158,7 +164,11 @@ async fn list_route(State(state): State<AppState>, headers: HeaderMap) -> Respon
         }
     }
     reports.sort_by(|a, b| b["ts_ms"].as_u64().cmp(&a["ts_ms"].as_u64()));
-    (StatusCode::OK, Json(json!({"ok": true, "reports": reports}))).into_response()
+    (
+        StatusCode::OK,
+        Json(json!({"ok": true, "reports": reports})),
+    )
+        .into_response()
 }
 
 /// Newest stored crash report for a frame id, if any (drives `last_crash` in the frames list).
@@ -169,17 +179,26 @@ pub(crate) fn last_crash(id: &str) -> Option<Value> {
     let mut best: Option<(u64, Value)> = None;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(stem) = name.strip_suffix(".json") else { continue };
-        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
-        let Ok(meta) = serde_json::from_str::<Value>(&text) else { continue };
+        let Some(stem) = name.strip_suffix(".json") else {
+            continue;
+        };
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(meta) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
         let ts = meta.get("ts_ms").and_then(Value::as_u64).unwrap_or(0);
         if best.as_ref().map(|(b, _)| ts > *b).unwrap_or(true) {
-            best = Some((ts, json!({
-                "ts_ms": meta.get("ts_ms").cloned().unwrap_or(Value::Null),
-                "app_version": meta.get("app_version").cloned().unwrap_or(Value::Null),
-                "size": meta.get("size").cloned().unwrap_or(Value::Null),
-                "report": format!("{id}/{stem}"),
-            })));
+            best = Some((
+                ts,
+                json!({
+                    "ts_ms": meta.get("ts_ms").cloned().unwrap_or(Value::Null),
+                    "app_version": meta.get("app_version").cloned().unwrap_or(Value::Null),
+                    "size": meta.get("size").cloned().unwrap_or(Value::Null),
+                    "report": format!("{id}/{stem}"),
+                }),
+            ));
         }
     }
     best.map(|(_, v)| v)
@@ -189,6 +208,7 @@ pub(crate) fn last_crash(id: &str) -> Option<Value> {
 mod tests {
     use super::*;
     use axum::body::Body;
+    use axum::http::header;
     use axum::http::Request;
     use http_body_util::BodyExt;
     use tower::ServiceExt;
@@ -224,10 +244,8 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         let resp = app.oneshot(get).await.unwrap();
-        let body: Value = serde_json::from_slice(
-            &resp.into_body().collect().await.unwrap().to_bytes(),
-        )
-        .unwrap();
+        let body: Value =
+            serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
         assert_eq!(body["reports"][0]["frame_id"], "wand-7zoll");
 
         let _ = std::fs::remove_dir_all(&root);

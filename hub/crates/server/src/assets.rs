@@ -71,7 +71,11 @@ fn load_bundle(dir: &Path, board: &str) -> Option<Bundle> {
             let size = entry
                 .get("size")
                 .and_then(Value::as_u64)
-                .unwrap_or_else(|| std::fs::metadata(board_dir.join(name)).map(|m| m.len()).unwrap_or(0));
+                .unwrap_or_else(|| {
+                    std::fs::metadata(board_dir.join(name))
+                        .map(|m| m.len())
+                        .unwrap_or(0)
+                });
             files.push(json!({
                 "name": name,
                 "sha256": entry.get("sha256").cloned().unwrap_or(Value::Null),
@@ -177,7 +181,11 @@ async fn file_route(
         )
             .into_response();
     };
-    if !bundle.files.iter().any(|f| f["name"].as_str() == Some(name.as_str())) {
+    if !bundle
+        .files
+        .iter()
+        .any(|f| f["name"].as_str() == Some(name.as_str()))
+    {
         return (
             StatusCode::NOT_FOUND,
             Json(json!({"ok": false, "error": "unknown_file", "board": board, "name": name})),
@@ -249,18 +257,14 @@ mod tests {
         }
 
         let resp = get(app.clone(), "/api/v1/assets").await;
-        let body: Value = serde_json::from_slice(
-            &resp.into_body().collect().await.unwrap().to_bytes(),
-        )
-        .unwrap();
+        let body: Value =
+            serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
         assert_eq!(body["boards"][0]["board"], "wand-7zoll-hochkant");
         assert_eq!(body["boards"][0]["version"], "1.2.3");
 
         let resp = get(app.clone(), "/api/v1/assets/wand-7zoll-hochkant").await;
-        let body: Value = serde_json::from_slice(
-            &resp.into_body().collect().await.unwrap().to_bytes(),
-        )
-        .unwrap();
+        let body: Value =
+            serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
         assert_eq!(body["ok"], true);
         let names: Vec<&str> = body["files"]
             .as_array()
@@ -270,11 +274,19 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["motion.json", "icons.json"]);
 
-        let resp = get(app.clone(), "/api/v1/assets/wand-7zoll-hochkant/file/motion.json").await;
+        let resp = get(
+            app.clone(),
+            "/api/v1/assets/wand-7zoll-hochkant/file/motion.json",
+        )
+        .await;
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&bytes[..], b"{\"a\":1}");
 
-        let resp = get(app.clone(), "/api/v1/assets/wand-7zoll-hochkant/file/nope.json").await;
+        let resp = get(
+            app.clone(),
+            "/api/v1/assets/wand-7zoll-hochkant/file/nope.json",
+        )
+        .await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
         let resp = get(app, "/api/v1/assets/..%2F..%2Fetc/file/x").await;

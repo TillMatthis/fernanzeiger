@@ -6,7 +6,7 @@ Hub reference (ports, env, discovery, API/MCP). **Install on your LAN:**
 
 The hub is a Rust service that sits between Home Assistant and the panels. How it fits together is `docs/architecture.md`.
 
-Requires Rust 1.88 or newer. `hyper-util` stays pinned to 0.1.20 so `Cargo.lock` does not move. The Rust version no longer needs the pin.
+Requires Rust 1.89 or newer (tinyasr needs the AVX-512 intrinsics stabilized in 1.89). `hyper-util` stays pinned to 0.1.20 so `Cargo.lock` does not move. The Rust version no longer needs the pin.
 
 ```bash
 cd hub
@@ -38,6 +38,42 @@ claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \
 `FERNANZEIGER_BACKEND` selects the home-automation upstream (default `ha`; the hub speaks the `Backend` trait in `fernanzeiger-core`, and `fernanzeiger-ha` is the HA adapter — ioBroker/KNX plug in here later). `FERNANZEIGER_HA_URL` is the Home Assistant base URL (`http://192.0.2.10:8123` or an already-websocket `ws://` URL). `FERNANZEIGER_HA_TOKEN` is a long-lived access token. If either is unset, the hub still runs and `hello` gets an empty snapshot.
 
 `FERNANZEIGER_TEMPLATES` is a directory with one `<frame_id>.json` per frame, so each room can have its own content. `FERNANZEIGER_TEMPLATE` is the template for every frame that has no file there (`pages`, `widgets`, `rail`, `idle`, `night`, optional `calendars`). `FERNANZEIGER_LAYOUT` is the same path when `TEMPLATE` is unset. A template is written for one screen profile (`profile`, default `wall-1280x800`; `protocol/profiles/` has the others) and is sent only to a frame whose screen has that profile. See `protocol/README.md` and `protocol/templates/kueche-flur.json`. If no template applies, or the file is invalid, the frame keeps whatever template it cached.
+
+## Voice (`/audio`)
+
+Voice turns on when `FERNANZEIGER_AUDIO_TOKEN` and `FERNANZEIGER_WYOMING_TTS` are set plus one STT backend: `FERNANZEIGER_TINYASR_MODEL`, `FERNANZEIGER_WHISTLE_WEIGHTS`, or `FERNANZEIGER_WYOMING_ASR`. The panel streams 16 kHz mono PCM s16le to `/audio`; the hub transcribes, routes the text (HouseBrain / Needle / ChatBrain), and plays the Piper reply.
+
+`FERNANZEIGER_STT_BACKEND` selects the STT backend: `tinyasr` (default) or `parakeet` (the existing path: Whistle FFI when its weights are loaded, else Wyoming ASR). When tinyasr is selected but its model fails to load, the hub logs it and falls back to the existing path. The active backend is logged at startup (`voice /audio enabled (stt …)` and `voice STT: tinyasr (…)` / `voice STT: Whistle FFI (…)`) and each tinyasr decode logs `voice STT tinyasr decode=Nms transcript="…"`.
+
+### tinyasr (pure Rust, offline)
+
+[tinyasr](https://github.com/dkaraush/tinyasr) is a dependency-free Rust STT engine (GPL-3.0-or-later), linked as the optional cargo feature `tinyasr` (default on; `--no-default-features` builds without it). Models load once at startup and are reused; decodes run serialized in `spawn_blocking`.
+
+- `FERNANZEIGER_TINYASR_MODEL` — path to the recognizer `fr-de.tzf` (uncompressed).
+- `FERNANZEIGER_TINYASR_VAD` — path to `silero_vad.onnx` (default: `silero_vad.onnx` next to the model).
+- `FERNANZEIGER_TINYASR_THREADS` — decode threads (default `1`).
+
+Model download (host paths; compose mounts `/var/lib/fernanzeiger/tinyasr` read-only into the container):
+
+```bash
+tmp=$(mktemp -d) && cd "$tmp"
+curl -fLO https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/fr-de.tzf.gz
+echo "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226  fr-de.tzf.gz" | sha256sum -c -
+gunzip -k fr-de.tzf.gz
+curl -fLO https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz
+echo "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13  silero_vad.onnx.gz" | sha256sum -c -
+gunzip -k silero_vad.onnx.gz
+sudo install -d -m 755 /var/lib/fernanzeiger/tinyasr
+sudo install -m 644 fr-de.tzf silero_vad.onnx /var/lib/fernanzeiger/tinyasr/
+cd -
+rm -rf "$tmp"
+```
+
+Then set `FERNANZEIGER_TINYASR_MODEL=/var/lib/fernanzeiger/tinyasr/fr-de.tzf` in `deploy/.env`.
+
+### Transcript correction
+
+Before intent handling, the raw transcript is corrected against the known HA names (area labels, entity friendly names, aliases from the catalog, refreshed like the Whistle keyword bag but for every STT backend) plus a small fixed German command vocabulary (`Licht`, `Jalousie`, `einschalten`, …). Deterministic, no ML: normalized Levenshtein distance (lowercase, ä→ae, ö→oe, ü→ue, ß→ss, punctuation stripped) with a confidence threshold, plus glued-word splitting („Jalousiebüro“ → „Jalousie Büro“). Exact vocabulary words, common German function words, and a small list of protected correct German words (verb inflections like „schalte“, comparatives like „kälter“, synonyms/plurals like „Rollladen“, compounds like „Küchenlicht“) are never changed; „nicht“ only becomes „Licht“ when the rest of the utterance looks like a house command („Nicht stören“ stays). Glued splits must be near-exact with parts of at least 3 chars. Corrections are logged (`voice STT correction: "…" -> "…"`). `FERNANZEIGER_STT_CORRECTION=off` disables it. The logic is a pure function in `fernanzeiger-voice` (`correction.rs`) with unit tests; `hub/crates/voice/tests/tinyasr_clips.rs` transcribes real clips when the models above are present (`TINYASR_TEST_MODEL` / `TINYASR_TEST_VAD` / `TINYASR_TEST_CLIPS_DIR` override the default `/workspace/stt-bench` paths) and skips otherwise.
 
 ## Discovery (mDNS)
 
