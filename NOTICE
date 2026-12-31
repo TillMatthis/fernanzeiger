@@ -9,10 +9,20 @@ Code, documentation and pictures: LICENSE.
   Copyright Till Maessen. All rights reserved. Viewing the source for
   evaluation is permitted. Any use, copying, modification or distribution
   requires prior written permission. Beta access on request.
-  This covers everything except the 3D print files under hardware/.
+  This covers everything except the 3D print files under hardware/ and
+  the separate program under services/tinyasr-wyoming/ (see below).
   That includes hub/, clients/ (except vendored third-party files listed
   below), protocol/, deploy/, design/tokens.json and design/motion/,
   docs/ (including the pictures in docs/media/), and the scripts.
+
+services/tinyasr-wyoming/: GNU General Public License v3 or later
+  (GPL-3.0-or-later), see services/tinyasr-wyoming/LICENSE.
+  A SEPARATE program, not part of the proprietary hub: it wraps the
+  GPL-3.0-or-later tinyasr engine (github.com/dkaraush/tinyasr, pinned
+  rev 39021c5) as a small Wyoming ASR server. The hub never links
+  tinyasr or this service; the two communicate only over the Wyoming
+  TCP protocol. It is its own Cargo project (not a hub workspace
+  member) with its own Cargo.lock.
 
 3D print files: hardware/LICENSE.
   Private, non-commercial printing for personal use is allowed.

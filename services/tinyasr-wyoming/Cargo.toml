@@ -1,0 +1,20 @@
+[package]
+name = "tinyasr-wyoming"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+description = "Small Wyoming ASR TCP server around the tinyasr engine. Runs as a separate process; the Fernanzeiger hub (proprietary) talks to it only over the Wyoming protocol and never links tinyasr."
+publish = false
+
+# NOT a member of the hub workspace (hub/Cargo.toml): own lock file, own
+# toolchain. tinyasr needs Rust >= 1.89 (AVX-512 intrinsics stabilized in
+# 1.89; it fails on 1.88 with E0658), so build with `cargo +1.89.0` or newer.
+
+[dependencies]
+# Pinned rev; GPL-3.0-or-later. Kept out of the hub on license grounds.
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"

@@ -1,6 +1,7 @@
-# Hub image (homeserver / LAN host).
+# Hub image (homeserver / LAN host) + the optional tinyasr-wyoming STT service.
 # network_mode: host is required so the mDNS advertisement can multicast
-# on the LAN. Published ports are ignored in this mode.
+# on the LAN. Published ports are ignored in this mode. Host networking also
+# lets the hub reach tinyasr-wyoming on 127.0.0.1:10301 (FERNANZEIGER_WYOMING_ASR).
 #
 # Install: docs/getting-started.md
 # One-time on the server:
@@ -29,8 +30,7 @@ services:
       # FERNANZEIGER_HA_URL, FERNANZEIGER_HA_TOKEN
       # FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_ASR, FERNANZEIGER_WYOMING_TTS
       # FERNANZEIGER_WHISTLE_WEIGHTS, FERNANZEIGER_NEEDLE_WEIGHTS  # container paths to .cact
-      # FERNANZEIGER_STT_BACKEND, FERNANZEIGER_TINYASR_MODEL, FERNANZEIGER_TINYASR_VAD,
-      # FERNANZEIGER_TINYASR_THREADS, FERNANZEIGER_STT_CORRECTION  # tinyasr STT + correction
+      # FERNANZEIGER_STT_CORRECTION  # transcript correction (default on; =off disables)
       # FERNANZEIGER_API_TOKEN, FERNANZEIGER_API_BIND
       # FERNANZEIGER_FIRMWARE_DIR, FERNANZEIGER_ASSETS_DIR, FERNANZEIGER_CRASH_DIR  # OTA/assets/crash-report dirs
     volumes:
@@ -38,6 +38,24 @@ services:
       # Cactus Whistle/Needle weights (host dir → same path in container; hub USER nobody).
       # Fetch + verify: scripts/fetch-cactus-weights.sh — docs/cactus-weights.md
       - /var/lib/fernanzeiger/cactus:/var/lib/fernanzeiger/cactus:ro
-      # tinyasr STT models (host dir → same path in container; hub USER nobody).
-      # Download + verify: docs/hub.md (Voice)
+
+  # Optional STT service: tinyasr (GPL-3.0-or-later) as a SEPARATE process.
+  # The hub never links tinyasr; it talks Wyoming TCP to this service.
+  # Point the hub at it with FERNANZEIGER_WYOMING_ASR=tcp://127.0.0.1:10301
+  # and leave FERNANZEIGER_WHISTLE_WEIGHTS empty (Whistle wins over Wyoming ASR
+  # when set). Model download + verify: docs/hub.md (Voice).
+  tinyasr-wyoming:
+    build:
+      context: ../services/tinyasr-wyoming
+      dockerfile: Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TINYASR_BIND: "127.0.0.1:10301"
+      TINYASR_MODEL: "/var/lib/fernanzeiger/tinyasr/fr-de.tzf"
+      # TINYASR_VAD: "/var/lib/fernanzeiger/tinyasr/silero_vad.onnx"  # default: next to the model
+      # TINYASR_THREADS: "1"
+      # TINYASR_LANG: "de"
+    volumes:
+      # tinyasr STT models (host dir → same path in container; service USER nobody).
       - /var/lib/fernanzeiger/tinyasr:/var/lib/fernanzeiger/tinyasr:ro

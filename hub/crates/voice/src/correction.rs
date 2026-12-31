@@ -169,9 +169,50 @@ pub fn is_protected_word(norm: &str) -> bool {
     DE_PROTECTED_WORDS.contains(&norm)
 }
 
-/// Normalized switching verbs that license rewriting a leading „nicht“ to
-/// „Licht“ (see [`correct_transcript`]): „Nicht in der Küche einschalten“.
-/// Any other use of „nicht“ is a real negation and stays unchanged.
+/// Fixed command/device words (normalized, see [`normalize_word`]) that never
+/// count as a room/entity name for the leading-„nicht“ rule: the devices,
+/// command verbs and particles of [`CORRECTION_DE_WORDS`], minus its rooms.
+/// „Nicht einschalten“ and „Nicht Jalousie schließen“ are real negations and
+/// stay unchanged. Keep in sync with [`CORRECTION_DE_WORDS`].
+pub const DE_COMMAND_WORDS: &[&str] = &[
+    // Devices.
+    "licht",
+    "lampe",
+    "deckenlampe",
+    "steckdose",
+    "schalter",
+    "jalousie",
+    "rollo",
+    "vorhang",
+    "heizung",
+    "szene",
+    "tuer",
+    "fenster",
+    "tor",
+    // Command verbs.
+    "einschalten",
+    "ausschalten",
+    "anschalten",
+    "abschalten",
+    "anmachen",
+    "ausmachen",
+    "aufmachen",
+    "zumachen",
+    "oeffnen",
+    "schliessen",
+    // Particles.
+    "hoch",
+    "runter",
+    "an",
+    "aus",
+    "auf",
+    "zu",
+];
+
+/// Normalized switching verbs that take part in rewriting a leading „nicht“
+/// to „Licht“ (see [`correct_transcript`]): „Nicht in der Küche einschalten“.
+/// The rewrite additionally needs a place right after „nicht“; any other use
+/// of „nicht“ is a real negation and stays unchanged.
 pub const SWITCHING_VERBS: &[&str] = &[
     "einschalten",
     "ausschalten",
@@ -180,6 +221,17 @@ pub const SWITCHING_VERBS: &[&str] = &[
     "anmachen",
     "ausmachen",
 ];
+
+/// Location prepositions (normalized) that introduce a place phrase after a
+/// leading „nicht“: „Nicht in der Küche …“, „Nicht im Büro …“.
+const LOCATION_PREPOSITIONS: &[&str] = &[
+    "in", "im", "am", "an", "auf", "bei", "zu", "zum", "zur", "vor", "hinter", "neben", "ueber",
+    "unter", "zwischen",
+];
+
+/// Articles (normalized) allowed between the location preposition and the
+/// room name: „in der Küche“, „in dem Büro“.
+const LOCATION_ARTICLES: &[&str] = &["der", "die", "das", "dem", "den", "des"];
 
 /// Classic Levenshtein distance over chars.
 pub fn edit_distance(a: &str, b: &str) -> usize {
@@ -332,6 +384,18 @@ impl CorrectionVocabulary {
         stems.iter().any(|stem| self.words.contains_key(*stem))
     }
 
+    /// True when `norm` (normalized) is a known room/entity name: an exact
+    /// vocabulary word that is no function word, no protected word and no
+    /// fixed command/device word ([`DE_COMMAND_WORDS`]). Room words and HA
+    /// catalog names count; command words („einschalten“, „Jalousie“) do not.
+    /// Used by the leading-„nicht“ rule in [`correct_transcript`].
+    pub fn is_name_word(&self, norm: &str) -> bool {
+        self.words.contains_key(norm)
+            && !is_function_word(norm)
+            && !is_protected_word(norm)
+            && !DE_COMMAND_WORDS.contains(&norm)
+    }
+
     /// Best confident replacement for one normalized word, if any.
     ///
     /// Candidates are single vocabulary words and glued splits into two
@@ -459,6 +523,29 @@ fn split_pieces(text: &str) -> Vec<Piece> {
     pieces
 }
 
+/// True when the words after a leading „nicht“ (`norms[0]`) start with a
+/// place: a location preposition plus an optional article followed by a known
+/// room/entity name („in der Küche“, „im Büro“, „in dem Wohnzimmer“), or a
+/// known room/entity name directly („Küche“).
+fn nicht_followed_by_place(vocab: &CorrectionVocabulary, norms: &[String]) -> bool {
+    let Some(first) = norms.get(1) else {
+        return false;
+    };
+    if LOCATION_PREPOSITIONS.contains(&first.as_str()) {
+        let mut index = 2;
+        if norms
+            .get(index)
+            .is_some_and(|word| LOCATION_ARTICLES.contains(&word.as_str()))
+        {
+            index += 1;
+        }
+        return norms
+            .get(index)
+            .is_some_and(|word| vocab.is_name_word(word));
+    }
+    vocab.is_name_word(first)
+}
+
 /// Correct one transcript against the vocabulary. Returns the input unchanged
 /// when nothing is confidently wrong. Trailing punctuation and whitespace are
 /// preserved.
@@ -480,10 +567,13 @@ pub fn correct_transcript(vocab: &CorrectionVocabulary, transcript: &str) -> Str
     }
     // Conditional „nicht“ → „Licht“: the negation is only rewritten when it
     // is the first word of the utterance, the utterance contains a switching
-    // verb, and no „Licht“/„Lampe“ already appears („Nicht in der Küche
-    // einschalten“ → „Licht …“). In every other position „nicht“ is a real
-    // negation and stays untouched („Licht nicht in der Küche“, „Mach nicht
-    // das Licht aus“, „Nicht im Büro“).
+    // verb, no „Licht“/„Lampe“ already appears, and a place follows right
+    // after — a location phrase („Nicht in der Küche einschalten“, „Nicht im
+    // Büro ausschalten“ → „Licht …“) or a known room/entity name directly
+    // („Nicht Küche einschalten“). Every other „nicht“ is a real negation
+    // and stays untouched („Nicht einschalten“, „Nicht stören“, „Nicht die
+    // Küche“, „Nicht im Büro“, „Licht nicht in der Küche“, „Mach nicht das
+    // Licht aus“).
     let has_switching_verb = norms
         .iter()
         .any(|norm| SWITCHING_VERBS.contains(&norm.as_str()));
@@ -492,7 +582,8 @@ pub fn correct_transcript(vocab: &CorrectionVocabulary, transcript: &str) -> Str
     let has_light_word = norms
         .iter()
         .any(|norm| norm.ends_with("licht") || norm.ends_with("lampe"));
-    let nicht_allowed = has_switching_verb && !has_light_word;
+    let nicht_allowed =
+        has_switching_verb && !has_light_word && nicht_followed_by_place(vocab, &norms);
     let mut out = String::with_capacity(transcript.len());
     let mut emitted_up_to = 0usize;
     let mut w = 0usize;
@@ -919,22 +1010,56 @@ mod tests {
     }
 
     #[test]
-    fn nicht_only_leading_switching_command_becomes_licht() {
+    fn nicht_only_with_place_becomes_licht() {
         // The single allowed rewrite: leading „nicht“ + switching verb + no
-        // „Licht“/„Lampe“ anywhere in the utterance.
+        // „Licht“/„Lampe“ anywhere + a place right after („in der Küche“,
+        // „im Büro“, „in dem Wohnzimmer“, or a room/entity name directly).
         let vocab = probe_vocab();
         assert_eq!(
             correct_transcript(&vocab, "Nicht in der Küche einschalten."),
             "Licht in der Küche einschalten."
         );
         assert_eq!(
+            correct_transcript(&vocab, "Nicht im Büro ausschalten"),
+            "Licht im Büro ausschalten"
+        );
+        assert_eq!(
+            correct_transcript(&vocab, "Nicht in dem Wohnzimmer ausmachen"),
+            "Licht in dem Wohnzimmer ausmachen"
+        );
+        assert_eq!(
+            correct_transcript(&vocab, "Nicht Küche einschalten"),
+            "Licht Küche einschalten"
+        );
+        // No place after „nicht“: real negations, even with a switching verb.
+        assert_eq!(
             correct_transcript(&vocab, "Nicht das Wohnzimmer ausmachen"),
-            "Licht das Wohnzimmer ausmachen"
+            "Nicht das Wohnzimmer ausmachen"
         );
         // With an explicit light word the negation stays, even when leading.
         assert_eq!(
             correct_transcript(&vocab, "Nicht das Licht ausmachen"),
             "Nicht das Licht ausmachen"
+        );
+    }
+
+    #[test]
+    fn false_positive_nicht_einschalten_stays_unchanged() {
+        // A switching verb alone does not license the rewrite: without a
+        // place right after „nicht“ it is a real negation.
+        let vocab = probe_vocab();
+        assert_eq!(
+            correct_transcript(&vocab, "Nicht einschalten"),
+            "Nicht einschalten"
+        );
+        assert_eq!(
+            correct_transcript(&vocab, "Nicht ausschalten"),
+            "Nicht ausschalten"
+        );
+        // A command word is no room/entity name, so no direct-name rewrite.
+        assert_eq!(
+            correct_transcript(&vocab, "Nicht Jalousie ausmachen"),
+            "Nicht Jalousie ausmachen"
         );
     }
 

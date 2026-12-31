@@ -49,8 +49,6 @@ pub use layout::{
 };
 pub use mdns::advertise;
 
-#[cfg(feature = "tinyasr")]
-use fernanzeiger_voice::TinyAsrStt;
 #[cfg(feature = "whistle")]
 use fernanzeiger_voice::{NeedleRouter, WhistleStt};
 
@@ -61,10 +59,6 @@ pub(crate) type SharedWhistle = Arc<Mutex<WhistleStt>>;
 /// Shared Needle router (same Cactus process lock as Whistle).
 #[cfg(feature = "whistle")]
 pub(crate) type SharedNeedle = Arc<Mutex<NeedleRouter>>;
-
-/// Shared tinyasr engine (models loaded once; mutex serialises decodes).
-#[cfg(feature = "tinyasr")]
-pub(crate) type SharedTinyAsr = Arc<Mutex<TinyAsrStt>>;
 
 pub(crate) type SharedChat = Arc<OpenAiCompatibleChat>;
 
@@ -99,8 +93,6 @@ pub struct AppState {
     whistle: Option<SharedWhistle>,
     #[cfg(feature = "whistle")]
     needle: Option<SharedNeedle>,
-    #[cfg(feature = "tinyasr")]
-    tinyasr: Option<SharedTinyAsr>,
     layouts: Layouts,
     /// The weather/calendar entity ids the feed poller was last started with.
     feed_ids: Arc<std::sync::RwLock<(Vec<String>, Vec<String>)>>,
@@ -131,8 +123,6 @@ impl AppState {
             whistle: None,
             #[cfg(feature = "whistle")]
             needle: None,
-            #[cfg(feature = "tinyasr")]
-            tinyasr: None,
             layouts: Layouts::single(layout::empty_layout()),
             feed_ids: Arc::new(std::sync::RwLock::new((Vec::new(), Vec::new()))),
         }
@@ -207,44 +197,6 @@ impl AppState {
             refresh_tools_from_catalog(&self.catalog, &self.tool_bag);
             self.spawn_tool_refresh_only();
         }
-        #[cfg(feature = "tinyasr")]
-        {
-            self.tinyasr = None;
-            if config.prefers_tinyasr() {
-                let model = config
-                    .tinyasr_model
-                    .clone()
-                    .expect("prefers_tinyasr requires a model path");
-                let vad = config
-                    .tinyasr_vad_path()
-                    .expect("prefers_tinyasr requires a model path");
-                match TinyAsrStt::open(&model, &vad, config.tinyasr_threads, &config.language) {
-                    Ok(engine) => {
-                        eprintln!(
-                            "voice STT: tinyasr (model {}, vad {}, lang {}, threads {})",
-                            model.display(),
-                            vad.display(),
-                            engine.language(),
-                            config.tinyasr_threads
-                        );
-                        self.tinyasr = Some(Arc::new(Mutex::new(engine)));
-                    }
-                    Err(err) => {
-                        eprintln!(
-                            "voice STT: tinyasr load failed ({err}); falling back to Whistle / Wyoming ASR if configured"
-                        );
-                    }
-                }
-            }
-        }
-        #[cfg(not(feature = "tinyasr"))]
-        {
-            if config.prefers_tinyasr() {
-                eprintln!(
-                    "voice STT: FERNANZEIGER_TINYASR_MODEL set but hub built without `tinyasr` feature; using Whistle / Wyoming ASR"
-                );
-            }
-        }
         // Transcript correction gets the HA names for every STT backend.
         self.spawn_correction_catalog_refresh();
         self.voice = Some(config);
@@ -301,11 +253,6 @@ impl AppState {
     #[cfg(feature = "whistle")]
     pub(crate) fn needle(&self) -> Option<SharedNeedle> {
         self.needle.clone()
-    }
-
-    #[cfg(feature = "tinyasr")]
-    pub(crate) fn tinyasr(&self) -> Option<SharedTinyAsr> {
-        self.tinyasr.clone()
     }
 
     /// Keep Whistle keywords + Needle tool schema in sync with HA (plan auto-refresh).
@@ -579,7 +526,7 @@ fn refresh_keywords_from_catalog(catalog: &catalog::Catalog, keywords: &KeywordB
 
 /// Correction vocabulary from the HA catalog (area labels, entity names,
 /// aliases) plus the fixed DE command words. Not feature-gated: correction
-/// must work for the tinyasr backend and without the whistle feature.
+/// applies to every STT backend (Whistle FFI, Wyoming ASR, …).
 fn refresh_correction_from_catalog(catalog: &catalog::Catalog, correction: &CorrectionBag) {
     let (_generation, entities) = catalog.snapshot();
     let registries = catalog.registries();

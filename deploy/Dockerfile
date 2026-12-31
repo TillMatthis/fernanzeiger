@@ -4,7 +4,7 @@
 # The hub embeds protocol/profiles/ when it compiles, so protocol/ sits beside hub/.
 # cactus-sys (Whistle/Needle via default `whistle` feature) links LLVM libc++;
 # match CI: .github/workflows/ci.yml "libc++ for Cactus Whistle FFI".
-FROM rust:1.89.0-bookworm AS build
+FROM rust:1.88.0-bookworm AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libc++-dev libc++abi-dev \
     && rm -rf /var/lib/apt/lists/*

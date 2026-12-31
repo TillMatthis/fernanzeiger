@@ -26,7 +26,7 @@ use fernanzeiger_voice::{
     RouterError, RouterRequest, RouterSuggestion, TtsEngine, VoiceConfig, VoiceSession,
     NO_MATCH_DE, SAMPLE_RATE,
 };
-#[cfg(any(feature = "whistle", feature = "tinyasr"))]
+#[cfg(feature = "whistle")]
 use fernanzeiger_voice::{SttEngine, SttRequest};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -637,6 +637,25 @@ async fn process_turn(
     Ok(result)
 }
 
+/// Correct the raw transcript against known HA names before intent handling.
+///
+/// Logs original -> corrected when the transcript changed.
+/// `FERNANZEIGER_STT_CORRECTION=off` disables it.
+fn apply_transcript_correction(
+    state: &AppState,
+    voice: &VoiceConfig,
+    transcript: String,
+) -> String {
+    if !voice.stt_correction || transcript.is_empty() {
+        return transcript;
+    }
+    let corrected = state.stt_correction().correct(&transcript);
+    if corrected != transcript {
+        eprintln!("voice STT correction: {transcript:?} -> {corrected:?}");
+    }
+    corrected
+}
+
 async fn needle_suggestion(state: &AppState, transcript: &str) -> Option<CachedRouter> {
     #[cfg(feature = "whistle")]
     {
@@ -681,68 +700,12 @@ async fn needle_suggestion(state: &AppState, transcript: &str) -> Option<CachedR
     }
 }
 
-/// Correct the raw transcript against known HA names before intent handling.
-///
-/// Logs original -> corrected when the transcript changed.
-/// `FERNANZEIGER_STT_CORRECTION=off` disables it.
-fn apply_transcript_correction(
-    state: &AppState,
-    voice: &VoiceConfig,
-    transcript: String,
-) -> String {
-    if !voice.stt_correction || transcript.is_empty() {
-        return transcript;
-    }
-    let corrected = state.stt_correction().correct(&transcript);
-    if corrected != transcript {
-        eprintln!("voice STT correction: {transcript:?} -> {corrected:?}");
-    }
-    corrected
-}
-
 async fn stt_transcript(
     state: &AppState,
     voice: &VoiceConfig,
     pcm: &[u8],
     language: &str,
 ) -> Result<String, String> {
-    #[cfg(feature = "tinyasr")]
-    if voice.prefers_tinyasr() {
-        if let Some(tinyasr) = state.tinyasr() {
-            let pcm = pcm.to_vec();
-            let language = language.to_string();
-            return tokio::task::spawn_blocking(move || {
-                let started = std::time::Instant::now();
-                let result = {
-                    let mut engine = tinyasr
-                        .lock()
-                        .map_err(|_| "tinyasr lock poisoned".to_string())?;
-                    engine.transcribe(SttRequest {
-                        pcm_s16le: &pcm,
-                        language: &language,
-                        keywords: &[],
-                    })
-                };
-                let decode_ms = started.elapsed().as_millis();
-                match result {
-                    Ok(result) => {
-                        eprintln!(
-                            "voice STT tinyasr decode={decode_ms}ms transcript={:?}",
-                            result.text
-                        );
-                        Ok(result.text)
-                    }
-                    Err(fernanzeiger_voice::SttError::NoSpeech) => Ok(String::new()),
-                    Err(err) => Err(err.to_string()),
-                }
-            })
-            .await
-            .map_err(|err| err.to_string())?;
-        }
-        // tinyasr selected but not loaded (model failed at startup, logged
-        // there): fall through to the existing path.
-    }
-
     #[cfg(feature = "whistle")]
     if let Some(whistle) = state.whistle() {
         let keywords = state.stt_keywords().snapshot();

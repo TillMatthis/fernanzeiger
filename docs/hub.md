@@ -6,7 +6,7 @@ Hub reference (ports, env, discovery, API/MCP). **Install on your LAN:**
 
 The hub is a Rust service that sits between Home Assistant and the panels. How it fits together is `docs/architecture.md`.
 
-Requires Rust 1.89 or newer (tinyasr needs the AVX-512 intrinsics stabilized in 1.89). `hyper-util` stays pinned to 0.1.20 so `Cargo.lock` does not move. The Rust version no longer needs the pin.
+Requires Rust 1.88 or newer. `hyper-util` stays pinned to 0.1.20 so `Cargo.lock` does not move. The Rust version no longer needs the pin.
 
 ```bash
 cd hub
@@ -41,19 +41,22 @@ claude mcp add --transport http fernanzeiger http://<hub>:8787/mcp \
 
 ## Voice (`/audio`)
 
-Voice turns on when `FERNANZEIGER_AUDIO_TOKEN` and `FERNANZEIGER_WYOMING_TTS` are set plus one STT backend: `FERNANZEIGER_TINYASR_MODEL`, `FERNANZEIGER_WHISTLE_WEIGHTS`, or `FERNANZEIGER_WYOMING_ASR`. The panel streams 16 kHz mono PCM s16le to `/audio`; the hub transcribes, routes the text (HouseBrain / Needle / ChatBrain), and plays the Piper reply.
+Voice turns on when `FERNANZEIGER_AUDIO_TOKEN` and `FERNANZEIGER_WYOMING_TTS` are set plus one STT backend: `FERNANZEIGER_WHISTLE_WEIGHTS` (in-process Whistle FFI) or `FERNANZEIGER_WYOMING_ASR` (any Wyoming ASR server over TCP). When Whistle weights are set the hub prefers Whistle over Wyoming ASR; leave `FERNANZEIGER_WHISTLE_WEIGHTS` empty to use a Wyoming ASR server. The panel streams 16 kHz mono PCM s16le to `/audio`; the hub transcribes, routes the text (HouseBrain / Needle / ChatBrain), and plays the Piper reply. The active backend is logged at startup (`voice /audio enabled (stt …)`).
 
-`FERNANZEIGER_STT_BACKEND` selects the STT backend: `tinyasr` (default) or `parakeet` (the existing path: Whistle FFI when its weights are loaded, else Wyoming ASR). When tinyasr is selected but its model fails to load, the hub logs it and falls back to the existing path. The active backend is logged at startup (`voice /audio enabled (stt …)` and `voice STT: tinyasr (…)` / `voice STT: Whistle FFI (…)`) and each tinyasr decode logs `voice STT tinyasr decode=Nms transcript="…"`.
+### tinyasr via the separate tinyasr-wyoming service
 
-### tinyasr (pure Rust, offline)
+[tinyasr](https://github.com/dkaraush/tinyasr) is a dependency-free Rust STT engine (**GPL-3.0-or-later**). The hub is proprietary, so it does **not** link tinyasr: tinyasr runs as a **separate process**, the small Wyoming ASR server in [`services/tinyasr-wyoming/`](../services/tinyasr-wyoming/README.md) (own Cargo project, own lock file, GPL-3.0-or-later, needs Rust ≥ 1.89 to build — the hub itself stays on 1.88). The two programs communicate only over the Wyoming TCP protocol.
 
-[tinyasr](https://github.com/dkaraush/tinyasr) is a dependency-free Rust STT engine (GPL-3.0-or-later), linked as the optional cargo feature `tinyasr` (default on; `--no-default-features` builds without it). Models load once at startup and are reused; decodes run serialized in `spawn_blocking`.
+Point the hub at the service and leave Whistle unset:
 
-- `FERNANZEIGER_TINYASR_MODEL` — path to the recognizer `fr-de.tzf` (uncompressed).
-- `FERNANZEIGER_TINYASR_VAD` — path to `silero_vad.onnx` (default: `silero_vad.onnx` next to the model).
-- `FERNANZEIGER_TINYASR_THREADS` — decode threads (default `1`).
+```bash
+FERNANZEIGER_WYOMING_ASR=tcp://127.0.0.1:10301   # tinyasr-wyoming default bind
+FERNANZEIGER_WHISTLE_WEIGHTS=                     # empty: Whistle would win over Wyoming ASR
+```
 
-Model download (host paths; compose mounts `/var/lib/fernanzeiger/tinyasr` read-only into the container):
+The service is configured through its own env vars / CLI args (`TINYASR_MODEL`, `TINYASR_VAD`, `TINYASR_THREADS`, `TINYASR_LANG`, `TINYASR_BIND`; defaults: bind `127.0.0.1:10301`, VAD `silero_vad.onnx` next to the model, threads `1`, lang `de`) — see its README. `deploy/compose.yaml` runs it next to the hub with `network_mode: host` (so `127.0.0.1:10301` reaches it) and the model dir mounted read-only. Each utterance logs `tinyasr-wyoming: decode=Nms … transcript="…"` on the service side.
+
+Model download (host paths; compose mounts `/var/lib/fernanzeiger/tinyasr` read-only into the service container):
 
 ```bash
 tmp=$(mktemp -d) && cd "$tmp"
@@ -69,11 +72,11 @@ cd -
 rm -rf "$tmp"
 ```
 
-Then set `FERNANZEIGER_TINYASR_MODEL=/var/lib/fernanzeiger/tinyasr/fr-de.tzf` in `deploy/.env`.
+Then set `TINYASR_MODEL=/var/lib/fernanzeiger/tinyasr/fr-de.tzf` for the service (compose does this already) and `FERNANZEIGER_WYOMING_ASR=tcp://127.0.0.1:10301` for the hub in `deploy/.env`.
 
 ### Transcript correction
 
-Before intent handling, the raw transcript is corrected against the known HA names (area labels, entity friendly names, aliases from the catalog, refreshed like the Whistle keyword bag but for every STT backend) plus a small fixed German command vocabulary (`Licht`, `Jalousie`, `einschalten`, …). Deterministic, no ML: normalized Levenshtein distance (lowercase, ä→ae, ö→oe, ü→ue, ß→ss, punctuation stripped) with a confidence threshold, plus glued-word splitting („Jalousiebüro“ → „Jalousie Büro“). Exact vocabulary words, common German function words, and a small list of protected correct German words (verb inflections like „schalte“, comparatives like „kälter“, synonyms/plurals like „Rollladen“, compounds like „Küchenlicht“) are never changed; „nicht“ only becomes „Licht“ when the rest of the utterance looks like a house command („Nicht stören“ stays). Glued splits must be near-exact with parts of at least 3 chars. Corrections are logged (`voice STT correction: "…" -> "…"`). `FERNANZEIGER_STT_CORRECTION=off` disables it. The logic is a pure function in `fernanzeiger-voice` (`correction.rs`) with unit tests; `hub/crates/voice/tests/tinyasr_clips.rs` transcribes real clips when the models above are present (`TINYASR_TEST_MODEL` / `TINYASR_TEST_VAD` / `TINYASR_TEST_CLIPS_DIR` override the default `/workspace/stt-bench` paths) and skips otherwise.
+Before intent handling, the raw transcript is corrected against the known HA names (area labels, entity friendly names, aliases from the catalog, refreshed like the Whistle keyword bag but for every STT backend) plus a small fixed German command vocabulary (`Licht`, `Jalousie`, `einschalten`, …). Deterministic, no ML: normalized Levenshtein distance (lowercase, ä→ae, ö→oe, ü→ue, ß→ss, punctuation stripped) with a confidence threshold, plus glued-word splitting („Jalousiebüro“ → „Jalousie Büro“). Exact vocabulary words, common German function words, and a small list of protected correct German words (verb inflections like „schalte“, comparatives like „kälter“, synonyms/plurals like „Rollladen“, compounds like „Küchenlicht“) are never changed. A leading „nicht“ only becomes „Licht“ when the utterance is a switching command without an explicit light word **and** a place follows right after — a location phrase („Nicht in der Küche einschalten.“ → „Licht in der Küche einschalten.“, „Nicht im Büro ausschalten“ → „Licht im Büro ausschalten“) or a known room/entity name directly; real negations stay („Nicht einschalten“, „Nicht stören“, „Nicht die Küche“, „Nicht im Büro“). Glued splits must be near-exact with parts of at least 3 chars. Corrections are logged (`voice STT correction: "…" -> "…"`). `FERNANZEIGER_STT_CORRECTION=off` disables it. The logic is a pure function in `fernanzeiger-voice` (`correction.rs`) with unit tests. End-to-end checks against the real clips: `services/tinyasr-wyoming/tests/wyoming_clips.rs` (Wyoming protocol, in-process server) and `hub/crates/voice/tests/wyoming_tinyasr_e2e.rs` (hub client → running service → correction; set `TINYASR_WYOMING_BIN` to the built service binary) — both skip gracefully when models/clips are absent (`TINYASR_TEST_MODEL` / `TINYASR_TEST_VAD` / `TINYASR_TEST_CLIPS_DIR` override the default `/workspace/stt-bench` paths).
 
 ## Discovery (mDNS)
 

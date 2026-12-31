@@ -9,11 +9,8 @@
 //! path if `TEMPLATE` is unset). Nothing set means an empty `config`. mDNS
 //! failure does not stop the HTTP server.
 //!
-//! Voice (`/audio`): `FERNANZEIGER_AUDIO_TOKEN`, `FERNANZEIGER_WYOMING_TTS`,
-//! and an STT backend — tinyasr (`FERNANZEIGER_TINYASR_MODEL`, default selectable
-//! via `FERNANZEIGER_STT_BACKEND`), Whistle (`FERNANZEIGER_WHISTLE_WEIGHTS`),
-//! or Wyoming ASR (`FERNANZEIGER_WYOMING_ASR`). See `docs/voice-concept.md`
-//! and `docs/hub.md`.
+//! Voice (`/audio`): `FERNANZEIGER_AUDIO_TOKEN`, `FERNANZEIGER_WYOMING_ASR`,
+//! and `FERNANZEIGER_WYOMING_TTS` (see `docs/voice-concept.md`).
 //!
 //! Firmware (`/api/v1/firmware/…`): `FERNANZEIGER_FIRMWARE_DIR` is a directory with one
 //! `<board>.bin` per board plus an optional `<board>.json` (`{"version": "x.y.z", "sha256": "…"}`).
@@ -201,16 +198,7 @@ async fn main() {
     }
     match HubVoiceConfig::from_env() {
         Some(voice) => {
-            let stt = if voice.prefers_tinyasr() {
-                format!(
-                    "tinyasr {}",
-                    voice
-                        .tinyasr_model
-                        .as_ref()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default()
-                )
-            } else if voice.uses_whistle() {
+            let stt = if voice.uses_whistle() {
                 format!(
                     "whistle {}",
                     voice
@@ -239,7 +227,7 @@ async fn main() {
             state.enable_voice(voice);
         }
         None => eprintln!(
-            "voice unset; need FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_TTS, and FERNANZEIGER_WYOMING_ASR, FERNANZEIGER_WHISTLE_WEIGHTS or FERNANZEIGER_TINYASR_MODEL"
+            "voice unset; need FERNANZEIGER_AUDIO_TOKEN, FERNANZEIGER_WYOMING_TTS, and FERNANZEIGER_WYOMING_ASR or FERNANZEIGER_WHISTLE_WEIGHTS"
         ),
     }
     let _advertisement = match advertise(local) {

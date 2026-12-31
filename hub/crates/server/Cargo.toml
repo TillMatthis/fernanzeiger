@@ -14,9 +14,8 @@ name = "fernanzeiger-hub"
 path = "src/main.rs"
 
 [features]
-default = ["whistle", "tinyasr"]
+default = ["whistle"]
 whistle = ["fernanzeiger-voice/whistle"]
-tinyasr = ["fernanzeiger-voice/tinyasr"]
 
 [dependencies]
 fernanzeiger-core = { path = "../core" }

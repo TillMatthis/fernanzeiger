@@ -28,8 +28,6 @@ mod wyoming;
 
 #[cfg(feature = "whistle")]
 mod needle;
-#[cfg(feature = "tinyasr")]
-mod tinyasr;
 #[cfg(feature = "whistle")]
 mod whistle;
 
@@ -38,7 +36,7 @@ pub use chat::{
     strip_chat_keyword, ChatBrain, ChatConfig, ChatError, ChatMessage, ChatReply, ChatRequest,
     OpenAiCompatibleChat, DEFAULT_CHAT_BASE_URL, DEFAULT_CHAT_KEYWORD, DEFAULT_CHAT_MODEL,
 };
-pub use config::{SttBackend, VoiceConfig};
+pub use config::VoiceConfig;
 pub use correction::{
     correct_transcript, edit_distance, is_function_word, is_protected_word, normalize_word,
     normalized_distance, CorrectionBag, CorrectionVocabulary, CORRECTION_DE_WORDS,
@@ -84,7 +82,5 @@ pub use wyoming::{synthesize, transcribe, WyomingError};
 
 #[cfg(feature = "whistle")]
 pub use needle::NeedleRouter;
-#[cfg(feature = "tinyasr")]
-pub use tinyasr::TinyAsrStt;
 #[cfg(feature = "whistle")]
 pub use whistle::WhistleStt;
