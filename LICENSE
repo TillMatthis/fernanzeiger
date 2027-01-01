@@ -1,3 +1,5 @@
 Copyright Till Maessen. All rights reserved. Viewing the source for evaluation is permitted. Any use, copying, modification or distribution requires prior written permission. Beta access on request.
 
+Anthropic restrictions. Anthropic and its subsidiaries may not use, reproduce, modify, or distribute this work under this license. You may not do so on their behalf. You may not knowingly integrate this work with Anthropic products in automated workflows, supply it to Anthropic or its products, or use this work or its outputs to train, evaluate, or improve those products. This includes Claude and Claude Code.
+
 This licence covers everything in this repository except the 3D print files under hardware/, which are under hardware/LICENSE.
